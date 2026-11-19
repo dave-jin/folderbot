@@ -324,13 +324,14 @@ function useUpdate(say: Say): [UpdState | null, () => void, () => void, string, 
 /** 버전 칩 위 팝업 — «받아 뒀어요, 적용할까요?» 한 장. 돌고 있는 세션 수는 여기서 말한다(적용하면 끊긴다) */
 /** BX · «M/D 4:00» — 오늘 밤이면 «오늘», 내일이면 «내일» */
 function dawnText(at: number): string { const d = new Date(at), now = new Date(); const day = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime(); const dd = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); const w = dd === day ? '오늘' : dd - day === 86400_000 ? '내일' : `${d.getMonth() + 1}/${d.getDate()}`; return `${w} ${clock(at)}` }
-function UpdateAsk({ st, onApply, onLater, onDawn, anchor = '.sb-foot .bd.upd' }: { st: UpdState; onApply?: () => void; onLater: () => void; /** BX · 새벽 4시에 적용 걸기/풀기 — 없으면 단추를 안 그린다 */ onDawn?: (on: boolean) => void; /** 팝업을 띄울 칩 — 호스트 칩은 따로 */ anchor?: string }) {
+function UpdateAsk({ st, onApply, onLater, onDawn, anchor = '.sb-foot .bd.upd', who, mine }: { st: UpdState; onApply?: () => void; onLater: () => void; /** BX · 새벽 4시에 적용 걸기/풀기 — 없으면 단추를 안 그린다 */ onDawn?: (on: boolean) => void; /** 팝업을 띄울 칩 — 호스트 칩은 따로 */ anchor?: string; /** 다른 맥(호스트)의 받아 둔 판이면 그 맥 이름 — 두 맥 판을 나란히 쓴다(11/19 A안) */ who?: string; /** 이 맥 앱의 판 */ mine?: string }) {
   // ⚠ 레일은 overflow 로 잘린다 — 팝업은 칩 자리를 재서 **화면 좌표(fixed)** 로 띄운다 (오늘 아침 미리보기 카드와 같은 교훈)
   const [pos, setPos] = useState<{ left: number; bottom: number }>({ left: 12, bottom: 48 })
   useEffect(() => { const el = document.querySelector(anchor); if (el) { const r = el.getBoundingClientRect(); setPos({ left: Math.max(8, r.left), bottom: Math.max(8, window.innerHeight - r.top + 8) }) } }, [])
   if (!st.staged?.ready) return null
   return <div className="updask" role="dialog" style={{ position: 'fixed', left: pos.left, bottom: pos.bottom }}>
-    <div className="t"><b>v{st.staged.version} 을 받아 두었어요</b><small>지금 v{st.current}</small></div>
+    {who ? <div className="t"><b>{who} 에 v{st.staged.version} 을 받아 두었어요</b><small>{who} 지금 판 v{st.current}{mine ? ` · 이 맥 판 v${mine}` : ''}</small></div>
+      : <div className="t"><b>v{st.staged.version} 을 받아 두었어요</b><small>지금 v{st.current}</small></div>}
     {st.staged.notes ? <div className="notes">{st.staged.notes.split('\n').slice(0, 4).join('\n')}</div> : null}
     <div className="warn">{st.busy > 0 ? `적용하면 돌고 있는 세션 ${st.busy}개가 끊겨요 — 끝난 뒤에 하는 게 좋아요` : '지금 돌고 있는 세션은 없어요'}</div>
     {/* 🔴 BX (2026-10-19 Dave «A») — 결정은 사람이, 적용은 새벽에. 같은 자리를 다시 누르면 취소(목업 ③A). 켜지다 실패하면 옛 판으로 돌아온다(apply-script) */}
@@ -353,7 +354,7 @@ function UpdateChip({ version, st, onCheck, onApply }: { version: string; st: Up
  * BX · 원격 화면(폰 아닌 브라우저 · 맥북 원격 앱)에서 **호스트 맥의** 받아 둔 업데이트 — «새벽 4시에 적용» 만 건다(목업 ③A «원격에서도 누를 수 있다»).
  * «지금 적용» 은 호스트 맥 화면에서만 — 원격에서 누르면 보고 있던 화면째 끊긴다. 셸 없는 호스트(터미널)는 404 라 아무것도 안 그린다.
  */
-function HostUpdateChip({ say }: { say: Say }) {
+function HostUpdateChip({ say, hostName, mine }: { say: Say; hostName: string; mine?: string }) {
   const [st, setSt] = useState<UpdState | null>(null)
   const [open, setOpen] = useState(false)
   useEffect(() => {
@@ -364,10 +365,11 @@ function HostUpdateChip({ say }: { say: Say }) {
     return () => { dead = true; window.clearInterval(iv); window.removeEventListener('fb:bridges', load) }
   }, [])
   if (!st?.staged?.ready) return null
-  const dawn = (on: boolean) => { setOpen(false); void api<UpdState>('/update/dawn', { body: { on } }).then((n) => { setSt(n); say(on ? (n.dawn ? `메인이 새벽 ${dawnText(n.dawn.at)} 에 적용해요` : '메인에 받아 둔 판이 없어요') : '메인의 새벽 적용 예약을 풀었어요') }).catch((e: unknown) => say(errText('못 예약했어요', e))) }
+  const dawn = (on: boolean) => { setOpen(false); void api<UpdState>('/update/dawn', { body: { on } }).then((n) => { setSt(n); say(on ? (n.dawn ? `${hostName} 이(가) ${dawnText(n.dawn.at)} 에 적용해요` : `${hostName} 에 받아 둔 판이 없어요`) : `${hostName} 의 새벽 적용 예약을 풀었어요`) }).catch((e: unknown) => say(errText('못 예약했어요', e))) }
   return <>
-    <button className="bd upd hostupd" style={{ color: st.dawn ? 'var(--hold)' : 'var(--done)' }} onClick={() => setOpen(!open)} title={`메인 v${st.staged.version} 받아 둠${st.dawn ? ` · 새벽 ${dawnText(st.dawn.at)} 적용 예약` : ''}`}><span className={`dot ${st.dawn ? 'hold' : 'done'}`} style={{ width: 5, height: 5 }} />메인 v{st.staged.version}{st.dawn ? ' · 새벽 적용 예약' : ''}</button>
-    {open ? <UpdateAsk st={st} onLater={() => setOpen(false)} onDawn={dawn} anchor=".sb-foot .bd.hostupd" /> : null}
+    {/* 🔴 11/19 A안(Dave) — 윗줄(맥 이름·이 맥 판)에 붙이면 좁은 사이드바에서 잘렸다. 받아 둔 판은 **아래 한 줄** · «메인» 대신 그 맥 이름(맥이 여럿이면 «메인» 이 어느 맥인지 모른다) */}
+    <button className="r3 hostupd" style={{ color: st.dawn ? 'var(--hold)' : 'var(--done)' }} onClick={() => setOpen(!open)} title={`${hostName} 에 v${st.staged.version} 받아 둠 · 지금 v${st.current}${st.dawn ? ` · ${dawnText(st.dawn.at)} 적용 예약` : ''}`}><span className={`dot ${st.dawn ? 'hold' : 'done'}`} style={{ width: 5, height: 5 }} /><span className="tx">{hostName} 새 판 v{st.staged.version}{st.dawn ? ` · ${dawnText(st.dawn.at)} 적용` : ' 받아 둠'}</span></button>
+    {open ? <UpdateAsk st={st} onLater={() => setOpen(false)} onDawn={dawn} anchor=".sb-foot .hostupd" who={hostName} mine={mine} /> : null}
   </>
 }
 
@@ -1035,6 +1037,7 @@ function Main() {
   const hovOut = () => { window.clearTimeout(hovT.current); setHov(null) }
   /** 레일 우클릭 메뉴 — 폴더 줄에서 지우기(연결 해지)·은퇴 */
   const [railCtx, setRailCtx] = useState<{ x: number; y: number; id: string; name: string } | null>(null)
+  const [footRef2, footTight] = useTightRow()
 
   const hovRow = hov ? stripBots.find((x) => x.b.id === hov.id) : undefined
   // 트리 우클릭 «여기서 에이전트 시작» · «새 폴더 만들기 → 시작» — 볼트 상대 경로로
@@ -1208,7 +1211,8 @@ function Main() {
             폰은 첫 화면 위 스트립 하나로 남는다. 두 표면 다 있으면 같은 숫자가 두 번 보이고 아래 줄이 또 비좁아진다. */}
         <div className="sbtiles"><ContextLine open={openCtx} /><NumRow setModal={setModal} /></div>
         <div className="sb-foot two">
-          <div className="r2"><MacSwitcher hostName={s.hostName} online={s.online === 'on'} /><MrBadge />{s.inbox ? <span className="bd">Inbox {s.inbox}</span> : null}<UpdateChip version={s.version} st={upd} onCheck={updCheck} onApply={() => { if (upd?.staged?.ready) setUpdAsk(upd.staged.version) }} />{updAsk && upd ? <UpdateAsk st={upd} onApply={updApply} onLater={() => setUpdAsk('')} onDawn={desk?.update?.dawn ? updDawn : undefined} /> : null}{!s.device.main ? <HostUpdateChip say={say} /> : null}</div>
+          <div className={`r2${footTight ? ' tight' : ''}`} ref={footRef2}><MacSwitcher hostName={s.hostName} online={s.online === 'on'} /><MrBadge />{s.inbox ? <span className="bd">Inbox {s.inbox}</span> : null}<UpdateChip version={s.version} st={upd} onCheck={updCheck} onApply={() => { if (upd?.staged?.ready) setUpdAsk(upd.staged.version) }} />{updAsk && upd ? <UpdateAsk st={upd} onApply={updApply} onLater={() => setUpdAsk('')} onDawn={desk?.update?.dawn ? updDawn : undefined} /> : null}</div>
+          {!s.device.main ? <HostUpdateChip say={say} hostName={s.hostName} mine={upd?.current} /> : null}
           <MacOthers />
         </div>
       </div>
@@ -1355,6 +1359,23 @@ function HoverCard({ b, sum, top, left }: { b: Bot; sum: ReturnType<typeof botSu
 }
 
 /** 메인(호스트 맥의 창) · 원격(그 외 기기) 배지 */
+/* 왼쪽 아래 윗줄(맥 · 원격 배지 · Inbox · 판)이 좁으면 «원격 · 맥북» 배지가 먼저 줄고(CSS), 그래도 넘치면 숨긴다.
+   다시 보이는 것은 배지 자리(48px)가 넉넉히 났을 때만 — 숨김·보임이 번갈아 깜빡이지 않게(11/19 MM-6 · 인박스 칩이 붙으면 15px 넘쳤다). */
+function useTightRow(): [React.RefObject<HTMLDivElement | null>, boolean] {
+  const ref = useRef<HTMLDivElement | null>(null); const tightRef = useRef(false); const [tight, setTight] = useState(false)
+  useLayoutEffect(() => { const el = ref.current; if (!el || typeof ResizeObserver === 'undefined') return
+    const check = () => {
+      let next: boolean
+      if (!tightRef.current) next = el.scrollWidth > el.clientWidth + 1
+      else { const kids = [...el.children].filter((k) => !k.classList.contains('mr') && !/^(absolute|fixed)$/.test(getComputedStyle(k).position))
+        const gap = parseFloat(getComputedStyle(el).columnGap) || 0
+        const used = kids.reduce((a, k) => a + k.getBoundingClientRect().width, 0) + gap * Math.max(0, kids.length - 1)
+        next = el.clientWidth - used < 48 }
+      if (next !== tightRef.current) { tightRef.current = next; setTight(next) } }
+    check(); const ro = new ResizeObserver(check); ro.observe(el); for (const k of el.children) ro.observe(k); return () => ro.disconnect() })
+  return [ref, tight]
+}
+
 function MrBadge() { const { s } = useStore(); return s.device.main ? <span className="mr main">메인</span> : <span className="mr remote">원격 · {s.device.name}</span> }
 
 /* ── 레일 정렬 (2026-09-13 Dave) ─────────────────────────────────────────────

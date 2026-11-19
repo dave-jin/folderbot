@@ -8589,6 +8589,47 @@ try {
         if (!(await (await fetch(base + '/')).text()).includes('content="테스트 집"')) fail('MM-5: 설정한 폰 이름이 iOS 제목에 안 들어갔다')
         if ((await api('/state')).homeName !== '테스트 집') fail('MM-5: /api/state 에 homeName 이 없다')
         await api('/names', { homeName: '' }) }
+      // MM-6 · 원격 맥 앱 + 메인 맥에 받아 둔 판(새벽 예약) — 판 칩이 한 줄에 몰려 «메인» 칩이 잘리던 것(11/19 Dave 캡처 «왜 두 개나 뜨지?»).
+      //   A안(11/19 Dave 확정): 받아 둔 판은 아래 한 줄로 따로 · «메인» 대신 그 맥 이름 · 윗줄은 넘치지 않는다 · 폰은 그대로
+      { const tomorrow4 = (() => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(4, 0, 0, 0); return d.getTime() })()
+        const hostUpd = (staged) => ({ lastCheck: Date.now(), current: '0.2.236', staged: staged ? { version: '0.2.237', ready: true, progress: 1, notes: 'x' } : null, downloading: false, checking: false, lastError: '', deferred: false, busy: 0, host: true, dawn: staged ? { at: tomorrow4, note: '' } : null })
+        const remote = async (vp, phone, staged) => {
+          const pg = await br.newPage({ viewport: vp, deviceScaleFactor: 1, ...(phone ? { hasTouch: true, isMobile: true } : {}) })
+          await pg.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
+          if (!phone) await pg.addInitScript(() => {
+            const own = { lastCheck: Date.now(), current: '0.2.237', staged: null, downloading: false, checking: false, lastError: '', deferred: false, busy: 0, host: false, dawn: null }
+            window.folderbotDesktop = { version: '0.2.237', onCmd: () => () => {},
+              perms: { list: async () => [], open: async () => ({ ok: true }), ack: async () => [], reset: async () => [], test: async () => ({ ok: true }), relaunch: () => {}, onChange: () => () => {} },
+              update: { state: async () => own, check: async () => own, apply: () => {}, dawn: async () => own, onChange: () => () => {} },
+              macs: { list: async () => [{ id: 'A', name: 'mac-mini', url: 'http://a:7373', local: false, state: 'on', waiting: 0, working: 1, lastSeen: 0, active: true, shortcut: 1, old: false }], onChange: () => () => {}, switchTo: () => {}, manage: () => {} } }
+          })
+          await pg.route('**/api/state', async (r) => { const res = await r.fetch(); const j = await res.json(); j.device = { ...j.device, main: false, name: '맥북' }; j.hostName = 'mac-mini'; j.inbox = 12; await r.fulfill({ response: res, json: j }) })
+          await pg.route('**/api/update', (r) => r.fulfill({ json: hostUpd(staged) }))
+          await pg.goto(base + '/#bot=orch'); await wait(1500)
+          if (await pg.$('.perm-gate')) { await pg.click('.perm-gate button.btn.primary:has-text("계속")').catch(() => {}); await wait(400) }
+          return pg
+        }
+        const pg = await remote({ width: 1280, height: 800 }, false, true)
+        await pg.waitForSelector('.sb-foot .hostupd', { timeout: 6000 }).catch(() => fail('🔴 MM-6: 메인 맥에 받아 둔 판이 있는데 왼쪽 아래에 안 보인다'))
+        const m = await pg.evaluate(() => { const f = document.querySelector('.sb-foot'); const r = f.querySelector('.r2'); const h = f.querySelector('.hostupd'); const hr = h.getBoundingClientRect(), fr = f.getBoundingClientRect()
+          return { over: r.scrollWidth - r.clientWidth, inFirst: r.contains(h), text: h.textContent, hOver: h.scrollWidth - h.clientWidth, right: Math.round(hr.right - fr.right), hn: Math.round(f.querySelector('.hn').getBoundingClientRect().width), kids: [...r.children].map((k) => `${k.className}:${Math.round(k.getBoundingClientRect().width)}:${k.textContent}`).join(' | ') } })
+        if (m.inFirst) fail('🔴 MM-6: 메인 판 칩이 아직 윗줄(맥 이름·판 칩 줄)에 붙어 있다 — 좁은 줄에서 잘린다 · ' + m.text)
+        if (m.over > 1) fail(`🔴 MM-6: 왼쪽 아래 윗줄이 ${m.over}px 넘친다 — 판 칩이 잘린다 · ${m.kids}`)
+        if (m.hOver > 1 || m.right > 0) fail(`🔴 MM-6: 받아 둔 판 줄이 잘린다 · 넘침 ${m.hOver} · 오른쪽 ${m.right}`)
+        if (/메인/.test(m.text)) fail('MM-6: 받아 둔 판 줄이 «메인» 이라고 쓴다 — 맥이 여럿이면 어느 맥인지 모른다 · ' + m.text)
+        if (!/mac-mini 새 판 v0\.2\.237 · 내일 04:00 적용/.test(m.text)) fail('MM-6: 받아 둔 판 줄 글이 «mac-mini 새 판 v… · 내일 04:00 적용» 이 아니다 · ' + m.text)
+        if (m.hn < 30) fail('MM-6: 맥 이름이 줄어 안 보인다 · ' + m.hn)
+        await pg.click('.sb-foot .hostupd'); await pg.waitForSelector('.updask', { timeout: 3000 }).catch(() => fail('MM-6: 받아 둔 판 줄을 눌러도 팝업이 안 뜬다'))
+        const ask = await pg.textContent('.updask')
+        if (!/mac-mini/.test(ask) || !/0\.2\.236/.test(ask) || !/이 맥/.test(ask) || !/0\.2\.237/.test(ask)) fail('🔴 MM-6: 팝업이 두 맥 판(mac-mini 지금 판 · 이 맥 판)을 나란히 안 보여 준다 · ' + ask)
+        await pg.screenshot({ path: 'test/tmp/mm-6-desk.png' }); await pg.close()
+        const p0 = await remote({ width: 1280, height: 800 }, false, false)
+        if (await p0.$('.sb-foot .hostupd')) fail('MM-6: 받아 둔 판이 없는데 아래 줄이 생겼다')
+        await p0.close()
+        const pp = await remote({ width: 390, height: 760 }, true, true)
+        await pp.click('.tabbar .tb:has-text("폴더")').catch(() => {}); await wait(500)
+        if (await pp.$('.hostupd')) fail('MM-6: 폰에 판 칩 줄이 생겼다 — 폰은 그대로여야 한다')
+        await pp.close() }
       ok('MM-1~5 여러 맥 — 브라우저·폰은 그대로 · 맥 앱은 왼쪽 아래 전환기(지금·답 기다림·닿지 않음·⌃⌘n) · 고르면 그 맥 · 옮기는 중 띠 · 다른 맥 합 · 1대는 이름만 · 폰 홈 화면 이름(매니페스트·iOS 제목)')
     } finally { await br.close() }
   }

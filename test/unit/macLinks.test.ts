@@ -44,9 +44,9 @@ describe('macLinks', () => {
     links = createLinks(r.o); links.sync([{ id: 'A', url: A.url }, { id: 'B', url: B.url }], (id) => (id === 'A' ? 'TA' : 'TB'))
     await until(() => A.open.size === 1 && B.open.size === 1)
     A.push({ ev: 'state', sessionId: 's1', state: 'awaiting_input' })
-    await until(() => links!.waiting('A') === 1)
+    await until(() => links!.waiting('A') === 1, 5000)   // 맥미니에 스모크가 함께 돌면 2초를 넘겼다(11/19)
     expect(links.waiting('B')).toBe(0); expect(r.ev).toContain('change:A')
-  })
+  }, 15000)   // 검사 전체 기본 시한(5초)이 안쪽 대기보다 먼저 끊는다 — 부하 걸린 맥에서(11/19)
   it('알림은 그 맥 id 로 올라온다', async () => {
     const B = await fake('TB'); servers.push(B); const r = rec()
     links = createLinks(r.o); links.sync([{ id: 'B', url: B.url }], () => 'TB')

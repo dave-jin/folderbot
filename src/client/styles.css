@@ -218,6 +218,12 @@ b,strong { color:var(--w); font-weight:600 }
 .macpop .mbadge { font-size:11px; border-radius:999px; padding:0 7px; line-height:18px; background:color-mix(in srgb, var(--wait) 16%, transparent); color:var(--wait); white-space:nowrap }
 .macpop hr { border:0; border-top:1px solid var(--line); margin:4px 0 }
 .sb-foot.two .r2 .bd { margin-left:0 } .sb-foot.two .r2 .bd.upd { max-width:none }
+/* 11/19 A안(Dave) — 윗줄이 넘치면 판 칩이 잘렸다. 좁으면 «원격 · 맥북» 배지가 먼저 줄고(…), 맥 이름·판 칩은 그대로 */
+.sb-foot.two .r2 .mr { flex:0 100 auto; min-width:2.5em; overflow:hidden; text-overflow:ellipsis } .sb-foot.two .r2.tight .mr { display:none }
+/* 다른 맥(호스트)에 받아 둔 판 — 윗줄 아래 한 줄. 누르면 두 맥 판을 나란히 묻는 팝업 */
+.sb-foot.two .hostupd { display:flex; align-items:center; gap:6px; min-width:0; max-width:calc(100% + 6px); height:20px; margin:-3px 0 0 -6px; padding:0 6px; border-radius:6px; font-size:11px; white-space:nowrap; text-align:left; align-self:flex-start; cursor:pointer }
+.sb-foot.two .hostupd .tx { overflow:hidden; text-overflow:ellipsis; min-width:0 } .sb-foot.two .hostupd .dot { flex:none }
+.sb-foot.two .hostupd:hover { background:var(--hover) }
 /* 업데이트 물어보는 팝업 — 왼쪽 아래 버전 칩 위로 뜬다 */
 .sb-foot.two .r2 { position:relative }
 .updask { position:fixed; width:min(320px, 80vw); background:var(--bg2); border:1px solid var(--line2); border-radius:12px; padding:12px 14px; box-shadow:var(--sh-2); z-index:var(--z-modal); white-space:normal; display:flex; flex-direction:column; gap:8px }
