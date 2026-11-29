@@ -404,6 +404,10 @@ b,strong { color:var(--w); font-weight:600 }
 .ichip:hover { border-color:var(--t3) } .ichip .nm { overflow:hidden; text-overflow:ellipsis; min-width:0 }
 .ichip .fb { flex:none; font-family:var(--ui); font-size:11px; line-height:16px; color:var(--t3); background:var(--bg); border-radius:4px; padding:0 5px }
 .ichip.busy { border-color:#3a2a1f } .ichip .spin { border-top-color:var(--run) }
+/* DX · 그림 첨부는 머리에 작은 그림 · 끌어 옮기기(잡는 손 · 끄는 동안 흐리게 · 놓을 칸 테두리) */
+.ichip .ith { width:16px; height:16px; margin-left:-3px; border-radius:4px; object-fit:cover; flex:none; background:var(--line) }
+.ichip[draggable="true"] { cursor:grab } .ichip.dragging { opacity:.4; cursor:grabbing }
+.cin.chipdrop { outline:1px dashed color-mix(in srgb, var(--t3) 60%, transparent); outline-offset:2px; border-radius:6px }
 .cbar .acount { font-size:11px; color:var(--t3); margin-left:8px; white-space:nowrap; flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis }
 /* 🔴 **AM · 좁아지면 «줄어도 되는 것»이 먼저 줄어든다** (2026-09-24 Dave: *«보내기 버튼이 밖으로 튀어나가네»*).
       이 줄의 항목이 **하나도 안 줄어서**(전부 줄바꿈 금지) 폭이 모자라면 줄 전체가 넘치고, 상자는 넘친 것을
@@ -1278,6 +1282,8 @@ code.code-path { cursor:pointer } code.code-path:hover { background:var(--sel) }
 
 .hovprev { position:fixed; z-index:var(--z-hover); width:320px; max-height:60vh; overflow:hidden; display:flex; flex-direction:column; gap:0; background:var(--bg2); border:1px solid var(--line2); border-radius:8px; box-shadow:var(--sh-2); pointer-events:none }
 .hovprev .th { width:100%; max-height:160px; object-fit:cover; display:block; background:var(--line) }
+/* DX · 파일 그림(첨부 스크린샷 등)은 잘라 내지 않고 다 보인다 — cover 로 위아래가 잘려 «무슨 그림인지» 를 못 알아봤다 */
+.hovprev.fimg .th { max-height:260px; object-fit:contain; background:var(--bg) }
 .hovprev .b { padding:9px 11px; display:flex; flex-direction:column; gap:4px; min-width:0 }
 .hovprev .t { font-size:13px; font-weight:600; color:var(--w); overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .hovprev .d { font-size:12px; color:var(--t2); display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden }
@@ -2333,8 +2339,13 @@ code.code-path { cursor:pointer } code.code-path:hover { background:var(--sel) }
 .spop.cmdpop .hsec { padding:0 0 2px; max-height:min(46vh, 420px) } .spop.cmdpop .hz, .spop.cmdpop .kv { padding:4px 12px }
 /* ── 왼쪽 목록 A안 (2026-11-14 · 11/12 Dave 카드 «A안») — 내 답을 기다림 띠 → 봇 목록 → 상황판 한 줄 → 숫자 줄 ── */
 /* «내 답을 기다림» 띠 — 있을 때만 선다. 앰버 테두리 한 겹, 줄은 상황판 띠의 줄(.cx-it)을 그대로 쓴다 */
-.cx-strip.wband { flex:none; margin:8px 8px 0; padding:0 10px 6px; border:1px solid color-mix(in srgb, var(--wait) 45%, transparent); border-radius:8px }
-.cx-strip.wband .cx-gl { align-items:center; margin:7px 0 2px; color:var(--wait) } .cx-strip.wband .cx-gl .c { color:var(--wait) } .cx-strip.wband .cx-gl .cx-note { margin-left:auto; font-size:11px }
+.cx-strip.wband, .cx-strip.dband { flex:none; margin:8px 8px 0; padding:0 10px 6px; border:1px solid color-mix(in srgb, var(--wait) 45%, transparent); border-radius:8px }
+.cx-strip.wband .cx-gl, .cx-strip.dband .cx-gl { align-items:center; margin:7px 0 2px; color:var(--wait) } .cx-strip.wband .cx-gl .c { color:var(--wait) } .cx-strip.wband .cx-gl .cx-note, .cx-strip.dband .cx-gl .cx-note { margin-left:auto; font-size:11px }
+/* DX · «확인 기다림» 띠 — 같은 상자(위 규칙을 함께 씀 · ⚠ 클래스 `wband` 는 «내 답 기다림» 띠만 — 검사가 그 이름으로 앰버 띠를 찾는다), 색만 초록(끝남). 앰버 띠 바로 아래에 서므로 위 여백을 줄인다 */
+.cx-strip.dband { border-color:color-mix(in srgb, var(--done) 45%, transparent) } .cx-strip.wband + .cx-strip.dband { margin-top:6px }
+.cx-strip.dband .cx-gl, .cx-strip.dband .cx-gl .c { color:var(--done) } .cx-strip.dband .cx-gl .cx-note { color:var(--err) }
+.cx-it.k-unread .cx-d { background:var(--done) }
+.cx-strip.dband .cx-it .cx-a .btn.cx-read { padding:0 5px; color:var(--t3) } .cx-strip.dband .cx-it .cx-a .btn.cx-read:hover { color:var(--done) }
 /* 목록 머리 — «폴더 N»(폴더 현황) · 정렬 단추 하나 */
 .lhead { display:flex; align-items:center; gap:6px; flex:none; min-width:0; padding:8px 10px 0 12px } .lhead .sp { flex:1 }
 .lhead .lf { font-size:11px; color:var(--t3); padding:2px 8px; margin-left:-8px; border-radius:6px; white-space:nowrap } .lhead .lf b { font-weight:500; color:var(--t2) } .lhead .lf:hover { color:var(--t); background:var(--hover) }
@@ -2357,9 +2368,10 @@ code.code-path { cursor:pointer } code.code-path:hover { background:var(--sel) }
 .mhome .cx-line { height:40px; padding:0 18px; font-size:14px }
 .mhome .numrow { padding:2px 8px 4px } .mhome .ncell { height:52px } .mhome .ncell .v { height:22px } .mhome .ncell .v b { font-size:17px } .mhome .ncell .l { font-size:12px }
 .mhome .lhead { padding:8px 14px 0 18px } .mhome .lhead .lf { font-size:14px; min-height:36px } .mhome .sortb { font-size:14px; min-height:36px; padding:0 12px }
-.mhome .cx-strip.wband { margin:2px 16px 8px; padding:2px 12px 8px } .mhome .cx-strip.wband .cx-gl { font-size:12px; margin-top:8px }
-.mhome .cx-strip.wband .cx-it { min-height:44px; font-size:16px } .mhome .cx-strip.wband .cx-it .cx-f small { font-size:14px } .mhome .cx-strip.wband .cx-it .cx-a .btn { min-height:32px; padding:0 12px; font-size:14px; border-radius:8px }
-.mhome .cx-strip.wband .cx-more { font-size:14px; min-height:32px }
+.mhome .cx-strip.wband, .mhome .cx-strip.dband { margin:2px 16px 8px; padding:2px 12px 8px } .mhome .cx-strip.wband .cx-gl, .mhome .cx-strip.dband .cx-gl { font-size:12px; margin-top:8px }
+.mhome .cx-strip.wband .cx-it, .mhome .cx-strip.dband .cx-it { min-height:44px; font-size:16px } .mhome .cx-strip.wband .cx-it .cx-f small, .mhome .cx-strip.dband .cx-it .cx-f small { font-size:14px } .mhome .cx-strip.wband .cx-it .cx-a .btn, .mhome .cx-strip.dband .cx-it .cx-a .btn { min-height:32px; padding:0 12px; font-size:14px; border-radius:8px }
+.mhome .cx-strip.wband .cx-more, .mhome .cx-strip.dband .cx-more { font-size:14px; min-height:32px }
+.mhome .cx-strip.dband .cx-it .cx-a .btn.cx-read { min-width:36px; padding:0 8px }
 
 /* ── 폴더 개요 한 장 (2026-11-15 Dave 카드 — 자리는 문서 칸 · 파일에서 그대로 · 목업 `2026-11-15_폴더-개요-목업`) ── */
 /* 보기 전용 한 장. 덩이 넷은 폭이 되면 두 칸, 좁으면(문서 칸 520px 아래 · 폰) 한 줄기 */

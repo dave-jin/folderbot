@@ -1,6 +1,8 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { findChips } from '../core/chipFind'
+import { moveChip } from '../core/chipMove'
+import { hide as hidePreview, hoverable, type Target } from './previews'
 
 /**
  * 입력창 — **글 속에 칩이 선다** (2026-09-15 Dave: «칩이 채팅 창 안으로 들어가야 해», Rondo 입력창과 같은 꼴).
@@ -14,7 +16,14 @@ import { findChips } from '../core/chipFind'
  *    조합이 끝난 뒤 한 번 맞춘다.
  * ⚠ 칩은 `contenteditable=false` 라 ⌫ 한 번에 통째로 지워진다(크롬이 원자로 다룬다). × 단추는 없다.
  */
-export interface ChipInfo { abs: string; dir?: boolean; folder?: string; busy?: boolean; icon: ReactNode }
+/**
+ * `preview` · `thumb` (DX · 2026-11-29 Dave: *«채팅 창에서 첨부 이미지 박스를 자유롭게 이동시키거나 마우스 오버 미리보기 기능이 많이 취약한데»*).
+ *  - `preview` 가 있으면 칩에 마우스를 올렸을 때 답 속 파일 칩과 **같은 카드**(`previews.hoverable`)가 뜬다. 종전에는 브라우저 말풍선(경로 글자)뿐이었다.
+ *  - `thumb` 는 칩 머리의 작은 그림 — 그림 첨부는 아이콘 대신 그 그림이 선다.
+ */
+export interface ChipInfo { abs: string; dir?: boolean; folder?: string; busy?: boolean; icon: ReactNode; preview?: Target; thumb?: string }
+/** DX · 끌고 있는 칩 — 다른 데서 온 끌기(파일·트리)와 가른다 */
+const CHIP_MIME = 'application/x-fb-chip'
 export interface InlineInputHandle { focus: () => void; setSelection: (pos: number) => void; el: () => HTMLDivElement | null }
 interface Props {
   value: string
@@ -82,6 +91,20 @@ function caretOf(el: HTMLElement): number {
     if (r.startContainer === el && Array.from(el.childNodes).indexOf(n) === r.startOffset - 1) return pos
   }
   return pos
+}
+
+/** 노드 길이 — 글자열에서 몇 자인가(칩은 `@이름`) */
+const lenOf = (n: Node): number => n.nodeType === Node.TEXT_NODE ? (n.textContent ?? '').length : n instanceof HTMLElement && n.dataset.chip !== undefined ? n.dataset.chip.length + 1 : n instanceof HTMLElement && n.tagName === 'BR' ? 1 : (n.textContent ?? '').length
+/** (노드, 오프셋) → 글자열 자리. DX · 끌어 놓을 자리 계산용 — 칸 자체(`el`)를 가리키는 오프셋 0 도 바르게 센다 */
+export function posOf(el: HTMLElement, node: Node, off: number): number {
+  const kids = Array.from(el.childNodes)
+  if (node === el) return kids.slice(0, off).reduce((p, n) => p + lenOf(n), 0)
+  let p = 0
+  for (const n of kids) {
+    if (n === node || n.contains(node)) return p + (n.nodeType === Node.TEXT_NODE ? off : 0)
+    p += lenOf(n)
+  }
+  return p
 }
 
 function placeCaret(el: HTMLElement, pos: number): void {
@@ -186,9 +209,12 @@ export const InlineInput = forwardRef<InlineInputHandle, Props>(function InlineI
   const render = () => {
     const e = el.current; if (!e || composing.current) return
     const want = tokens(latest.current.value, latest.current.chips)
-    const chipsChanged = Array.from(e.querySelectorAll<HTMLElement>('[data-chip]')).some((c) => { const info = latest.current.chips[c.dataset.chip ?? '']; return !info || c.dataset.busy !== (info.busy ? '1' : '') })
+    const chipsChanged = Array.from(e.querySelectorAll<HTMLElement>('[data-chip]')).some((c) => { const info = latest.current.chips[c.dataset.chip ?? '']; return !info || c.dataset.busy !== (info.busy ? '1' : '') || (c.dataset.th ?? '') !== (info.thumb ?? '') })
     if (!chipsChanged && same(structure(e), want)) { e.dataset.value = latest.current.value; ensureTail(e); return }
-    const pos = document.activeElement === e ? caretOf(e) : -1
+    const want2 = wantCaret.current; wantCaret.current = null
+    const pos = want2 ?? (document.activeElement === e ? caretOf(e) : -1)
+    // 마우스가 올라간 칩을 갈아끼우면 그 칩의 미리보기 카드가 주인을 잃고 남는다 — 먼저 닫는다
+    if (Array.from(e.querySelectorAll('[data-chip]')).some((c) => c.matches(':hover'))) hidePreview()
     for (const r of roots.current.values()) r.unmount(); roots.current.clear()
     e.replaceChildren()
     for (const t of want) {
@@ -196,10 +222,22 @@ export const InlineInput = forwardRef<InlineInputHandle, Props>(function InlineI
       const info = latest.current.chips[t.s]
       const span = document.createElement('span')
       span.className = `ichip ${info.dir ? 'dir' : ''} ${info.busy ? 'busy' : ''}`
-      span.contentEditable = 'false'; span.dataset.chip = t.s; span.dataset.busy = info.busy ? '1' : ''; span.title = info.abs
+      span.contentEditable = 'false'; span.dataset.chip = t.s; span.dataset.busy = info.busy ? '1' : ''; span.dataset.th = info.thumb ?? ''
+      // 미리보기 카드가 있으면 브라우저 말풍선(경로)은 뺀다 — 둘이 겹쳐 떴다
+      if (info.preview) hoverable(span, info.preview); else span.title = info.abs
       span.onclick = () => latest.current.onChipClick?.(t.s)
+      // 🔴 DX · 칩을 끌어 글 속 다른 자리로 옮긴다. 순서(같은 이름이 둘이면 몇 번째인가)를 실어 보낸다
+      span.draggable = true
+      span.ondragstart = (ev) => {
+        if (!ev.dataTransfer) return
+        const i = Array.from(e.querySelectorAll('[data-chip]')).filter((c) => (c as HTMLElement).dataset.chip === t.s).indexOf(span)
+        ev.dataTransfer.setData(CHIP_MIME, JSON.stringify({ name: t.s, i }))
+        ev.dataTransfer.effectAllowed = 'move'
+        span.classList.add('dragging')
+      }
+      span.ondragend = () => { span.classList.remove('dragging'); e.classList.remove('chipdrop') }
       const root = createRoot(span); roots.current.set(span, root)
-      root.render(<>{info.busy ? <span className="spin" /> : info.icon}<span className="nm">{t.s}{info.dir ? '/' : ''}</span>{info.folder ? <span className="fb">{info.folder}</span> : null}</>)
+      root.render(<>{info.busy && !info.thumb ? <span className="spin" /> : info.thumb ? <img className="ith" src={info.thumb} alt="" draggable={false} /> : info.icon}<span className="nm">{t.s}{info.dir ? '/' : ''}</span>{info.folder ? <span className="fb">{info.folder}</span> : null}{info.busy && info.thumb ? <span className="spin" /> : null}</>)
       e.appendChild(span)
     }
     // 끝이 줄바꿈이거나 칩이면 크롬이 빈 줄·뒤 자리를 안 그린다 — 자리표 <br>
@@ -225,6 +263,25 @@ export const InlineInput = forwardRef<InlineInputHandle, Props>(function InlineI
   })
   useEffect(() => () => { for (const r of roots.current.values()) r.unmount() }, [])
 
+  /** DX · 칩을 옮긴 뒤 다시 그릴 때 둘 캐럿 — 옮긴 칩 바로 뒤 */
+  const wantCaret = useRef<number | null>(null)
+  /** 화면 좌표 → 글자열 자리. 칩 위면 칩의 앞·뒤 중 가까운 쪽 */
+  const posAtPoint = (x: number, y: number): { pos: number; range: Range } | null => {
+    const e = el.current; if (!e) return null
+    const d = document as Document & { caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null }
+    let range: Range | null = document.caretRangeFromPoint?.(x, y) ?? null
+    if (!range && d.caretPositionFromPoint) { const cp = d.caretPositionFromPoint(x, y); if (cp) { range = document.createRange(); range.setStart(cp.offsetNode, cp.offset) } }
+    if (!range || !e.contains(range.startContainer)) {
+      // 칸 안의 빈 곳(마지막 줄 뒤 등)에 놓으면 끝
+      range = document.createRange(); range.selectNodeContents(e); range.collapse(false)
+    }
+    const host = (range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement)?.closest('[data-chip]')
+    if (host && e.contains(host)) {
+      const r = host.getBoundingClientRect(); const idx = Array.from(e.childNodes).indexOf(host as ChildNode)
+      range = document.createRange(); range.setStart(e, idx + (x > r.left + r.width / 2 ? 1 : 0)); range.collapse(true)
+    }
+    return { pos: posOf(e, range.startContainer, range.startOffset), range }
+  }
   const emit = () => { const e = el.current; if (!e) return; const t = serialize(e); e.dataset.value = t; latest.current.onChange(t, caretOf(e)) }
   const insertText = (s: string) => {
     const e = el.current; if (!e) return
@@ -249,6 +306,27 @@ export const InlineInput = forwardRef<InlineInputHandle, Props>(function InlineI
 
   return <div ref={el} className={`cin ${className ?? ''}`} contentEditable suppressContentEditableWarning role="textbox" aria-multiline="true" data-placeholder={placeholder ?? ''} data-value={value}
     onInput={emit}
+    onDragOver={(ev) => {
+      if (!ev.dataTransfer.types.includes(CHIP_MIME)) return
+      ev.preventDefault(); ev.stopPropagation(); ev.dataTransfer.dropEffect = 'move'
+      const at = posAtPoint(ev.clientX, ev.clientY); const e = el.current
+      // 놓일 자리에 캐럿을 보여 준다 — 손을 놓기 전에 어디로 갈지 안다
+      if (at && e) { e.classList.add('chipdrop'); const sel = window.getSelection(); sel?.removeAllRanges(); sel?.addRange(at.range) }
+    }}
+    onDragLeave={(ev) => { if (ev.currentTarget.contains(ev.relatedTarget as Node | null)) return; el.current?.classList.remove('chipdrop') }}
+    onDrop={(ev) => {
+      const raw = ev.dataTransfer.getData(CHIP_MIME); if (!raw) return
+      ev.preventDefault(); ev.stopPropagation()
+      const e = el.current; if (!e) return
+      e.classList.remove('chipdrop')
+      let d: { name?: string; i?: number } = {}; try { d = JSON.parse(raw) } catch { return }
+      const at = posAtPoint(ev.clientX, ev.clientY); if (!at || !d.name) return
+      const r = moveChip(latest.current.value, Object.keys(latest.current.chips), d.name, d.i ?? 0, at.pos)
+      if (!r) return
+      e.focus({ preventScroll: true })
+      wantCaret.current = r.caret
+      latest.current.onChange(r.text, r.caret)
+    }}
     onCompositionStart={() => { composing.current = true }}
     onCompositionEnd={() => { composing.current = false; emit(); if (nlAfterCompose.current) { nlAfterCompose.current = false; insertText('\n') } requestAnimationFrame(render) }}
     onKeyUp={() => { const e = el.current; if (e) latest.current.onCaret(caretOf(e)) }}

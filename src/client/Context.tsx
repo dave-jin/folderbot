@@ -7,7 +7,7 @@ import { Icon } from './FolderBot'
 import { askName } from './Sheets'
 import { STEP_ROWS, continueTarget, type Board, type GoalCard, type Period, type StepGroup, type StepRow, type StoryRow } from '../core/contextBoard'
 import type { PermissionRequest } from '../core/types'
-import { waitingOrder } from '../core/sessionTabs'
+import { unreadOrder, waitingOrder } from '../core/sessionTabs'
 import type { CtxTask, TaskState } from '../core/contextTasks'
 import type { SessionCard } from '../core/contextCard'
 import { LinksView } from './Links'
@@ -163,6 +163,53 @@ export function WaitBand({ go, open, compact }: { go: Go; open: Open; compact?: 
       <div className="cx-gl">내 답 기다림<span className="c">{waiting.rows.length + waiting.more}</span>{note ? <span className="cx-note">{note}</span> : null}</div>
       {waiting.rows.map((r, i) => <StepItem key={`${r.botId}:${r.sessionId ?? i}`} r={r} a={a} mini />)}
       {waiting.more ? <button className="cx-more" onClick={() => open()}>외 {waiting.more} — 상황판에서</button> : null}
+    </div>
+  </div>
+}
+
+/**
+ * DX · **«확인 기다림» 띠** (2026-11-29 Dave: *«내 답 기다림 뿐만 아니라 '확인 기다림' 항목 [읽지 않은 끝난 업무]를 초록색 박스로 추가해줘»* · 스크린샷_2241).
+ *    «내 답 기다림»(앰버) 바로 아래, 끝났는데 내가 아직 안 본 답이 있는 채팅 세션이 있을 때만 선다. 색은 초록(`--done` · 끝남)이다.
+ * 🔴 판정은 `core/sessionTabs.unreadOrder` 하나 — 세션 창 «안 읽음» 탭 · 폴더의 안 읽음 점과 같은 원천(`lastReplyAt > readAt`)이다.
+ *    [보기] 는 그 세션으로 간다(CO — 안 읽은 답은 처음부터 보인다 · 맨 아래까지 보면 읽음). [✓] 는 열지 않고 읽음으로 적는다(`/sessions/:id/read`).
+ * 🔴 **두 띠가 세 줄(`STEP_ROWS`)을 나눠 쓴다** (2026-11-29 Dave 카드 «세 줄 나눠 쓰기 (추천)»). «내 답 기다림» 이 먼저 차고, 남는 줄에만
+ *    확인 기다림이 선다 — 답 대기가 세 줄을 다 쓰면 이 띠는 안 선다. 왼쪽 목록 A안(11/12)의 «답 대기가 넷이어도 봇 목록이 레일 절반 이상 ·
+ *    폰 첫 화면에 봇 두 줄 이상»(`test/left-rail.mjs` L6 · L7)을 지키려고다. 띠에서 빠진 끝난 일은 폴더 줄의 안 읽음 점 · 세션 창 «안 읽음» 탭에 남는다.
+ *    넘치면 «외 N — 모두 보기» 를 눌러 그 자리에서 다 편다(사람이 펼친 것이라 몫을 넘어도 된다 · 상황판은 안 읽음을 다루지 않는다).
+ */
+export function DoneBand({ go, compact }: { go: Go; compact?: boolean }) {
+  const { s } = useStore()
+  const waiting = useLocalWaiting()
+  const slots = STEP_ROWS - Math.min(STEP_ROWS, waiting.rows.length + waiting.more)
+  const [all, setAll] = useState(false)
+  const [gone, setGone] = useState<Record<string, number>>({})
+  const [note, setNote] = useState('')
+  useEffect(() => { if (!note) return; const t = window.setTimeout(() => setNote(''), 4000); return () => window.clearTimeout(t) }, [note])
+  const rows = useMemo(() => {
+    const names = new Map(s.bots.map((b) => [b.id, b.orchestrator ? '오케스트레이터' : b.displayName || b.name] as const))
+    // ✓ 를 누른 줄은 호스트가 읽음을 돌려줄 때까지 바로 숨긴다 — 같은 답(`lastReplyAt`)일 때만(새 답이 오면 다시 선다)
+    return unreadOrder(Object.values(s.sessionsByBot).flat(), (id) => names.has(id)).filter((x) => gone[x.id] !== x.lastReplyAt)
+      .map((x) => ({ id: x.id, botId: x.botId, folder: names.get(x.botId)!, title: x.name, at: x.lastReplyAt ?? x.lastActivity }))
+  }, [s.sessionsByBot, s.bots, gone])
+  if (!rows.length || slots <= 0) return null
+  const shown = all ? rows : rows.slice(0, slots)
+  const more = rows.length - shown.length
+  const read = (r: (typeof rows)[number]) => {
+    setGone((g) => ({ ...g, [r.id]: r.at }))
+    void api(`/sessions/${r.id}/read`, { body: { at: r.at } }).catch((e) => { setGone((g) => { const n = { ...g }; delete n[r.id]; return n }); setNote(errMsg(e)) })
+  }
+  return <div className={`cx-strip dband ${compact ? 'mini' : ''}`} role="group" aria-label="확인 기다림">
+    <div className="cx-grp k-unread">
+      <div className="cx-gl">확인 기다림<span className="c">{rows.length}</span>{note ? <span className="cx-note">{note}</span> : null}</div>
+      {shown.map((r) => <div key={r.id} className="cx-it k-unread" data-kind="unread" data-sid={r.id} title={`${r.folder} · ${r.title} — 끝났어요 · ${when(r.at)}`}>
+        <i className="cx-d" />
+        <div className="cx-f"><span className="fo">{r.folder}</span><small> · {r.title}</small></div>
+        <div className="cx-a">
+          <button className="btn ghost cx-read" title="열지 않고 읽음으로" aria-label={`${r.folder} · ${r.title} 읽음으로`} onClick={() => read(r)}><Icon n="check" size={11} /></button>
+          <button className="btn cx-pri cx-see" onClick={() => go(r.botId, r.id)}>보기</button>
+        </div>
+      </div>)}
+      {more ? <button className="cx-more" onClick={() => setAll(true)}>외 {more} — 모두 보기</button> : all && rows.length > slots ? <button className="cx-more" onClick={() => setAll(false)}>접기</button> : null}
     </div>
   </div>
 }

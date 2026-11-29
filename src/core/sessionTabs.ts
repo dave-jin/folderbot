@@ -1,6 +1,7 @@
 import type { SessionInfo } from './types'
 import { sessLocked } from './cleanup'
 import { sessionUnread } from './unread'
+import { sessArea, type AreaFacts } from './autoArea'
 
 /**
  * EC · **세션 창 상태 탭** (2026-11-11) — «전체 · 내 답 기다림 · 일하는 중 · 안 읽음 · 쉼».
@@ -51,4 +52,16 @@ export function nextWaiting(ids: string[], cur?: string | null): string | null {
   if (!ids.length) return null
   const i = cur ? ids.indexOf(cur) : -1
   return ids[(i + 1) % ids.length]
+}
+
+/**
+ * DX · **«확인 기다림»** (2026-11-29 Dave: *«내 답 기다림 뿐만 아니라 '확인 기다림' 항목 [읽지 않은 끝난 업무]를 초록색 박스로 추가해줘»*).
+ *    끝났는데(일하는 중·내 답 기다림이 아님) 내가 아직 안 본 답이 있는 **채팅** 세션 — 세션 창 «안 읽음» 탭과 같은 판정(`sessTabOf`)이다.
+ * 🔴 자동화 세션(루틴 · 소통 · 채널 · 봇끼리)은 뺀다 — 아무도 안 읽는 루틴 답이 띠를 덮는다(10/19 «루틴 세션은 루틴마다 하나»).
+ *    폴더의 안 읽음 수(`App` 의 `unreadSess`)도 채팅만 센다. 같은 원천을 쓴다.
+ * 차례는 최근에 답이 온 것부터(같으면 id 순). `known` 을 주면 레일에 있는 봇의 세션만.
+ */
+export function unreadOrder<S extends TabFields & AreaFacts & Pick<SessionInfo, 'id' | 'botId'>>(sessions: S[], known?: (botId: string) => boolean): S[] {
+  return sessions.filter((x) => sessArea(x) === 'chat' && sessTabOf(x) === 'unread' && (!known || known(x.botId)))
+    .sort((a, b) => (b.lastReplyAt ?? 0) - (a.lastReplyAt ?? 0) || a.id.localeCompare(b.id))
 }

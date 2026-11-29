@@ -20,7 +20,7 @@ import { DocPane, preloadEditor, useDocs } from './Doc'
 import { Search } from './Search'
 import { Cleanup } from './Cleanup'
 import { Routines, useRoutineCounts } from './Routines'
-import { WaitBand, ContextLine, ContextPage } from './Context'
+import { WaitBand, DoneBand, ContextLine, ContextPage } from './Context'
 import { findFolders, pillEnter, weekTodo } from '../core/home'
 import { FolderSheet, TodoBoard } from './Manage'
 import { Elapsed, Panel } from './Panel'
@@ -1105,6 +1105,7 @@ function Main() {
             위에는 «내 답을 기다림» 띠만(있을 때만). 종전에 여기 서던 상황판 띠(11/1 «홈 맨 위»)와 네 칸(9/15 «좌측 상단에» · 10/16)은
             목록 **아래** 상황판 한 줄과 숫자 줄로 내려갔다(`.sbtiles`). 폰 홈도 같은 순서다(`Home`) */}
         <WaitBand go={go} open={openCtx} compact />
+        <DoneBand go={go} compact />
         {/* 목록 머리 — «폴더 N»(폴더 현황) · 정렬 단추 하나. 갈래는 마감일(2026-10-01 «이름» 대체) · 사용자(끌어 놓기, 구 «직접») · 상태. ⚠ 끌어 놓으면 «사용자» 로 알아서 넘어간다 */}
         <ListHead n={s.bots.filter((b) => !b.orchestrator).length} onFolders={() => setModal('folders')} k={railSort} set={setRailSort} />
         <div className="sb-list">
@@ -1464,6 +1465,7 @@ function Home({ rows, go, setModal, waiting, onAsk, say, railSort, setRailSort, 
       {/* CJ · 봇·후보 수는 폴더봇 칸이 말한다 — 같은 숫자를 두 번 안 쓴다 */}
       <div className="msub"><span className={`dot ${s.online === 'on' ? 'done' : 'err'}`} style={{ width: 7, height: 7 }} />{s.hostName}<MrBadge /></div>
       <WaitBand go={go} open={openCtx} />
+      <DoneBand go={go} />
       {/* AZ (2026-09-25 Dave: «모바일에서도 데스크톱처럼 정렬 버튼») — 레일과 **같은 값**(`fb:railsort`)을 쓴다. 폰에서 고르면 맥 레일도 그 차례다(이 기기 기준) */}
       <ListHead n={s.bots.filter((b) => !b.orchestrator).length} onFolders={() => setModal('folders')} k={railSort} set={setRailSort} />
       <AskStrip go={go} phone />
@@ -2030,7 +2032,19 @@ function Chat({ bot, go, oref, onOref, sessions, cur, items, loaded, phase = 're
     // CB · 글에 남은 칩만 첨부로 둔다 — 이름은 첨부 목록과 맞춰 찾는다(공백이 든 이름이 여기서 조용히 빠졌다)
     setAttach((l) => { const names = new Set(findChips(text, l.map(attName)).map((h) => h.name)); return l.every((a) => names.has(attName(a))) ? l : l.filter((a) => names.has(attName(a))) })
   }, [text]) // eslint-disable-line react-hooks/exhaustive-deps
-  const chipsByName = useMemo(() => Object.fromEntries(attach.map((a) => { const abs = a.abs || `${bot.abs}/첨부/${a.name ?? ''}`; return [attName(a), { abs, dir: a.dir, folder: chipParts(abs, bot.abs, !!a.dir).folder, busy: a.uploading, icon: <Icon n={a.dir ? 'folder' : 'doc'} size={11} color="var(--t3)" /> }] })), [attach, bot.abs])
+  /*
+   * DX · 칩 미리보기와 머리 그림 (2026-11-29 Dave «마우스 오버 미리보기 기능이 많이 취약»). 답 속 파일 칩(`FileChip`)과 같은 카드를 건다 —
+   *    봇 폴더 안 파일이면 호스트에서, 올리는 중이거나 이 기기에서 붙인 그림이면 그 기기의 그림(thumb)으로. 폴더는 미리보기가 없다.
+   *    그림 첨부는 칩 머리에 작은 그림이 선다(다른 기기에서 이어 받은 초안처럼 thumb 이 없으면 호스트에서 받는다).
+   */
+  const chipsByName = useMemo(() => Object.fromEntries(attach.map((a) => {
+    const abs = a.abs || `${bot.abs}/첨부/${a.name ?? ''}`
+    const rel = a.uploading ? undefined : abs.startsWith(bot.abs + '/') ? abs.slice(bot.abs.length + 1) : undefined
+    const img = /\.(png|jpe?g|gif|webp|avif)$/i.test(a.name ?? abs)
+    const thumb = a.thumb ?? (img && rel ? `/api/bots/${bot.id}/raw?rel=${encodeURIComponent(rel)}&token=${encodeURIComponent(token())}` : undefined)
+    const preview = a.dir || (!rel && !a.thumb) ? undefined : { kind: 'file' as const, botId: bot.id, rel: rel ?? '', thumb: a.thumb, name: attName(a) }
+    return [attName(a), { abs, dir: a.dir, folder: chipParts(abs, bot.abs, !!a.dir).folder, busy: a.uploading, thumb, preview, icon: <Icon n={a.dir ? 'folder' : 'doc'} size={11} color="var(--t3)" /> }]
+  })), [attach, bot.abs, bot.id])
   const relOf = (p: string) => (p.startsWith(bot.abs + '/') ? p.slice(bot.abs.length + 1) : null)
   const shown = ghost && !drill ? ghost.items : items
   const rowBot = ghost && !drill ? ghost.bot : bot   // CF ④ · 흐린 옛 대화는 줄로만 그린다 — 마지막 질문·고정 질문은 지금 세션 것(`items`)으로 센다

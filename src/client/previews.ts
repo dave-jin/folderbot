@@ -97,7 +97,11 @@ export function linkBox(url: string): HTMLElement {
 
 /* ── ② 마우스 오버 미리보기 ─────────────────────────────────────────────── */
 
-export type Target = { kind: 'link'; url: string } | { kind: 'file'; botId: string; rel: string }
+/**
+ * `thumb` · `name` (DX · 2026-11-29) — 입력칸 첨부 칩은 아직 올리는 중이거나(경로가 임시 이름) 볼트 밖 파일일 수 있다.
+ * 그 기기에 이미 있는 그림(blob 주소)이 있으면 호스트에 묻지 않고 그것을 바로 보인다.
+ */
+export type Target = { kind: 'link'; url: string } | { kind: 'file'; botId: string; rel: string; thumb?: string; name?: string }
 const DELAY = 320
 let card: HTMLElement | null = null
 let timer = 0
@@ -110,6 +114,8 @@ export function hoverable(el: HTMLElement, t: Target): void {
   el.addEventListener('mouseenter', () => { window.clearTimeout(timer); timer = window.setTimeout(() => show(el, t), DELAY) })
   el.addEventListener('mouseleave', () => { window.clearTimeout(timer); if (owner === el) hide() })
   el.addEventListener('click', hide)
+  // DX · 칩을 끌기 시작하면 카드를 닫는다 — 끄는 동안 카드가 놓을 자리를 가린다
+  el.addEventListener('mousedown', hide); el.addEventListener('dragstart', () => { window.clearTimeout(timer); hide() })
 }
 
 export function hide(): void {
@@ -126,7 +132,10 @@ function show(el: HTMLElement, t: Target): void {
   document.body.appendChild(card)
   place(el)
   if (t.kind === 'link') fillLink(card, t.url)
-  else void fillFile(card, t.botId, t.rel)
+  else void fillFile(card, t.botId, t.rel, t.thumb, t.name)
+  // 🔴 DX · 그림은 늦게 온다 — 처음 잰 높이(글 줄만)로 위에 붙였다가 그림이 오면 카드가 **아래로** 자라 칩을 덮었다.
+  //    그림이 다 오면 높이를 다시 잰다(load 는 거품이 없어 잡기 단계로 듣는다)
+  card.addEventListener('load', () => { if (owner === el) place(el) }, true)
   // ⚠ 스크롤·창 크기가 바뀌면 좌표가 틀어진다 — 따라다니게 하지 말고 **닫는다**(Float 와 같은 규칙)
   const off = () => { window.removeEventListener('scroll', off, true); window.removeEventListener('resize', off); hide() }
   window.addEventListener('scroll', off, true); window.addEventListener('resize', off)
@@ -181,20 +190,21 @@ function fillLink(box: HTMLElement, url: string): void {
 
 const IMG_RE = /\.(png|jpe?g|gif|webp|svg|avif)$/i
 /** 첨부·문서 칩 — 이미지는 그림을, 글은 **앞부분 몇 줄**을 보여 준다 */
-async function fillFile(box: HTMLElement, botId: string, rel: string): Promise<void> {
-  const name = rel.split('/').pop() ?? rel
+async function fillFile(box: HTMLElement, botId: string, rel: string, thumb?: string, nm?: string): Promise<void> {
+  const name = nm ?? rel.split('/').pop() ?? rel
   box.innerHTML = '<div class="b"><div class="t"></div><div class="d">여는 중…</div><div class="u"><span class="h"></span></div></div>'
   const t = box.querySelector('.t') as HTMLElement
   const d = box.querySelector('.d') as HTMLElement
   const h = box.querySelector('.h') as HTMLElement
   t.textContent = name
   h.textContent = rel
-  if (IMG_RE.test(rel)) {
+  if (thumb || IMG_RE.test(rel)) {
     const img = document.createElement('img')
     img.className = 'th'; img.alt = ''
-    img.src = `/api/bots/${botId}/raw?rel=${encodeURIComponent(rel)}&token=${encodeURIComponent(token())}`
+    img.src = thumb || `/api/bots/${botId}/raw?rel=${encodeURIComponent(rel)}&token=${encodeURIComponent(token())}`
+    img.addEventListener('error', () => { img.remove(); box.classList.remove('has-th'); const m = document.createElement('div'); m.className = 'd'; m.textContent = '그림을 못 불러왔어요'; box.querySelector('.b')?.insertBefore(m, box.querySelector('.u')) })
     box.insertBefore(img, box.firstChild)
-    box.classList.add('has-th')
+    box.classList.add('has-th', 'fimg')   // DX · 파일 그림은 잘라 내지 않는다(링크 썸네일은 cover 그대로)
     d.remove()
     return
   }
