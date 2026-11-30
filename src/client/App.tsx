@@ -2025,6 +2025,15 @@ function Chat({ bot, go, oref, onOref, sessions, cur, items, loaded, phase = 're
     if (phone) return   // N-1 · 폰은 칩이 글 위 별도 행이라 글에 토큰을 안 넣는다(보낼 때 목록이 그대로 붙는다)
     setText((t) => { if (hasTok(t, name)) return t; caretEnd.current = true; return `${t}${t && !/\s$/.test(t) ? ' ' : ''}@${name} ` })
   }
+  /**
+   * DY · 붙여 넣은 칩을 첨부로 들인다 (2026-11-30 Dave «이미지 칩은 복사 했다가 다시 붙여넣기 하니깐 없어지네»). 잘라내면 칩이 글에서 빠지며
+   *    목록에서도 빠지므로, 붙일 때 클립보드에 실린 경로로 다시 세운다. 다른 봇에서 온 칩은 경로 그대로(보낼 때 절대 경로를 쓴다).
+   *    토큰은 입력칸이 이미 글에 넣는다 — 여기서는 목록만 채운다(addAtt 처럼 토큰을 끝에 또 붙이지 않는다).
+   */
+  const adoptChips = (cs: { name: string; abs: string; dir?: boolean }[]) => setAttach((l) => {
+    const add = cs.filter((c) => !l.some((x) => x.abs === c.abs)).map((c): Att => ({ rel: c.abs.startsWith(bot.abs + '/') ? c.abs.slice(bot.abs.length + 1) : c.abs, abs: c.abs, dir: c.dir, name: c.name }))
+    return add.length ? [...l, ...add] : l
+  })
   // 토큰을 끝에 붙였으면 캐럿도 끝으로 — 안 옮기면 옛 캐럿 자리에서 «@…» 를 읽어 @ 목록이 엉뚱하게 뜬다(실측 스크린샷)
   useEffect(() => { if (!caretEnd.current) return; caretEnd.current = false; setCaret(text.length); if (document.activeElement === taRef.current?.el()) taRef.current?.setSelection(text.length) }, [text])
   useEffect(() => {
@@ -2440,7 +2449,7 @@ function Chat({ bot, go, oref, onOref, sessions, cur, items, loaded, phase = 're
         {/* Q-1 (2026-09-19 Dave: «+ 하나만 있는 UX가 더 좋아 · 2스텝 안에 카메라/이미지첨부») — 📷 단추는 뺐다. 카메라·사진은 + 메뉴 첫 두 줄 */}
         {phone ? <div className="cleft">{plusBtn}</div> : null}
         <div className={phone ? 'ctext' : 'crow'}>
-          <InlineInput ref={taRef} placeholder={oref && !drill ? '이 부분에 대해 묻기…' : drill ? '원래 세션으로 보내요 — 이 안에는 직접 말을 걸 수 없어요' : cur && takeoverMode(cur) === 'fork' ? '여기 쓰면 새 세션으로 이어서 열려요' : running ? (touch ? '보내면 대기열에 들어가요' : `보내면 대기열에 들어가요 (${sendKey})`) : state === 'awaiting_input' ? '답을 기다리는 중 — 보내면 대기열에' : enterSends ? '메시지…  ⏎ 보내기 · ⇧⏎ 줄 바꿈 · / 스킬 · @ 파일' : '메시지…  / 스킬 · @ 파일'} value={text} chips={chipsByName} onChange={(t, c) => { setText(t); setCaret(c) }} onCaret={setCaret} onKeyDown={onKey} onFocus={() => { if (phone) stickBottom() }} onChipClick={(name) => { const a = attach.find((x) => attName(x) === name); if (a && !a.uploading && !a.dir) onFile(a.rel) }} />
+          <InlineInput ref={taRef} placeholder={oref && !drill ? '이 부분에 대해 묻기…' : drill ? '원래 세션으로 보내요 — 이 안에는 직접 말을 걸 수 없어요' : cur && takeoverMode(cur) === 'fork' ? '여기 쓰면 새 세션으로 이어서 열려요' : running ? (touch ? '보내면 대기열에 들어가요' : `보내면 대기열에 들어가요 (${sendKey})`) : state === 'awaiting_input' ? '답을 기다리는 중 — 보내면 대기열에' : enterSends ? '메시지…  ⏎ 보내기 · ⇧⏎ 줄 바꿈 · / 스킬 · @ 파일' : '메시지…  / 스킬 · @ 파일'} value={text} chips={chipsByName} onChange={(t, c) => { setText(t); setCaret(c) }} onCaret={setCaret} onKeyDown={onKey} onFocus={() => { if (phone) stickBottom() }} onChipClick={(name) => { const a = attach.find((x) => attName(x) === name); if (a && !a.uploading && !a.dir) onFile(a.rel) }} onAdopt={adoptChips} />
         </div>
         {phone ? <div className={`cright ${uploading ? 'dis' : ''}`}>{ringBtn}{sendEl}</div> : null}
         {!phone ? <div className="cbar">{modeBtn}{plusBtn}{attach.length ? <span className="acount">첨부 {attach.length}개 · 봇이 읽어서 참고</span> : null}<span className="sp" />{modelBtn}{effortBtn}{ringBtn}{sendEl}</div> : null}

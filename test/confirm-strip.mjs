@@ -74,6 +74,28 @@ try {
     moved = await pg.evaluate(() => document.querySelector('.composer .cin')?.dataset.value)
   }
   out.drag = { before: val0, after: moved, ok: typeof moved === 'string' && moved.startsWith('@세로.png ') && /이거 봐 줘/.test(moved) && (moved.match(/@세로\.png/g) ?? []).length === 1 }
+  // ── ⑤ 칩 복사·잘라내기·붙여넣기 (DY · 11/30 Dave «이미지 칩은 복사 했다가 다시 붙여넣기 하니깐 없어지네») ──
+  //    실제 클립보드 이벤트를 칸에 쏜다(키 조합과 같은 길 — copy/cut/paste 이벤트). 바깥 글은 경로, 안은 칩으로 돌아와야 한다.
+  const clipEv = (type, sel, dt) => pg.evaluate(({ type, sel, dt }) => {
+    const cin = document.querySelector('.composer .cin'); cin.focus()
+    const r = document.createRange()
+    if (sel === 'chip') r.selectNode(cin.querySelector('.ichip')); else if (sel === 'all') r.selectNodeContents(cin); else { const l = cin.lastChild; if (l && l.nodeName === 'BR') r.setStartBefore(l); else { r.selectNodeContents(cin); r.collapse(false) } r.collapse(true) }
+    const s = getSelection(); s.removeAllRanges(); s.addRange(r)
+    const d = new DataTransfer(); for (const [k, v] of Object.entries(dt ?? {})) d.setData(k, v)
+    cin.dispatchEvent(new ClipboardEvent(type, { clipboardData: d, bubbles: true, cancelable: true }))
+    return { types: [...d.types], plain: d.getData('text/plain'), fb: d.getData('application/x-fb-chips') }
+  }, { type, sel, dt })
+  const cinVal = () => pg.evaluate(() => document.querySelector('.composer .cin')?.dataset.value ?? '')
+  const copied = await clipEv('copy', 'chip')
+  const cut = await clipEv('cut', 'all'); await wait(400)
+  const afterCut = { val: await cinVal(), chips: await pg.$$eval('.composer .cin .ichip', (x) => x.length) }
+  await clipEv('paste', 'end', { 'text/plain': cut.plain, 'application/x-fb-chips': cut.fb })
+  const pasted = await until(() => pg.evaluate(() => { const c = document.querySelector('.composer .cin .ichip'); const i = c?.querySelector('img.ith'); return c && i && i.complete && i.naturalWidth > 0 ? { val: document.querySelector('.composer .cin').dataset.value } : null }))
+  // 한 번 더 붙이면 같은 칩이 하나 더 — 첨부는 하나(같은 파일)
+  await clipEv('paste', 'end', { 'text/plain': copied.plain, 'application/x-fb-chips': copied.fb }); await wait(400)
+  const twice = { val: await cinVal(), chips: await pg.$$eval('.composer .cin .ichip', (x) => x.length) }
+  out.clip = { copied: { plain: copied.plain, hasFb: !!copied.fb }, cut: cut.plain, afterCut, pasted, twice,
+    ok: /\/첨부\/세로\.png$/.test(copied.plain) && !!copied.fb && !copied.plain.includes('@') && afterCut.val === '' && afterCut.chips === 0 && !!pasted && pasted.val.startsWith("@세로.png 이거 봐 줘") && twice.chips === 2 }
   await pg.close()
 
   // ── ② 폰 홈 ──
@@ -105,7 +127,7 @@ try {
   out.split = { steps, ok: steps.every((x) => x.got && x.got.w === x.want.w && x.got.d === x.want.d) }
   await pb.close()
 
-  ok = out.band.ok && out.read.ok && out.again.ok && out.chip.ok && out.drag.ok && out.phone.ok && out.split.ok
+  ok = out.band.ok && out.read.ok && out.again.ok && out.chip.ok && out.drag.ok && out.clip.ok && out.phone.ok && out.split.ok
   out.ok = ok
   console.log(JSON.stringify(out, null, 1))
 } catch (e) { console.error('ERR', e, JSON.stringify(out)); ok = false } finally { await br.close(); host.kill() }

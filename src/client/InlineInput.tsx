@@ -2,6 +2,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, type ReactNode } fr
 import { createRoot, type Root } from 'react-dom/client'
 import { findChips } from '../core/chipFind'
 import { moveChip } from '../core/chipMove'
+import { CLIP_MIME, decodeClip, encodeClip, planPaste, type ClipChip } from '../core/chipClip'
 import { hide as hidePreview, hoverable, type Target } from './previews'
 
 /**
@@ -35,6 +36,8 @@ interface Props {
   onKeyDown?: (e: React.KeyboardEvent<HTMLDivElement>) => void
   onFocus?: () => void
   onChipClick?: (name: string) => void
+  /** DY · 붙여 넣은 칩 중 이 칸이 모르는 것 — 첨부로 들인다(잘라낸 뒤·다른 세션·다른 봇에서 온 칩) */
+  onAdopt?: (chips: ClipChip[]) => void
 }
 
 
@@ -193,11 +196,11 @@ export function ensureTail(el: HTMLElement): void {
 }
 const same = (a: { t: string; s: string }[], b: { t: string; s: string }[]) => a.length === b.length && a.every((x, i) => x.t === b[i].t && x.s === b[i].s)
 
-export const InlineInput = forwardRef<InlineInputHandle, Props>(function InlineInput({ value, chips, placeholder, className, onChange, onCaret, onKeyDown, onFocus, onChipClick }, ref) {
+export const InlineInput = forwardRef<InlineInputHandle, Props>(function InlineInput({ value, chips, placeholder, className, onChange, onCaret, onKeyDown, onFocus, onChipClick, onAdopt }, ref) {
   const el = useRef<HTMLDivElement>(null)
   const composing = useRef(false)
   const roots = useRef<Map<HTMLElement, Root>>(new Map())
-  const latest = useRef({ value, chips, onChange, onCaret, onChipClick }); latest.current = { value, chips, onChange, onCaret, onChipClick }
+  const latest = useRef({ value, chips, onChange, onCaret, onChipClick, onAdopt }); latest.current = { value, chips, onChange, onCaret, onChipClick, onAdopt }
 
   useImperativeHandle(ref, () => ({
     focus: () => el.current?.focus({ preventScroll: true }),   // P-4 · Safari 가 포커스 때 문서를 밀지 않게
@@ -282,6 +285,32 @@ export const InlineInput = forwardRef<InlineInputHandle, Props>(function InlineI
     }
     return { pos: posOf(e, range.startContainer, range.startOffset), range }
   }
+  /**
+   * DY · 고른 자리(글자열 [시작, 끝)). 칩은 통째로만 고를 수 있다 — 끝이 칩 안에 걸리면 그 칩 끝까지, 시작이 걸리면 그 칩 앞부터.
+   *    칸 밖이거나 비어 있으면 null(브라우저 기본에 맡긴다).
+   */
+  const selSpan = (): { s: number; e: number } | null => {
+    const e = el.current; const sel = window.getSelection(); if (!e || !sel || !sel.rangeCount) return null
+    const r = sel.getRangeAt(0); if (r.collapsed || !e.contains(r.startContainer) || !e.contains(r.endContainer)) return null
+    const chipOf = (n: Node) => (n instanceof Element ? n : n.parentElement)?.closest('[data-chip]') as HTMLElement | null
+    const sc = chipOf(r.startContainer); const ec = chipOf(r.endContainer)
+    const s = sc && e.contains(sc) ? posOf(e, sc, 0) : posOf(e, r.startContainer, r.startOffset)
+    const en = ec && e.contains(ec) ? posOf(e, ec, 0) + lenOf(ec) : posOf(e, r.endContainer, r.endOffset)
+    return en > s ? { s, e: en } : null
+  }
+  const known = () => Object.fromEntries(Object.entries(latest.current.chips).map(([n, c]) => [n, { abs: c.abs, dir: c.dir, busy: c.busy }]))
+  /** 복사·잘라내기 — 우리 칸끼리는 칩 정보까지, 바깥에는 칩 자리에 경로 */
+  const toClipboard = (ev: React.ClipboardEvent<HTMLDivElement>, cut: boolean) => {
+    const at = selSpan(); if (!at) return
+    const v = latest.current.value
+    const { plain, data } = encodeClip(v.slice(at.s, at.e), known())
+    ev.preventDefault()
+    ev.clipboardData.setData('text/plain', plain)
+    ev.clipboardData.setData(CLIP_MIME, JSON.stringify(data))
+    if (!cut) return
+    wantCaret.current = at.s
+    latest.current.onChange(v.slice(0, at.s) + v.slice(at.e), at.s)
+  }
   const emit = () => { const e = el.current; if (!e) return; const t = serialize(e); e.dataset.value = t; latest.current.onChange(t, caretOf(e)) }
   const insertText = (s: string) => {
     const e = el.current; if (!e) return
@@ -340,7 +369,18 @@ export const InlineInput = forwardRef<InlineInputHandle, Props>(function InlineI
       // 줄 바꿈은 우리가 넣는다 — 크롬의 <div> 쪼개기를 막아 구조를 평평하게 지킨다
       if (e.key === 'Enter') { e.preventDefault(); insertText('\n') }
     }}
+    onCopy={(ev) => toClipboard(ev, false)}
+    onCut={(ev) => toClipboard(ev, true)}
     onPaste={(e) => {
+      // DY · 우리 칸에서 복사한 칩 — 모르는 칩은 첨부로 들이고 글은 토큰째 넣는다. 바깥(.composer)의 그림 올리기로 새지 않게 여기서 멈춘다
+      const clip = decodeClip(e.clipboardData.getData(CLIP_MIME))
+      if (clip) {
+        e.preventDefault(); e.stopPropagation()
+        const plan = planPaste(clip, known())
+        if (plan.adopt.length) latest.current.onAdopt?.(plan.adopt)
+        if (plan.text) insertText(plan.text)
+        return
+      }
       // 그림은 바깥(.composer)이 받아 올린다 — 글만 우리가 평문으로 넣는다
       const items = Array.from(e.clipboardData.items)
       if (items.some((i) => i.type.startsWith('image/'))) return
