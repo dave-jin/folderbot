@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Bot } from '../core/types'
 import { botDueChip } from '../core/botName'
+import { editDue } from './DueEdit'
 import { dueChipOf } from '../core/due'
 import { OV_CHUNK_SRC, OV_CHUNK_TITLE, askRefOf, type AskRef, type OvChunk, type OvRow, type OverviewPage as Page } from '../core/overviewPage'
 import { ago, dayClock } from '../core/timeText'
@@ -67,7 +68,10 @@ export function OverviewPage({ bot, tick, askOn, onAsk, onOpenFile, onTalk, go, 
   const mineEmpty = !mine.asks.length && !mine.todos.length && !mine.waits.length && !mine.proposed
 
   return <div className={`dbody ovp ${phone ? 'ph' : ''}`} data-ver={page.ver}>
-    <h2 className="ovp-t"><span>{name}</span>{due ? <em className={due.tone === 'past' ? 'past' : ''}>{due.text}</em> : null}</h2>
+    <h2 className="ovp-t"><span>{name}</span>{due ? (phone && bot.due && !bot.orchestrator
+      // DZ · 폰은 목록 칩이 작아 여기(개요 제목 옆)서 마감을 바꾼다 — 누르면 아래 시트(2026-12-02 Dave «A안»)
+      ? <button className={`ovp-due ${due.tone === 'past' ? 'past' : ''}`} onClick={() => editDue(bot)} aria-label={`마감 ${due.text} — 눌러서 바꾸기`}>{due.text}<Icon n="edit" size={10} /></button>
+      : <em className={due.tone === 'past' ? 'past' : ''}>{due.text}</em>) : null}</h2>
     <div className="ovp-made">
       {srcLine ? <span>{srcLine} 에서 옮김</span> : <span>아직 옮길 파일이 없어요</span>}
       {page.staleDays ? <span className="stale">state.md 가 {page.staleDays}일 전 것이에요</span> : null}

@@ -8,7 +8,7 @@ import type { Bot, BotConfig, Candidate, FolderRules, RoutineDef } from '../core
 import { ORCH_COLOR } from '../core/types'
 import { OLD_AMBER, colorAllowed, isOrchLike, leastUsed } from '../core/botColor'
 import { atomicWrite } from './paths'
-import { DEFAULT_TYPES, parseFolderName } from '../core/botName'
+import { DEFAULT_TYPES, parseFolderName, withDue } from '../core/botName'
 import { DEVICE_RULES_MD } from '../core/clientCtx'
 import { VISUAL_RULES_MD } from '../core/visualBlocks'
 
@@ -585,18 +585,34 @@ export class Registry extends EventEmitter {
    * 루트 안 이동 (되돌리기 스냅샷 동반) — 그 폴더(또는 그 안)의 봇이 따라간다. @returns 따라 옮긴 봇
    * ⚠ 볼트 안에서만 쓰는 상대 경로라 앞뒤 `/` 를 떼고 NFC 로 맞춘다 — 봇 줄의 rel 이 NFC 다.
    */
-  move(fromRel: string, toRel: string): BotMoved[] {
+  move(fromRel: string, toRel: string, why?: string): BotMoved[] {
     fromRel = cleanRel(fromRel); toRel = cleanRel(toRel)
     const from = join(this.root, fromRel), to = join(this.root, toRel)
     if (!from.startsWith(this.root + sep) || !to.startsWith(this.root + sep)) throw new Error('루트 밖으로는 옮길 수 없어요')
     if (!existsSync(from)) throw new Error(`없어요: ${fromRel}`)
     if (existsSync(to)) throw new Error(`이미 있어요: ${toRel}`)
     mkdirSync(dirname(to), { recursive: true })
-    this.snapshot({ op: 'move', from: fromRel, to: toRel })
+    this.snapshot({ op: 'move', from: fromRel, to: toRel, ...(why ? { why } : {}) })
     renameSync(from, to)
     const moved = this.follow(fromRel, toRel)
     if (!moved.length) this.emit('bots', this.bots())
     return moved
+  }
+  /**
+   * DZ · 마감 바꾸기 (2026-12-02 Dave «A안») — 그 봇 폴더 이름의 **날짜 머리만** 바꾼다. 옮기기(`move`)와 같은 길이라
+   * 봇은 id·세션째 따라가고 되돌리기 기록(`why: 'due'`)이 남는다. @returns 새 경로 · 되돌리기 번호 · 따라간 봇
+   */
+  setDue(id: string, next: string): { from: string; rel: string; t: number; moved: BotMoved[] } {
+    const b = this.bot(id); if (!b || b.orchestrator) throw new Error('봇을 못 찾았어요')
+    const name = b.rel.split('/').pop() ?? ''
+    if (parseFolderName(name).precision === 'none') throw new Error('날짜로 시작하는 폴더만 마감을 바꿀 수 있어요')
+    const nn = withDue(name, next); if (!nn) throw new Error('마감은 YYYY-MM-DD · YYYY-MM · YYYY 중 하나로 주세요')
+    if (nn === name.normalize('NFC')) throw new Error('지금과 같은 마감이에요')
+    const to = b.rel.includes('/') ? `${b.rel.slice(0, b.rel.lastIndexOf('/'))}/${nn}` : nn
+    if (existsSync(join(this.root, to))) throw new Error('같은 이름의 폴더가 이미 있어요 — 다른 날을 골라 주세요')
+    const from = b.rel
+    const moved = this.move(from, to, 'due')
+    return { from, rel: to, t: this.lastSnapshotT, moved }
   }
   /**
    * 옮긴 폴더 안의 봇 줄을 새 경로로 고친다 — 그 폴더 자체이거나 그 안(상위 폴더째 옮긴 경우)인 봇 모두.
@@ -666,6 +682,8 @@ export class Registry extends EventEmitter {
     this.saveActive()
     return m
   }
+  /** 마지막으로 남긴 되돌리기 번호 — `setDue` 가 화면의 «되돌리기» 단추에 돌려준다 */
+  private lastSnapshotT = 0
   private snapshot(entry: Record<string, unknown>): void {
     const dir = join(this.root, STATE_DIR, 'undo')
     mkdirSync(dir, { recursive: true })
@@ -675,8 +693,9 @@ export class Registry extends EventEmitter {
     let t = Date.now()
     while (existsSync(join(dir, `${t}.json`))) t++
     writeFileSync(join(dir, `${t}.json`), JSON.stringify({ t, ...entry }))
+    this.lastSnapshotT = t
   }
-  undoList(): { t: number; op: string; from: string; to: string }[] {
+  undoList(): { t: number; op: string; from: string; to: string; why?: string }[] {
     const dir = join(this.root, STATE_DIR, 'undo')
     if (!existsSync(dir)) return []
     return readdirSync(dir).filter((f) => f.endsWith('.json')).sort().reverse().slice(0, 20).map((f) => JSON.parse(readFileSync(join(dir, f), 'utf8')))

@@ -591,7 +591,13 @@ export class Gateway {
     if (p === '/api/inbox') return json(200, reg.inboxItems())
     if (p === '/api/move' && m === 'POST') { const b = await body(); reg.move(String(b.from), String(b.to)); h.afterBotsChanged(); return json(200, { ok: true }) }
     if (p === '/api/undo' && m === 'GET') return json(200, reg.undoList())
-    if (p === '/api/undo' && m === 'POST') { const b = await body(); reg.undo(Number(b.t)); h.afterBotsChanged(); return json(200, { ok: true }) }
+    if (p === '/api/undo' && m === 'POST') {
+      const b = await body(); const e = reg.undoList().find((x) => x.t === Number(b.t))
+      reg.undo(Number(b.t)); h.afterBotsChanged()
+      // DZ · 마감 바꾸기를 되돌렸으면 앞서 보낸 «짝 폴더 맞춰 달라» 를 거둔다 — 오케스트레이터가 이미 고쳤으면 되돌리게
+      if (e?.why === 'due') { const nb = reg.bots().find((x) => x.rel === e.from.normalize('NFC')); if (nb) h.orchReport(nb, 'report', `마감 바꾸기를 되돌렸다 — ${e.to} → ${e.from}. 짝 폴더(Craft·드라이브) 이름을 이미 고쳤다면 옛 이름으로 되돌려 달라.`, false) }
+      return json(200, { ok: true })
+    }
     if (p === '/api/notifications' && m === 'GET') return json(200, h.notifier.events.slice(0, 100))
     /* AV · 봇 하나의 세션을 전부 읽음으로 — 알림도 함께 닫는다(같은 대화의 알림이 남으면 종이 계속 운다) */
     { const mm = /^\/api\/bots\/([^/]+)\/read-all$/.exec(p)
@@ -688,6 +694,16 @@ export class Gateway {
       const bot = botOf(seg[2]); const sub = seg[3]
       if (sub === 'stop' && m === 'POST') { if (bot.orchestrator) throw new Error('오케스트레이터는 정지할 수 없어요'); reg.stop(bot.id); h.afterBotsChanged(); return json(200, { ok: true }) }
       // CN · 몸 색 고르기 — 판 12색만 · 주황은 오케스트레이터 전용(registry.setColor 가 거절한다)
+      // DZ · 마감 바꾸기 (2026-12-02 Dave «A안») — 폴더 이름의 날짜 머리만 바꾼다. 봇·세션은 따라가고, Craft·드라이브 짝 이름은 앱이 못 바꾸니 오케스트레이터에게 알린다
+      if (sub === 'due' && m === 'POST') {
+        const b = await body()
+        try {
+          const r = reg.setDue(bot.id, String(b.due ?? '')); h.afterBotsChanged()
+          const nb = reg.bot(bot.id) ?? bot
+          h.orchReport(nb, 'report', `사람이 앱에서 마감을 바꿨다 — 폴더 이름의 날짜만 바뀜: ${r.from} → ${r.rel} (봇·세션은 따라왔다). Craft·구글 드라이브의 같은 이름 짝 폴더도 새 이름으로 맞춰 달라. 회차 폴더면 본부 «다음 마감»·«회차» 표도.`, false)
+          return json(200, { rel: r.rel, t: r.t, sessions: r.moved.reduce((n, x) => n + (x.sessions ?? 0), 0) })
+        } catch (e) { return json(400, { error: (e as Error).message }) }
+      }
       if (sub === 'color' && m === 'POST') { const b = await body(); try { const nb = reg.setColor(bot.id, String(b.color ?? '')); h.afterBotsChanged(); return json(200, nb) } catch (e) { return json(400, { error: (e as Error).message }) } }
       if (sub === 'retire' && m === 'POST') { const to = reg.retire(bot.id); h.afterBotsChanged(); return json(200, { to }) }
       // ⛔ **봇(폴더) 자체를 치우는 길은 없다** (2026-09-13 Dave 정정: *«실제 폴더를 삭제하는게 아니라

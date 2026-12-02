@@ -14,6 +14,7 @@ import { AgentPickHost, pickAgent } from './AgentPick'
 import type { SecId } from './Settings'
 import { VendorMark } from './Brand'
 import { ColorHost, pickColor } from './ColorPick'
+import { DueHost, editDue } from './DueEdit'
 import { MacOthers, MacSwitcher } from './MacSwitcher'
 import { Float, anchorOf, type Anchor } from './Float'
 import { DocPane, preloadEditor, useDocs } from './Doc'
@@ -1120,7 +1121,7 @@ function Main() {
               onDragOver={(e) => { if (!dragBot || b.orchestrator || dragBot === b.id) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; setOverBot(b.id) }}
               onDragLeave={() => setOverBot((x) => (x === b.id ? null : x))}
               onDrop={(e) => { e.preventDefault(); void dropBot(b.id) }}
-              onContextMenu={(e) => { e.preventDefault(); hovOut(); if (!b.orchestrator) setRailCtx({ x: e.clientX, y: e.clientY, id: b.id, name: b.name }) }} onClick={() => { hovOut(); go(b.id) }} onMouseEnter={(e) => hovIn(b.id, e.currentTarget)} onMouseLeave={hovOut}><FolderBot color={b.color} size={ICON_PX[iconSz]} mood={sum.mood} unread={sum.unread} recent={sum.recent} mono /><span className="n"><BotName b={b} />{b.rel.split('/').length > 2 ? <small>{b.rel.slice(0, b.rel.lastIndexOf('/'))}</small> : null}</span>{b.due || b.todoDue ? null : <time>{fmtTime(sum.t)}</time>}</button>)}
+              onContextMenu={(e) => { e.preventDefault(); hovOut(); if (!b.orchestrator) setRailCtx({ x: e.clientX, y: e.clientY, id: b.id, name: b.name }) }} onClick={() => { hovOut(); go(b.id) }} onMouseEnter={(e) => hovIn(b.id, e.currentTarget)} onMouseLeave={hovOut}><FolderBot color={b.color} size={ICON_PX[iconSz]} mood={sum.mood} unread={sum.unread} recent={sum.recent} mono /><span className="n"><BotName b={b} onDue={b.due && !b.orchestrator ? (el) => editDue(b, anchorOf(el)) : undefined} />{b.rel.split('/').length > 2 ? <small>{b.rel.slice(0, b.rel.lastIndexOf('/'))}</small> : null}</span>{b.due || b.todoDue ? null : <time>{fmtTime(sum.t)}</time>}</button>)}
             {/* BQ-9 · 「연결」 절 — 관제 바로 아래(목업 ①A). 상대가 없으면 안 그린다 */}
             {sec === '관제' ? <BridgeRail active={peerId} onOpen={openPeer} /> : null}
           </div>)}
@@ -1242,6 +1243,7 @@ function Main() {
     <AskHost />
     <ConfirmHost />
     <ColorHost say={say} />
+    <DueHost say={say} />
     <OpenSheetHost say={say} />
     <LocalOpenHost />
     {pickFile ? <><div className="backdrop" onClick={() => setPickFile(null)} /><div className="modal conf pickfile" style={{ width: 'min(520px,calc(100% - 24px))' }}>
@@ -1389,7 +1391,7 @@ type Row = [string, { b: Bot; sum: ReturnType<typeof botSummary> }[]]
  * (태그 `flex-shrink` 가 크다), 날짜 칩은 `flex:none` 이라 끝까지 남는다. D-3 이내 강조 · 지난 날짜 흐림.
  * 툴팁은 원래 폴더명 전체. 관제·규칙 밖 폴더는 제목만 나온다.
  */
-function BotName({ b, chip = true }: { b: Bot; chip?: boolean }) {
+function BotName({ b, chip = true, onDue }: { b: Bot; chip?: boolean; /** DZ · 칩을 눌러 마감 바꾸기(레일만) — 폴더 이름에 날짜가 있을 때만 준다 */ onDue?: (el: HTMLElement) => void }) {
   const due = chip ? botDueChip(b) : null
   const ref = useRef<HTMLSpanElement>(null); const tagW = useRef(0)
   const [hideTag, setHideTag] = useState(false)
@@ -1405,7 +1407,12 @@ function BotName({ b, chip = true }: { b: Bot; chip?: boolean }) {
     }
     fit(); const ro = new ResizeObserver(fit); ro.observe(el); return () => ro.disconnect()
   }, [b.kind, b.displayName, due?.text])
-  return <span ref={ref} className="bname" title={b.name}><b className="dn">{b.displayName}</b>{b.kind && !hideTag ? <span className="tag">{b.kind}</span> : null}{due ? <span className={`due ${due.tone}`} title={due.line ? `할 일 마감 — ${b.name}` : undefined}>{due.text}</span> : null}</span>
+  return <span ref={ref} className="bname" title={b.name}><b className="dn">{b.displayName}</b>{b.kind && !hideTag ? <span className="tag">{b.kind}</span> : null}{due ? (onDue
+    // ⚠ 레일 줄 전체가 <button> 이라 칩은 span 단추다 — 누름이 줄(봇으로 가기)로 새지 않게 막는다
+    ? <span role="button" tabIndex={0} className={`due ${due.tone} dedit`} title={`${due.line ? '할 일 마감 · ' : ''}눌러서 마감 바꾸기`}
+      // ⚠ 누를 때 초점이 칩으로 가면 이름 칸(.n)이 그만큼 스크롤되고, 그 scroll 이 막 뜬 창(Float)을 닫는다(12/2 실측) — 마우스로는 초점을 안 옮긴다
+      onMouseDown={(e) => e.preventDefault()} onClick={(e) => { e.stopPropagation(); e.preventDefault(); onDue(e.currentTarget) }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.stopPropagation(); e.preventDefault(); onDue(e.currentTarget) } }}>{due.text}</span>
+    : <span className={`due ${due.tone}`} title={due.line ? `할 일 마감 — ${b.name}` : undefined}>{due.text}</span>) : null}</span>
 }
 
 function Home({ rows, go, setModal, waiting, onAsk, say, railSort, setRailSort, prefetch, onPeer, openCtx }: { /** 맥락 상황판 열기 */ openCtx: (g?: { bot: string; task?: string }) => void; /** BQ-9 · 연결 상대를 누르면 편지 스레드 */ onPeer?: (p: PeerView) => void; prefetch: (botId: string) => void; railSort: RailSort; setRailSort: (k: RailSort) => void; rows: Row[]; bot: Bot; go: (b: string, sid?: string) => void; setModal: (m: ModalKey) => void; waiting: number; onAsk: (text?: string) => void; say: Say }) {

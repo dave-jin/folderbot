@@ -2424,3 +2424,34 @@ code.code-path { cursor:pointer } code.code-path:hover { background:var(--sel) }
 .app.phone.present .chat-body { font-size:17px }
 .app.phone.present .chat-hdr { gap:10px; padding:0 14px } .app.phone.present .chat-hdr .ttl { font-size:16px } .app.phone.present .chat-hdr .psn { font-size:14px }
 .app.phone.present .chat-hdr .btn.sm { min-height:44px; padding:0 14px; font-size:14px; color:var(--t2) }
+
+/* DZ · 마감 칩에서 날짜 바꾸기 (2026-12-02 Dave «A안») — 데스크톱은 레일 칩 자리에 뜨는 창, 폰은 개요 칩 → 아래 시트 */
+.bname .due.dedit { cursor:pointer; border-radius:4px; padding:0 4px }
+.bname .due.dedit:hover, .bname .due.dedit:focus-visible { background:var(--hover); opacity:1; outline:none }
+.duepop { background:var(--box); border:1px solid var(--line2); border-radius:12px; box-shadow:var(--sh-2); padding:12px 14px }
+.duesheet { padding:10px 18px calc(var(--sab) + 22px) }
+.duebody { display:flex; flex-direction:column; gap:9px; font-size:12px; color:var(--t2) }
+.duebody .dt { color:var(--w); font-size:13px; font-weight:600 }
+.duebody .dseg { display:flex; gap:3px; background:var(--bg); border:1px solid var(--line2); border-radius:8px; padding:2px }
+.duebody .dseg button { flex:1; height:24px; border-radius:6px; font-size:12px; color:var(--t2) } .duebody .dseg button.on { background:var(--sel); color:var(--w) }
+.duebody .dnav { display:flex; align-items:center; justify-content:space-between; color:var(--w); font-size:12px } .duebody .dnav .ib { width:26px; height:26px; font-size:15px; color:var(--t2) }
+.duebody .dcal { display:grid; gap:2px; text-align:center }
+.duebody .dseg button, .duebody .dcal button { display:flex; align-items:center; justify-content:center; text-align:center }
+.duebody .dcal.day { grid-template-columns:repeat(7, 1fr) } .duebody .dcal.mon { grid-template-columns:repeat(4, 1fr); gap:4px }
+.duebody .dcal .h { font-size:11px; color:var(--t3); padding:2px 0 }
+.duebody .dcal button { height:28px; border-radius:6px; font-size:12px; color:var(--t); font-variant-numeric:tabular-nums }
+.duebody .dcal button:hover { background:var(--hover) } .duebody .dcal button.today { box-shadow:inset 0 0 0 1px var(--line2) }
+.duebody .dcal button.pick { background:var(--w); color:var(--bg); font-weight:600 }
+.duebody .dname { font:11px/1.5 var(--mono); background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:6px 8px; color:var(--t2); word-break:break-all }
+.duebody .dname del { color:var(--t3) } .duebody .dname ins { text-decoration:none; color:var(--done) }
+.duebody .dnote { font-size:12px; line-height:1.5 } .duebody .dnote.warn { color:var(--wait) }
+.duebody .dbtns { display:flex; gap:8px; justify-content:flex-end }
+.ovp-t .ovp-due { display:inline-flex; align-items:center; gap:4px; font:600 11px var(--mono); color:var(--t2); border:1px solid var(--line2); border-radius:4px; padding:1px 6px; white-space:nowrap } .ovp-t .ovp-due.past { color:var(--err); border-color:var(--err) }
+/* 폰 — 손가락 크기 */
+.app.phone .ovp-t .ovp-due { font-size:12px; min-height:28px; padding:2px 9px; border-radius:6px }
+.app.phone .duebody { font-size:13px; gap:12px } .app.phone .duebody .dt { font-size:17px; text-align:center }
+.app.phone .duebody .dseg button { height:34px; font-size:14px }
+.app.phone .duebody .dcal button { height:40px; font-size:15px } .app.phone .duebody .dcal .h { font-size:12px }
+.app.phone .duebody .dnav { font-size:15px } .app.phone .duebody .dnav .ib { width:40px; height:40px; font-size:22px }
+.app.phone .duebody .dname { font-size:12px } .app.phone .duebody .dnote { font-size:13px }
+.app.phone .duebody .dbtns .btn { flex:1; height:44px; font-size:15px; justify-content:center }

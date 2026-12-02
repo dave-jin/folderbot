@@ -39,6 +39,18 @@ export function parseFolderName(name: string, types: string[] = DEFAULT_TYPES): 
   return { date: head, precision, type, title }
 }
 
+/**
+ * DZ · 마감 바꾸기 (2026-12-02 Dave «A안 · 목록 칩 바로») — 폴더 이름의 **날짜 머리만** `next` 로 갈아 끼운다.
+ * 타입·이름은 그대로다. 날짜 머리가 없는 폴더(상시 폴더)나 틀린 `next`(YYYY · YYYY-MM · YYYY-MM-DD 밖)는 null.
+ */
+export function withDue(name: string, next: string): string | null {
+  const raw = name.normalize('NFC')
+  if (parseFolderName(raw).precision === 'none') return null
+  const m = DATE_RE.exec(String(next ?? ''))
+  if (!m || !validDate(Number(m[1]), m[2] === undefined ? undefined : Number(m[2]), m[3] === undefined ? undefined : Number(m[3]))) return null
+  return next + raw.slice(raw.indexOf('_'))
+}
+
 export interface DueChip { text: string; tone: 'normal' | 'soon' | 'past' }
 
 /** 날짜 칩 — 정밀도별 `M/D D-n` · `M월` · `YYYY`. 지난 날짜는 «지남» 흐림, D-3 이내는 강조 */
