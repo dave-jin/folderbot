@@ -162,7 +162,9 @@ describe('BridgeHub — 들어오는 편지 (host/bridge)', () => {
     const f = hubFixture({ deliver: (_p, items) => { if (!ready) return null; got.push(...items.map((x) => x.letter.id)); return 's' } })
     try {
       f.hub.reload()
-      f.inbox('20261009-130000-halili-0006.md', letter('20261009-130000-halili-0006'))
+      // ⚠ 다시 넣기는 평소 훑기(이번 달·지난달 폴더만 · letterFiles)로 잡힌다 — 고정 달('2026-10')에 두면 12월부터 깨졌다(12/2 실측). 이번 달 폴더에 둔다
+      const now = new Date(), cur = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+      f.inbox('20261009-130000-halili-0006.md', letter('20261009-130000-halili-0006'), cur)
       await new Promise((r) => setTimeout(r, STABLE_MS + 1500))
       expect(got).toEqual([])
       ready = true; f.hub.scanNow()
