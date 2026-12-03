@@ -1,5 +1,6 @@
 import type { ChatItem } from './types'
 import { askSummary } from './askDone'
+import { isBotSend } from './oneThread'
 type Tool = Extract<ChatItem, { kind: 'tool' }>
 
 export type ChatRow = { k: 'item'; it: ChatItem } | { k: 'group'; items: Tool[]; endT?: number }
@@ -53,6 +54,8 @@ export function buildRows(items: ChatItem[], drill: string | null): ChatRow[] {
     /* 요약이 선 질문의 **되읊는 사람 줄**(호스트 `askEcho` — 답만 « · » 로 이은 글)은 같은 내용이라 감춘다. 요약이 답을 다 못 읽었거나(partial)
        고친 글 전문이 붙은 줄은 그대로 둔다 — 그 줄에만 있는 내용이다 */
     if (it.kind === 'user' || it.kind === 'assistant') { const same = it.kind === 'user' && echo !== null && it.text === echo; echo = null; if (same) continue }
+    /* ON · 폴더 봇에게 맡긴 일(`bot_send`)은 기계 묶음에서 꺼내 제 줄로 — 화면이 **작업 카드**로 그린다(오케스트레이터 한 줄기 · 2026-12-03) */
+    if (isBotSend(it)) { flush(it.t); out.push({ k: 'item', it }); continue }
     if (it.kind === 'tool') { run.push(it); continue }
     if (it.kind === 'files') { for (const p of it.paths) if (!held.includes(p)) held.push(p); continue }
     flush(it.t); out.push({ k: 'item', it })

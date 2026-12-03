@@ -345,6 +345,16 @@ rl.on('line', (raw) => {
     }, 400)
     return
   }
+  // ON 검사용 — 오케스트레이터가 폴더 봇에게 일을 맡긴다(`bot_send` 도구 줄 + 호스트 결과 글). 맡길 봇·세션은 검사가 `<CLAUDE_CONFIG_DIR>/stub-botsend.json` 에 적는다
+  if (/폴더봇에맡겨/.test(text)) {
+    let bs = {}; try { bs = JSON.parse(readFileSync(join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'stub-botsend.json'), 'utf8')) } catch {}
+    const id = `stub-bs-${u}`
+    say({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id, name: 'mcp__folderbot__bot_send', input: { bot: bs.bot ?? '없는봇', text: bs.text ?? '이거 해 줘' } }] } })
+    say({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: bs.sid ? `보냈어요 · 세션 ${bs.sid}` : '봇을 못 찾았어요', is_error: !bs.sid }] } })
+    say({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: '맡겼어요 — 끝나면 카드에 떠요' }], stop_reason: 'end_turn' } })
+    say({ type: 'result', subtype: 'success', duration_ms: 40, total_cost_usd: 0.001 })
+    return
+  }
   // CK-3 검사용 — 봇이 Edit 로 todo.md 에 바로 한 줄 쓴다(«제안» 경로를 안 거친 줄). 있던 줄의 설명도 하나 고친다
   if (/할일몰래쓰기|몰래한줄:/.test(text)) {   // `몰래한줄:` — «할 일»·«쓰기» 가 없어 사람 턴 검사에서 할 일 요청으로 안 읽힌다
     const f = join(process.cwd(), 'todo.md'); const id = `stub-e-${u}`

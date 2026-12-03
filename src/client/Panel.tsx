@@ -24,6 +24,8 @@ import { scoreName } from '../core/search'
 import { fmtElapsed, fmtTime, useStore } from './store'
 import { localBridge, openOnThisDevice } from './localOpen'
 import { errText } from './errText'
+import { GoCtx, OrchTasks } from './OneThread'
+import { OrchTopics } from './SessionStrip'
 
 interface Node { name: string; rel: string; dir: boolean; mtime: number; size?: number; harness?: boolean; botId?: string }
 
@@ -41,7 +43,7 @@ const TODO_CAP = 0.45
  *    이제 할 일 칸은 내용만큼, 최대 패널의 45% 까지 쓰고 잘리면 «＋N 더» 로 말한다. 파일 칸이 남는 높이를 쓴다.
  * 🔴 **드물게 쓰는 것은 아래 도구 막대로** — 종전의 «명령 · 스킬» 절 · «루틴» 절 · 발의 «이 봇» 줄. 누르면 그 내용이 뜬다.
  */
-export function Panel({ bot, sessions, go, onOverview, onOpenFile, onTalk, onAttach, onMention, onStartAt, onNewFolderAt, touched, filesTick, onCollapse, say, refresh, activeDoc, focusSec, phone, onBack, only }: { bot: Bot; sessions: SessionInfo[]; sessionId?: string; go: (b: string, sid?: string) => void; /** 폴더 개요 한 장을 문서 칸에 연다 */ onOverview?: () => void; onOpenFile: (rel: string, pin?: boolean) => void; onTalk: (t: string) => void; onAttach: (rel: string, dir?: boolean) => void; onMention: (rel: string) => void; onStartAt: (vaultRel: string, botId?: string) => void; onNewFolderAt: (vaultRel: string) => void; phone?: boolean; onBack?: () => void;
+export function Panel({ bot, sessions, sessionId, go, onOverview, onOpenFile, onTalk, onAttach, onMention, onStartAt, onNewFolderAt, touched, filesTick, onCollapse, say, refresh, activeDoc, focusSec, phone, onBack, only }: { bot: Bot; sessions: SessionInfo[]; sessionId?: string; go: (b: string, sid?: string) => void; /** 폴더 개요 한 장을 문서 칸에 연다 */ onOverview?: () => void; onOpenFile: (rel: string, pin?: boolean) => void; onTalk: (t: string) => void; onAttach: (rel: string, dir?: boolean) => void; onMention: (rel: string) => void; onStartAt: (vaultRel: string, botId?: string) => void; onNewFolderAt: (vaultRel: string) => void; phone?: boolean; onBack?: () => void;
   /**
    * AD · **폰의 「할 일」 탭과 「폴더」 탭은 다른 화면이다** (2026-09-23 Dave: *«투두랑 폴더를 클릭했을 때 사실상
    * 똑같은 메뉴가 나오는데 그러면 의미가 없잖아»*). `only` 를 주면 그 화면만 보인다 —
@@ -70,6 +72,8 @@ export function Panel({ bot, sessions, go, onOverview, onOpenFile, onTalk, onAtt
     <div className="hdr">{phone ? <button className="rb glassb" onClick={onBack} title="봇 목록"><Icon n="list" size={20} /></button> : null}<span className="ttl">{only === 'todo' ? '할 일' : only === 'files' ? '폴더' : bot.orchestrator ? '이 볼트에서' : '이 폴더에서'}</span><span className="sp" />{!phone ? <div className="acts"><button className="ib on" onClick={onCollapse} title="패널 접기 (⌘⇧B)"><Icon n="panelr" size={14} /></button></div> : null}</div>
     {/* 개요 — 이 폴더가 어디까지 왔나. 오케스트레이터(«이 볼트에서»)는 자리를 비운다(볼트 요약을 둘지는 미정) · 폰 「할 일」 탭에는 없다 */}
     {!bot.orchestrator && only !== 'todo' ? <OverviewCard bot={bot} sessions={sessions} todos={todos} filesTick={filesTick} onPage={onOverview} onOpenFile={onOpenFile} onTalk={onTalk} go={go} showTodo={() => setOpen((o) => ({ ...o, todo: true }))} /> : null}
+    {/* ON · 오케스트레이터 «작업» — 내 답을 기다림 · 지금 도는 일 · 오늘 끝남 + 지난 주제(2026-12-03 Dave «가안»). 폰은 대화 위 «작업» 칩이 같은 목록을 시트로 연다 */}
+    {bot.orchestrator && !only ? <div className="sec orchsec"><GoCtx.Provider value={go}><OrchTasks fromSid={sessionId} extra={<OrchTopics bot={bot} sessions={sessions} sessionId={sessionId} go={go} say={say} />} /></GoCtx.Provider></div> : null}
     {/* 할 일 / Inbox — `only='todo'` 면 이 절 하나가 화면을 다 쓴다. 그 밖에는 내용만큼(최대 45%) · 잘리면 «＋N 더» */}
     {only === 'files' ? null : <ClampSec clamp={!only && secOn('todo')} all={!!open.todoAll} setAll={(v) => setOpen((o) => ({ ...o, todoAll: v }))} grow={only === 'todo'}>
       {bot.orchestrator ? <InboxSec open={secOn('todo')} tog={() => tog('todo')} onSend={onTalk} /> : <TodoSec bot={bot} items={todos} loading={!s.todos[bot.id]} open={secOn('todo')} tog={() => tog('todo')} onDelegate={(t) => onTalk(`${t.title}${t.desc ? ` — ${t.desc}` : ''}`)} onOpenFile={onOpenFile} reload={() => loadTodo(bot.id)} phone={phone} />}

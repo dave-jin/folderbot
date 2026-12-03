@@ -4968,11 +4968,13 @@ try {
             await api(`/sessions/${late.id}`, undefined, 'DELETE')
             // orch_ask 로 생긴 오케스트레이터 «🤝 소통» 세션은 — CC(2026-10-12) 부터 — 채팅 목록이 아니라 접힌 «자동화» 줄 아래에 선다 · 처음 열리는 세션도 아니다
             await pg.evaluate(() => { location.hash = 'bot=orch' }); await wait(900)
-            // 세션 줄(2026-11-13) — 채팅 목록 = 줄의 탭 + «＋N» 에 가려진 줄 · «자동화» 줄은 오른쪽 끝 단추(`.sstrip > .smore`)가 여는 목록 안에 있다
-            if (await pg.$('.sstrip > .smore')) { await pg.click('.sstrip > .smore'); await pg.waitForSelector('.spop.sessm', { timeout: 3000 }).catch(() => {}); await wait(200) }
-            const orchView = await pg.evaluate(() => ({ strip: !!document.querySelector('.sstrip'), chat: [...document.querySelectorAll('.sstrip > .stab .n, .spop.sessm .srow[data-sid]:not(.auto) .n')].map((x) => x.textContent), autoh: !!document.querySelector('.spop.sessm .srow.autoh'), hash: location.hash }))
-            if (await pg.$('.spop.sessm')) { await pg.keyboard.press('Escape'); await wait(250) }
-            if (!orchView.strip) fail('소통 세션: 오케스트레이터 화면에 세션 줄이 없다 — 검사가 헛돈다 ' + JSON.stringify(orchView))
+            // ON 한 줄기(2026-12-03) — 오케스트레이터에는 세션 줄이 없다. 지난 주제와 봇끼리·루틴 세션은 오른쪽 «작업» 아래 접힌 «지난 주제 · 봇끼리 · 루틴» 안에 서고, «🤝 소통» 은 그 안의 «자동화» 줄 아래다
+            await pg.waitForSelector('.otg.topics .oth.tog', { timeout: 4000 }).catch(() => {})
+            if (await pg.$('.otg.topics .oth.tog[aria-expanded="false"]')) { await pg.click('.otg.topics .oth.tog'); await wait(250) }
+            if (await pg.$('.otg.topics .srow.autoh[aria-expanded="false"]')) { await pg.click('.otg.topics .srow.autoh'); await wait(250) }
+            const orchView = await pg.evaluate(() => ({ strip: !!document.querySelector('.sstrip'), topics: !!document.querySelector('.otg.topics'), chat: [...document.querySelectorAll('.otg.topics .srow[data-sid]:not(.auto) .n')].map((x) => x.textContent), autoh: !!document.querySelector('.otg.topics .srow.autoh'), hash: location.hash }))
+            if (orchView.strip) fail('소통 세션: 한 줄기 오케스트레이터에 세션 줄이 다시 섰다 ' + JSON.stringify(orchView))
+            if (!orchView.topics) fail('소통 세션: 오케스트레이터 오른쪽에 «지난 주제 · 봇끼리 · 루틴» 이 없다 — 검사가 헛돈다 ' + JSON.stringify(orchView))
             if (orchView.chat.includes('🤝 소통') || !orchView.autoh) fail('소통 세션: 오케스트레이터 «🤝 소통» 이 채팅 목록에 섞였거나 «자동화» 줄이 없다 ' + JSON.stringify(orchView))
             const orchComm = (await api('/bots/orch/sessions')).find((x) => x.comm)
             if (orchComm && orchView.hash.includes(orchComm.id)) fail('소통 세션: 오케스트레이터를 열었는데 «🤝 소통» 이 처음 열렸다 ' + JSON.stringify(orchView))

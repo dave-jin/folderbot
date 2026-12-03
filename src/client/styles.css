@@ -260,8 +260,8 @@ b,strong { color:var(--w); font-weight:600 }
 /* 채팅 외양은 **cursor 스타일**로 되돌렸다 (2026-09-13 Dave: «이전 스타일이 더 나»).
    ⛔ 「A · 문서처럼」의 26px 리듬 · 오른쪽 정렬 · 58ch · 머리줄 · 턴 경계선은 전부 되돌렸다.
    ✅ 남긴 것은 **기계 접기(.mach)** 와 **문서 링크칩(.pchip)** 둘뿐이다 — Dave 가 콕 집어 원한 것. */
-.chat-body { display:flex; flex-direction:column; gap:16px; padding:calc(var(--hh) + var(--sstrip, 0px) + 22px) 24px calc(var(--footh) + 12px + var(--settle, 0px)); width:100%; max-width:760px; align-self:center; flex:1 }
-.pinq { position:absolute; top:calc(var(--hh) + var(--sstrip, 0px) + 10px); left:50%; translate:-50% 0; width:calc(100% - 48px); max-width:712px; z-index:4; border:1px solid var(--hair); border-radius:8px; padding:8px 14px; color:var(--w); font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; box-shadow:var(--sh-1); cursor:pointer; animation:fadein var(--t-mid) var(--ease) }
+.chat-body { display:flex; flex-direction:column; gap:16px; padding:calc(var(--hh) + var(--sstrip, 0px) + var(--topchip, 0px) + 22px) 24px calc(var(--footh) + 12px + var(--settle, 0px)); width:100%; max-width:760px; align-self:center; flex:1 }
+.pinq { position:absolute; top:calc(var(--hh) + var(--sstrip, 0px) + var(--topchip, 0px) + 10px); left:50%; translate:-50% 0; width:calc(100% - 48px); max-width:712px; z-index:4; border:1px solid var(--hair); border-radius:8px; padding:8px 14px; color:var(--w); font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; box-shadow:var(--sh-1); cursor:pointer; animation:fadein var(--t-mid) var(--ease) }
 /* ⛔ 등장 애니메이션(4px 떠오르기)을 쓰지 않는다 — 글이 흘러드는 동안 다시 돌면 «다가가면 도망가는» 단추가 된다 */
 /* 🔴 가운데 맞춤은 `translate`(독립 속성)로 — `transform` 으로 두면 `.rb:active { transform:scale(.96) }` 이 **덮어써**
    누르는 순간 -50% 가 사라지고 단추가 오른쪽으로 반 폭 튄다(2026-09-17 Dave 폰 실측 · CLAUDE.md §5 «translate·scale 은 독립 속성»). */
@@ -1454,6 +1454,8 @@ code.code-path { cursor:pointer } code.code-path:hover { background:var(--sel) }
 .achip .ring { position:absolute; left:4px; top:4px; width:20px; height:20px; border-radius:6px; background:rgba(0,0,0,.5); display:flex; align-items:center; justify-content:center; color:var(--w) }
 .app.phone .chat-hdr.hdr { position:relative; height:calc(44px + var(--sat)); min-height:calc(44px + var(--sat)); padding:var(--sat) 6px 0; gap:4px; border-bottom:0; background:var(--bg) }
 .app.phone .chat-hdr .hb-menu { flex:none } .app.phone .chat-hdr .hname { flex:1; min-width:0; display:flex; align-items:center } .app.phone .chat-hdr .hnb { display:flex; align-items:center; gap:8px; min-width:0; max-width:100%; height:40px; padding:0 6px; border-radius:8px; font-size:16px; color:var(--w) } .app.phone .chat-hdr .hnb .bname { min-width:0 } .app.phone .chat-hdr .hnb .dn { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis } .app.phone .chat-hdr .hnb .dot { flex:none }
+/* 폰 머리줄 ＋ (2026-12-03 · 목업 «폰 ＋») — 오른쪽 끝 44pt 원 · 동기화 점은 그 왼쪽 */
+.app.phone .chat-hdr .hb-new { flex:none; margin-left:4px }
 .app.phone .chat-body { padding-top:12px }
 /* 🔴 **AK · 폰에서 대화의 맨 아래가 탭 바 뒤로 숨었다** (2026-09-24 Dave: *«대기 화면이 나오면 채팅의 맨 아래
       화면까지 안 보이는 버그»*). 폰의 `.chat-foot` 은 `bottom:var(--tablift)` 로 **탭 바만큼 떠 있는데**
@@ -2455,3 +2457,44 @@ code.code-path { cursor:pointer } code.code-path:hover { background:var(--sel) }
 .app.phone .duebody .dnav { font-size:15px } .app.phone .duebody .dnav .ib { width:40px; height:40px; font-size:22px }
 .app.phone .duebody .dname { font-size:12px } .app.phone .duebody .dnote { font-size:13px }
 .app.phone .duebody .dbtns .btn { flex:1; height:44px; font-size:15px; justify-content:center }
+
+/* ── ON · 한 줄기 오케스트레이터 (2026-12-03 Dave «가안» · 목업 `03_디자인/2026-12-02_한-줄기-오케스트레이터-목업`) ── */
+/* 작업 카드 — 폴더 봇에게 맡긴 일 하나. 본 줄기에 떠오르는 것은 «끝났어요» · «승인 필요» 둘이라 그 둘만 테두리 색을 받는다 */
+.taskcard { border:1px solid var(--line); border-radius:12px; background:var(--box); padding:9px 12px; display:flex; flex-direction:column; gap:6px; max-width:640px }
+.taskcard.wait { border-color:color-mix(in srgb, var(--wait) 55%, var(--line)) } .taskcard.done { border-color:color-mix(in srgb, var(--done) 45%, var(--line)) }
+.taskcard .tch { display:flex; align-items:center; gap:7px; font-size:13px; min-height:22px; min-width:0 }
+.taskcard .tnm { color:var(--w); font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0 } .taskcard .tvia { color:var(--t3); font-size:12px; white-space:nowrap }
+.taskcard .tst { display:inline-flex; align-items:center; gap:5px; font-size:12px; color:var(--t2); white-space:nowrap; margin-left:4px }
+.taskcard .tst i { width:6px; height:6px; border-radius:50%; background:var(--t3) } .taskcard .tst.wait { color:var(--wait) } .taskcard .tst.wait i { background:var(--wait) } .taskcard .tst.done { color:var(--done) } .taskcard .tst.done i { background:var(--done) } .taskcard .tst.err { color:var(--err) } .taskcard .tst.err i { background:var(--err) }
+.taskcard .op { display:inline-flex; align-items:center; gap:3px; font-size:12px; color:var(--t2); border:1px solid var(--line); border-radius:8px; padding:3px 8px; flex:none } .taskcard .op:hover { color:var(--w); border-color:var(--line2) }
+.taskcard .tcx { font-size:13px; color:var(--t2); line-height:1.5; white-space:pre-wrap; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden }
+.taskcard .tnote { font-size:12px; color:var(--t3) } .taskcard .tnote.err { color:var(--err); white-space:pre-wrap }
+.taskcard .tperm { display:flex; flex-direction:column; gap:8px; margin-top:2px }
+.app.phone .taskcard .op { min-height:36px; padding:0 12px }
+/* 구분선 — «‹ 이전 주제» · 압축 */
+.topicmark { display:flex; align-items:center; gap:10px; color:var(--t3); font-size:12px; margin:2px 0; user-select:none }
+.topicmark::before, .topicmark::after { content:''; flex:1; height:1px; background:var(--line2) }
+.topicmark button { display:inline-flex; align-items:center; gap:6px; color:var(--t2); border:1px solid var(--line); border-radius:999px; padding:3px 10px; font-size:12px } .topicmark button:hover { color:var(--w) } .topicmark small { color:var(--t3) }
+.app.phone .topicmark button { min-height:36px; padding:0 14px }
+/* «‹ 오케스트레이터로» — 카드에서 넘어온 폴더 봇 대화 위 */
+.retorch { position:absolute; top:calc(var(--hh) + var(--sstrip, 0px) + 6px); left:16px; z-index:5; display:inline-flex; align-items:center; gap:6px; height:30px; padding:0 12px; border:1px solid var(--hair); border-radius:999px; font-size:12px; color:var(--w) }
+.app.phone .retorch { top:calc(var(--hh) + 6px); left:12px; height:36px; padding:0 14px; font-size:13px }
+/* 폰 · «작업 N · 기다림 M» 칩 */
+.orchbar { position:absolute; top:calc(var(--hh) + 6px); left:0; right:0; display:flex; justify-content:center; z-index:5; pointer-events:none }
+.taskchip { pointer-events:auto; display:inline-flex; align-items:center; gap:6px; height:36px; padding:0 14px; border:1px solid var(--hair); border-radius:999px; font-size:13px; color:var(--t) } .taskchip b { color:var(--wait); font-weight:600 } .taskchip .sepd { color:var(--t3) }
+/* «작업» 목록 — 데스크톱 오른쪽 패널 · 폰 시트 */
+.orchsec { flex:none; max-height:48%; overflow:auto; padding:4px 0 6px }
+.orchtasks { display:flex; flex-direction:column; gap:10px; padding:4px 12px }
+.otg .oth { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--t3); padding:2px 2px 4px; width:100% } .otg .oth b { color:var(--t2); font-weight:600 } .otg.wait .oth b { color:var(--wait) }
+.otg .oth.tog:hover { color:var(--t) }
+.otr { display:flex; align-items:center; gap:8px; width:100%; text-align:left; padding:6px 6px; border-radius:8px; min-width:0 } .otr:hover { background:var(--hover) }
+.otr .csdot { width:8px; height:8px } .otr .otm { display:flex; flex-direction:column; min-width:0; flex:1 } .otr .otm b { font-size:13px; color:var(--w); font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis } .otr .otm small { font-size:12px; color:var(--t3); white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.ote { font-size:12px; color:var(--t3); padding:2px 6px }
+.app.phone .otr, .orchsheet .otr { min-height:48px }
+/* 칩이 선 대화는 본문 · 고정 질문이 그 아래로 내려간다 */
+.col.chat.has-topchip { --topchip:40px } .app.phone .col.chat.has-topchip { --topchip:44px }
+/* 폰 — 머리줄은 흐름 안(44px+sat)이라 칩·고정 질문·본문을 그 아래로 직접 잡는다 · 키보드가 올라오면(머리줄 숨음) 칩은 접는다 */
+.app.phone .orchbar, .app.phone .retorch { top:calc(var(--sat) + 44px + 6px) }
+.app.phone .col.chat.has-topchip .pinq { top:calc(var(--sat) + 44px + 50px) }
+.app.phone .col.chat.has-topchip .chat-body { padding-top:56px }
+.app.phone.kb .orchbar, .app.phone.kb .retorch { display:none }

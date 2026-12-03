@@ -74,7 +74,9 @@ import { GLOBE, faviconNow, onFavicon } from './favicons'
 import { hoverable, hoverRef } from './previews'
 import { copySay } from './clip'
 import { SubDetail, TaskPop, TaskSheet, stopOneTask, subItemIds, useTasks } from './Tasks'
-import { SessionSheet, SessionStrip } from './SessionStrip'
+import { DeskNewTopic, PhoneNewBtn, SessionSheet, SessionStrip } from './SessionStrip'
+import { CompactLine, GoCtx, PrevTopicLine, ReturnChip, TaskCard, TaskChip, setRet, useRetShown } from './OneThread'
+import { isBotSend, isCompactLine, laterSends, prevTopic } from '../core/oneThread'
 import { resultPreview } from '../core/bgTasks'
 import { steerVerdict } from '../core/steer'
 import { nextWaiting, waitingOrder } from '../core/sessionTabs'
@@ -1715,6 +1717,11 @@ function Chat({ bot, go, oref, onOref, sessions, cur, items, loaded, phase = 're
   const stoppedFiles = useMemo(() => { const out: string[] = []; for (let i = items.length - 1; i >= 0; i--) { const it = items[i]; if (it.kind === 'user') break; if (it.kind === 'files') for (const p of it.paths) if (!out.includes(p)) out.push(p) } return out }, [items])
   const pinnedItem = useMemo(() => (pinnedId ? (items.find((x) => x.id === pinnedId && x.kind === 'user') as Extract<ChatItem, { kind: 'user' }> | undefined) ?? null : null), [items, pinnedId])
   const lastAssistant = useMemo(() => { for (let i = items.length - 1; i >= 0; i--) if (items[i].kind === 'assistant') return items[i].id; return null }, [items])
+  const retShown = useRetShown(bot.id)
+  // 오케스트레이터로 돌아오면(칩이든 레일이든) 돌아가기 표식은 할 일을 다 했다
+  useEffect(() => { if (bot.orchestrator) setRet(null) }, [bot.orchestrator])
+  /** ON · 오케스트레이터 줄기 맨 위의 «‹ 이전 주제» — 이 주제 바로 앞에 연 채팅 세션 */
+  const orchPrev = useMemo(() => (bot.orchestrator ? prevTopic(sessions.filter((x) => sessArea(x) === 'chat'), cur?.id) : undefined), [bot.orchestrator, sessions, cur?.id])
   /**
    * 🔴 **AJ · CLI 가 낡아서 나는 고장은 화면이 먼저 말한다** (2026-09-24 Dave). 앱은 **호스트의 CLI** 로 도는데
    *    그게 낡으면 새 모델이 400 으로 죽고, 그 사정은 **오류 글 안에만** 있었다 — 사람이 어느 기계에 들어가
@@ -2339,7 +2346,7 @@ function Chat({ bot, go, oref, onOref, sessions, cur, items, loaded, phase = 're
   }
   // H · 쓸기는 App(.cols) 이 맡는다(세 칸 띠). 드릴인 중의 👉 만 여기서 먼저 받아 드릴에서 나온다 — preventDefault 하면 서랍은 안 열린다
   useEffect(() => { const f = (e: Event) => { if ((e as CustomEvent).detail === 'back' && drillSub) { e.preventDefault(); setDrill(null) } }; window.addEventListener('fb:nav', f); return () => window.removeEventListener('fb:nav', f) }, [drillSub])
-  return <div className={`col chat ${!phone && !drillSub && !present ? 'has-strip' : ''}`} style={{ flex: 1 }} ref={colRef}
+  return <div className={`col chat ${!phone && !drillSub && !present && !bot.orchestrator ? 'has-strip' : ''} ${(phone && bot.orchestrator && !drillSub && !present) || (retShown && !bot.orchestrator && !present) ? 'has-topchip' : ''}`} style={{ flex: 1 }} ref={colRef}
     onDragEnter={(e) => { const k = dragKind(e.dataTransfer); if (!k) return; e.preventDefault(); dragN.current++; setDrop(k); setDropN(e.dataTransfer.items?.length ?? 0) }}
     onDragOver={(e) => { const k = dragKind(e.dataTransfer); if (!k) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy' }}
     onDragLeave={() => { if (!dragN.current) return; dragN.current -= 1; if (!dragN.current) setDrop('') }}
@@ -2351,15 +2358,18 @@ function Chat({ bot, go, oref, onOref, sessions, cur, items, loaded, phase = 're
         : phone ? <><button className="rb glassb hb-menu" onClick={drillSub ? () => setDrill(null) : onBack} title={drillSub ? '원래 세션으로' : '봇 목록'}><Icon n={drillSub ? 'back' : 'list'} size={20} /></button>
         {/* 감싸는 span 은 헤더의 flex 아이템 — 폭이 내용에 의존하는데 알약이 그 100% − 118px 을 최대폭으로 삼아 스스로를 눌러 이름이 «2026-…» 로 잘렸다(2026-09-13 Dave). 알약 최대폭은 감싸는 칸의 100%, 칸이 남는 공간을 받는다 */}
         <span className="hname"><button className="hnb" aria-haspopup="dialog" onClick={() => setSessSheet(true)} title={cur?.name ?? '세션'}><span className="h2">{drillSub ? <b className="dn">{drillSub.name}</b> : <BotName b={bot} chip={false} />}<small className="hs">{chatHolder === 'other' ? <span className="dot hold" title="남을 기다리는 중" /> : running ? <span className="dot run" title="일하는 중" /> : state === 'awaiting_input' ? <span className="dot wait" /> : null}<span className="sn">{cur?.name ?? '새 세션'}</span><Icon n="chevd" size={9} /></small></span></button></span>
-        <span className="sp" /><SyncDot /></>
+        <span className="sp" /><SyncDot />{drillSub ? null : <PhoneNewBtn bot={bot} sessions={sessions} sessionId={cur?.id} go={go} say={say} label={bot.orchestrator ? '새 주제' : '새 세션'} />}</>
         : drillSub ? <><button className="ib" onClick={() => setDrill(null)} title="원래 세션으로"><Icon n="back" size={14} /></button><span style={{ color: 'var(--t3)' }}>/</span><span className="ttl">{drillSub.name}</span>{drillSub.status === 'run' ? <span className="spin run" /> : <Icon n={drillSub.status === 'error' ? 'x' : 'check'} size={11} color={drillSub.status === 'error' ? 'var(--err)' : 'var(--done)'} />}<span style={{ color: 'var(--t3)', fontSize: 12, whiteSpace: 'nowrap' }}>도구 {drillSub.tools}</span><span className="sp" /></>
           : <><FolderBot color={bot.color} size={16} mood={moodOf(state, !!cur?.hibernated, chatHolder)} mono /><span className="ttl" title={bot.name}><Mid s={bot.displayName} /></span><VendorMark vendor={cur?.vendor} size={12} />
             {/* AB · 헤더 한 줄 — 레일·대기 줄과 **같은 값**에서 나온다 */}
             {chatHolder === 'other' ? <span className="hstate"><i />{holdHeader(chatHolder, cur?.inflight, cur?.bg ?? 0)}</span> : null}
             <span className={`dot ${stateDot(state)}`} /><span className="sp" /><SyncDot />
-            <div className="acts"><button className="btn sm" data-present-on onClick={() => setPresent(true)} title="보여 주기 (⌘⇧P) — 다른 폴더와 작업 흔적을 숨기고 지금 세션의 말과 답만 크게 보여요">보여 주기</button><button className={`ib ${docOn ? 'on' : ''}`} onClick={onDocToggle} title="문서 열 (⌘⇧D)"><Icon n="doc" size={14} />{!docOn && docBadge ? <span className="bd">{docBadge}</span> : null}</button></div></>}
+            <div className="acts">{bot.orchestrator ? <DeskNewTopic bot={bot} sessions={sessions} sessionId={cur?.id} go={go} say={say} /> : null}<button className="btn sm" data-present-on onClick={() => setPresent(true)} title="보여 주기 (⌘⇧P) — 다른 폴더와 작업 흔적을 숨기고 지금 세션의 말과 답만 크게 보여요">보여 주기</button><button className={`ib ${docOn ? 'on' : ''}`} onClick={onDocToggle} title="문서 열 (⌘⇧D)"><Icon n="doc" size={14} />{!docOn && docBadge ? <span className="bd">{docBadge}</span> : null}</button></div></>}
     </div>
-    {!phone && !drillSub && !present ? <SessionStrip bot={bot} sessions={sessions} sessionId={cur?.id} go={go} say={say} /> : null}
+    {/* ON · 오케스트레이터는 대화 하나 — 세션 줄 대신 «새 주제» 와 오른쪽 «작업» 목록(지난 주제도 거기). 폰은 «작업» 칩 */}
+    {!phone && !drillSub && !present && !bot.orchestrator ? <SessionStrip bot={bot} sessions={sessions} sessionId={cur?.id} go={go} say={say} /> : null}
+    {phone && bot.orchestrator && !drillSub && !present ? <div className="orchbar"><TaskChip fromSid={cur?.id} /></div> : null}
+    {!bot.orchestrator && !present ? <ReturnChip botId={bot.id} go={go} /> : null}
     {sessSheet ? <SessionSheet bot={bot} sessions={sessions} sessionId={cur?.id} go={go} say={say} onClose={() => setSessSheet(false)} onPresent={drillSub ? undefined : () => { setSessSheet(false); setPresent(true) }} /> : null}
     {bgPop && cur ? <TaskPop at={bgPop} sid={cur.id} tasks={tasks} openIds={subIds} onOpen={(id) => { setBgPop(null); setDrill(id) }} onClose={() => setBgPop(null)} say={say} /> : null}
     {routineDraft ? <RoutineSheet bot={bot} draft={routineDraft} onClose={() => setRoutineDraft(null)} /> : null}
@@ -2371,14 +2381,14 @@ function Chat({ bot, go, oref, onOref, sessions, cur, items, loaded, phase = 're
         {drillSub ? <div className="drill-p"><div className="meta" style={{ cursor: 'default' }}>무엇을 시켰나</div><div className="tx">{drillSub.prompt || drillSub.name}</div><hr style={{ border: 0, borderTop: '1px solid var(--line)', margin: '4px 0', width: '100%' }} /></div> : null}
         {/* CF ② A · 받는 중 0.15초(옛 대화가 흐려져 있었으면 0.4초)를 넘기면 회색 줄 · ④ A · 그 전에는 옛 대화를 흐리게(눌리지 않게) */}
         {phase === 'skel' && !drill ? <ChatSkel /> : null}
-        <Ghost on={!!ghost && !drill}><SidCtx.Provider value={{ sid: ghost && !drill ? ghost.sid : cur?.id ?? '', botId: (ghost && !drill ? ghost.bot : bot).id }}>{rows.map((r) => { const rid = r.k === 'group' ? r.items[0].id : r.k === 'prior' ? r.id : r.it.id; return <Fragment key={rid}>
+        <Ghost on={!!ghost && !drill}><GoCtx.Provider value={go}><SidCtx.Provider value={{ sid: ghost && !drill ? ghost.sid : cur?.id ?? '', botId: (ghost && !drill ? ghost.bot : bot).id }}>{orchPrev && !drill && !ghost ? <PrevTopicLine prev={orchPrev} onOpen={() => go(bot.id, orchPrev.id)} /> : null}{rows.map((r) => { const rid = r.k === 'group' ? r.items[0].id : r.k === 'prior' ? r.id : r.it.id; return <Fragment key={rid}>
           {/* CO · 이 세션을 열 때 정한 «여기부터 새 답» — 세션을 바꾸기 전까지 그 자리에 둔다 */}
           {newMark.id === rid && newMark.sid === cur?.id && !drill ? <div className="newmark" role="separator"><span>여기부터 새 답</span></div> : null}
           {r.k === 'prior'
           ? <PriorTry items={r.items} files={r.files} bot={rowBot} onFile={(p) => onFile(p)} />
           : r.k === 'group'
           ? <ToolGroup items={r.items} endT={r.endT} base={rowBot.abs} onFile={(p) => { const rel = relOf(p); if (rel) onFile(rel) }} />
-          : <Item it={r.it} bot={rowBot} items={shown} onFile={(p) => onFile(p)} onReveal={onReveal} onDrill={(id) => setDrill(id)} state={state} say={say} isLastAssistant={r.it.id === lastAssistant} isLastUser={r.it.id === lastUser?.id} userRef={lastUserRef} onRetry={lastUser ? () => void sendText(lastUser.text) : undefined} />}</Fragment> })}</SidCtx.Provider></Ghost>
+          : <Item it={r.it} bot={rowBot} items={shown} onFile={(p) => onFile(p)} onReveal={onReveal} onDrill={(id) => setDrill(id)} state={state} say={say} isLastAssistant={r.it.id === lastAssistant} isLastUser={r.it.id === lastUser?.id} userRef={lastUserRef} onRetry={lastUser ? () => void sendText(lastUser.text) : undefined} />}</Fragment> })}</SidCtx.Provider></GoCtx.Provider></Ghost>
         {/* EA · 열어 보는 화면의 아래쪽 — 마지막 결과 전문 · «서브에이전트가 쓴 글 보기» */}
         {drillSub && cur ? <SubDetail sub={drillSub} sid={cur.id} botId={bot.id} onFile={(p) => onFile(p)} say={say} /> : null}
         {cur && !drill ? pending.map((p) => <PermCard key={p.requestId} p={p} sid={cur.id} keys={!phone && !touch} />) : null}
@@ -2699,7 +2709,10 @@ function Item({ it, bot, items, onFile, onReveal, onDrill, state, say, isLastAss
         {!it.streaming && isLastAssistant ? <div className="acts-row"><button className="ib" onClick={() => void copySay(it.text, say)} title="답 복사"><Icon n="copy" size={14} /></button>{onRetry && state !== 'running' ? <button className="ib" onClick={onRetry} title="같은 질문 다시"><Icon n="undo" size={14} /></button> : null}<span>{fmtTime(it.t)}</span></div> : null}</div>
     case 'thinking': return <div><button className={`meta think ${open ? 'open' : ''}`} onClick={() => setOpen(!open)}><span className="lb">생각</span>{!open ? <span className="tx">· {it.text.trim() ? it.text.replace(/\s+/g, ' ').slice(0, 100) : it.streaming ? '생각 중…' : '(내용 없음)'}</span> : null}<Icon n={open ? 'chevd' : 'chev'} size={9} /></button>{open ? <div className="think">{it.text.trim() ? it.text : it.streaming ? '생각 중…' : 'Claude Code 가 headless 출력에서는 생각 내용을 주지 않아요 (서명만 와요).'}</div> : null}</div>
     /* 답한 질문은 도구 줄 대신 «내가 답한 것» 요약으로 (2026-11-12) — 못 읽는 답·취소·아직 답 전이면 종전 도구 줄 */
-    case 'tool': return askDoneOf(it) ? <AskDone it={it} /> : <ToolLine it={it} onFile={onFile} base={bot.abs} />
+    /* ON · 폴더 봇에게 맡긴 일은 작업 카드로 — 맡긴 세션의 지금 상태 · 걸린 승인을 카드 안에서 바로(한 줄기 오케스트레이터 · 2026-12-03) */
+    case 'tool': return isBotSend(it) ? <TaskCard it={it} later={laterSends(items).has(it.id)} fromSid={sid} perm={(p, s2) => <PermCard p={p} sid={s2} />} /> : askDoneOf(it) ? <AskDone it={it} /> : <ToolLine it={it} onFile={onFile} base={bot.abs} />
+    /* ON · 압축 경계는 구분선 — 앞 대화는 위에 그대로, 봇의 기억만 요약됐다 */
+    case 'system': return isCompactLine(it) ? <CompactLine /> : <div className="meta"><span className="tx">{it.text}</span></div>
     case 'subagent': {
       /**
        * 🔴 **EA · 카드에서 멈추고, 결과는 자르지 않는다** (2026-11-11). 종전에는 결과를 300자에서 잘랐고(그 뒤를 볼 길이 없었다)
@@ -2714,7 +2727,7 @@ function Item({ it, bot, items, onFile, onReveal, onDrill, state, say, isLastAss
     // 루프 6/10 — 칩 옆의 ⇄ 가 «이 턴이 손대기 전 ↔ 지금» 을 연다
     case 'files': { const list = open ? it.paths : it.paths.slice(0, 4); return <div className="files">{list.map((p) => <span key={p} className="fpair"><FileChip abs={p} botAbs={bot.abs} botId={bot.id} onClick={() => onFile(p)} /><DiffBtn abs={p} onOpen={() => onFile(p)} /></span>)}{it.paths.length > list.length ? <button type="button" className="chip more" onClick={() => setOpen(true)} title="나머지 펼치기">+{it.paths.length - list.length}</button> : null}</div> }
     case 'result': return it.ok ? null : <div className="meta err" style={{ color: 'var(--err)' }}><Icon n="warn" size={11} /><span className="tx">{it.error || '오류로 끝남'}</span></div>
-    default: return <div className="meta"><span className="tx">{(it as { text: string }).text}</span></div>
+    default: return <div className="meta"><span className="tx">{(it as unknown as { text: string }).text}</span></div>
   }
 }
 

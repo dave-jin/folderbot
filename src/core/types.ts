@@ -142,6 +142,8 @@ export interface SessionInfo {
   comm?: boolean
   /** 다른 봇이 보내서 열린 세션(옛 «위임 ·» · «요청 ←») — 세션 정리의 «봇끼리» 판정 */
   delegated?: boolean
+  /** ON · 이 세션에 일을 맡긴 봇 id(`bot_send`·`orch_ask` 가 연 소통·위임 세션) — 오케스트레이터 «작업» 목록이 «내가 맡긴 일» 을 가른다 */
+  delegatedFrom?: string
   /** BQ-4 · 연결(Bridge) 채널 세션이면 상대 id */
   channel?: string
   /** DB · `folderbot ask` 로 온 편지 표시 — 묻는 중·답함이면 화면이 맨 위로 올린다(`core/askMark`) */

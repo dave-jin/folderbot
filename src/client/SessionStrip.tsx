@@ -56,7 +56,7 @@ export function useSessionOps(bot: Bot, sessions: SessionInfo[], sessionId: stri
   const newSession = (vendor?: ProviderId) => {
     setPick(null)
     // 누르는 순간 그 세션으로 간다 — 만들기는 뒤에서, 실패하면 되돌리고 알린다(`newSession.ts`)
-    startSession({ bot, name: `세션 ${sessions.filter((x) => sessArea(x) === 'chat').length + 1}`, vendor: vendor ?? provs[0]?.id, defaults: s.defaults, dispatch, go, prev: sessionId, say, after: () => void refreshModels() })
+    startSession({ bot, name: `${bot.orchestrator ? '주제' : '세션'} ${sessions.filter((x) => sessArea(x) === 'chat').length + 1}`, vendor: vendor ?? provs[0]?.id, defaults: s.defaults, dispatch, go, prev: sessionId, say, after: () => void refreshModels() })
   }
   /** 새 세션 단추 — 에이전트가 둘 이상이면 고르게 하고, 하나면 바로 만든다 */
   const askNew = (el: HTMLElement) => { if (provs.length > 1) setPick(anchorOf(el)); else newSession() }
@@ -198,4 +198,38 @@ export function SessionSheet({ bot, sessions, sessionId, go, say, onClose, onPre
       {ops.pickEl}
     </div>
   </>
+}
+
+/**
+ * 폰 · 채팅 머리줄 오른쪽 끝의 ＋ (2026-12-03 Dave «목업대로» — `03_디자인/2026-12-02_한-줄기-오케스트레이터-목업` «폰 ＋»).
+ * 종전에는 세션 ▾ → 시트 → «＋ 새 세션» 으로 두 번 눌러야 했다. 데스크톱의 탭 줄 ＋ 와 같은 일을 한다 —
+ * 에이전트가 하나면 바로 새 세션, 둘 이상이면 작은 목록에서 고른다. 시트 발의 «＋ 새 세션» 은 그대로 둔다.
+ * 오케스트레이터(한 줄기)에서는 «새 주제» 가 된다 — 같은 줄기에 구분선을 넣고 새 CLI 세션으로 넘어간다.
+ */
+export function PhoneNewBtn({ bot, sessions, sessionId, go, say, label = '새 세션' }: { bot: Bot; sessions: SessionInfo[]; sessionId?: string; go: Go; say: Say; label?: string }) {
+  const ops = useSessionOps(bot, sessions, sessionId, go, say)
+  return <>
+    <button className="rb glassb hb-new" data-phone-new aria-label={label} title={label} onClick={(e) => ops.askNew(e.currentTarget)}><Icon n="plus" size={20} /></button>
+    {ops.pickEl}
+  </>
+}
+
+/** 데스크톱 · 오케스트레이터 머리줄의 «새 주제» — 세션 줄이 없는 한 줄기에서 새 CLI 세션을 연다(앞 주제는 줄기 맨 위 «‹ 이전 주제» 로 닿는다) */
+export function DeskNewTopic({ bot, sessions, sessionId, go, say }: { bot: Bot; sessions: SessionInfo[]; sessionId?: string; go: Go; say: Say }) {
+  const ops = useSessionOps(bot, sessions, sessionId, go, say)
+  return <>
+    <button className="btn sm" data-new-topic title="새 주제 (⌘N) — 앞 내용은 그대로 두고 새로 시작해요" onClick={(e) => ops.askNew(e.currentTarget)}><Icon n="plus" size={12} />새 주제</button>
+    {ops.pickEl}
+  </>
+}
+
+/** 오케스트레이터 «작업» 목록 끝의 접힌 칸 — 지난 주제(채팅 세션)와 봇끼리 · 루틴 세션. 세션 줄을 없앤 대신 옛 세션은 여기서 닿는다 */
+export function OrchTopics({ bot, sessions, sessionId, go, say }: { bot: Bot; sessions: SessionInfo[]; sessionId?: string; go: Go; say: Say }) {
+  const ops = useSessionOps(bot, sessions, sessionId, go, say)
+  const [open, setOpen] = useState(false)
+  return <div className="otg topics" data-otg="topics">
+    <button className="oth tog" onClick={() => setOpen(!open)} aria-expanded={open}><Icon n={open ? 'chevd' : 'chev'} size={9} /><span>지난 주제 · 봇끼리 · 루틴</span><b>{ops.chat.length + ops.auto.length}</b></button>
+    {open ? <div className="otlist"><SessionRows bot={bot} ops={ops} rows={ops.chat} lifts={ops.lifted} sessionId={sessionId} go={go} withAuto /></div> : null}
+    {ops.pickEl}
+  </div>
 }
