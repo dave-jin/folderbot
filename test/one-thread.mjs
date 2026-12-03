@@ -36,13 +36,13 @@ try {
   // 오케스트레이터 워커가 한 번 떠야 MCP 비밀(`mcp.key`)이 생긴다
   await api(`/sessions/${orchSid}/send`, { text: '안녕' }); await until(() => existsSync(join(data, 'mcp.key'))); await until(async () => (await api(`/sessions/${orchSid}/chat`)).info?.state !== 'running')
   // 진짜 bot_send(오케스트레이터 MCP)로 폴더 봇의 소통 세션을 연다 — 글에 «승인» 이 있어 스텁이 승인을 묻는다
-  const r = await mcp(orchSid, 'bot_send', { bot: area.id, text: '배포 전 검사 돌려 줘 — 승인 받고' })
+  const r = await mcp(orchSid, 'bot_send', { bot: area.id, text: '배포 전 검사 돌려 줘 — 승인 받고 긴답' })
   const sent = r.result?.content?.[0]?.text ?? ''
   const comm = /세션 (s_[a-z0-9]+)/.exec(sent)?.[1]
   const waited = await until(async () => (await api(`/bots/${area.id}/sessions`)).some((x) => x.id === comm && x.state === 'awaiting_input'))
   out.send = { sent, comm, waited, ok: !!comm && waited }
   // 오케스트레이터 대화에 그 bot_send 도구 줄이 서게 한다(스텁 트리거 — 실 CLI 가 MCP 를 부른 모양 그대로)
-  writeFileSync(join(claudeCfg, 'stub-botsend.json'), JSON.stringify({ bot: area.name, sid: comm, text: '배포 전 검사 돌려 줘 — 승인 받고' }))
+  writeFileSync(join(claudeCfg, 'stub-botsend.json'), JSON.stringify({ bot: area.name, sid: comm, text: '배포 전 검사 돌려 줘 — 승인 받고 긴답' }))
   await api(`/sessions/${orchSid}/send`, { text: '폴더봇에맡겨' })
   await until(async () => (await api(`/sessions/${orchSid}/chat`)).items?.some((x) => x.kind === 'tool' && x.name === 'mcp__folderbot__bot_send' && x.result))
 
@@ -65,7 +65,18 @@ try {
   const doneOk = await until(() => pg.evaluate(() => document.querySelector('.taskcard')?.dataset.phase === 'done'), 10000)
   const d2 = await pg.evaluate(() => ({ phase: document.querySelector('.taskcard')?.dataset.phase, label: document.querySelector('.taskcard .tst')?.textContent, done: [...document.querySelectorAll('[data-otg="done"] .otr')].map((x) => x.dataset.otr), wait: [...document.querySelectorAll('[data-otg="wait"] .otr')].map((x) => x.dataset.otr) }))
   out.allow = { doneOk, ...d2, ok: doneOk && d2.label === '끝났어요' && d2.done.includes(comm) && !d2.wait.includes(comm) }
+  // OS · 답 요약 — 끝나면 먼저 앞 세 줄(«요약하는 중…»), 곧 Haiku 두 줄(«요약»)로 바뀐다 · [답 전문] 으로 전문 · 다시 접기
+  const sumWait = await until(() => pg.evaluate(() => !!document.querySelector('[data-task-sum]')), 5000)
+  const firstVia = await pg.evaluate(() => document.querySelector('[data-task-sum]')?.getAttribute('data-task-sum'))
+  const sumLlm = await until(() => pg.evaluate(() => document.querySelector('[data-task-sum]')?.getAttribute('data-task-sum') === 'llm'), 15000)
+  const s1 = await pg.evaluate(() => ({ head: document.querySelector('.tsum .tsk')?.textContent ?? '', lines: [...document.querySelectorAll('.tsum li')].map((x) => x.textContent), note: !!document.querySelector('.taskcard .tnote') }))
   if (SHOTS) await pg.screenshot({ path: join(SHOTS, 'one-2-desktop-done.png') })
+  await pg.click('[data-task-more]'); await wait(200)
+  const full = await pg.evaluate(() => document.querySelector('[data-task-full]')?.textContent ?? '')
+  if (SHOTS) await pg.screenshot({ path: join(SHOTS, 'one-2b-desktop-full.png') })
+  await pg.click('[data-task-more]'); await wait(150)
+  const folded = await pg.evaluate(() => !document.querySelector('[data-task-full]') && document.querySelectorAll('.tsum li').length)
+  out.summary = { sumWait, firstVia, sumLlm, ...s1, fullHas: /유닛 1567건/.test(full), folded, ok: sumWait && sumLlm && /^요약 · /.test(s1.head) && s1.lines.length === 2 && s1.lines[0] === '검사 셋 모두 통과' && !s1.note && /유닛 1567건/.test(full) && folded === 2 }
   // [열기] → 폴더 봇 그 세션 + «‹ 오케스트레이터로» → 돌아오기
   await pg.click('.taskcard [data-task-open]')
   const there = await until(() => pg.evaluate((a) => location.hash.includes(`bot=${a.bot}`) && location.hash.includes(a.s), { bot: area.id, s: comm }))
@@ -107,16 +118,16 @@ try {
   out.phonePlus = { ...p1, made, ok: !!p1 && p1.w >= 44 && p1.h >= 44 && p1.right <= 16 && p1.afterName && p1.label === '새 세션' && p1.syncLeft !== false && p1.sw <= p1.vw && made }
   // 오케스트레이터 — ＋ 는 «새 주제» · «작업» 칩 → 시트
   await ph.goto(base + `/#bot=orch&s=${orchSid}`); await ph.waitForSelector('[data-task-chip]', { timeout: 10000 }).catch(() => null); await wait(400)
-  const p2 = await ph.evaluate(() => ({ label: document.querySelector('[data-phone-new]')?.getAttribute('aria-label'), chip: document.querySelector('[data-task-chip]')?.textContent ?? '', card: !!document.querySelector('.taskcard'), cardTop: Math.round(document.querySelector('.taskcard')?.getBoundingClientRect().top ?? 0), chipBottom: Math.round(document.querySelector('[data-task-chip]')?.getBoundingClientRect().bottom ?? 0), pinTop: Math.round(document.querySelector('.pinq')?.getBoundingClientRect().top ?? 9999) }))
+  const p2 = await ph.evaluate(() => ({ label: document.querySelector('[data-phone-new]')?.getAttribute('aria-label'), chip: document.querySelector('[data-task-chip]')?.textContent ?? '', card: !!document.querySelector('.taskcard'), cardTop: Math.round(document.querySelector('.taskcard')?.getBoundingClientRect().top ?? 0), chipBottom: Math.round(document.querySelector('[data-task-chip]')?.getBoundingClientRect().bottom ?? 0), pinTop: Math.round(document.querySelector('.pinq')?.getBoundingClientRect().top ?? 9999), sum: document.querySelector('[data-task-sum]')?.getAttribute('data-task-sum'), sumR: Math.round(document.querySelector('.tsum')?.getBoundingClientRect().right ?? 0), vw: innerWidth, moreH: Math.round(document.querySelector('[data-task-more]')?.getBoundingClientRect().height ?? 0) }))
   if (SHOTS) await ph.screenshot({ path: join(SHOTS, 'one-6-phone-orch.png') })
   await ph.tap('[data-task-chip]'); await ph.waitForSelector('.orchsheet', { timeout: 4000 }).catch(() => null); await wait(300)
   const sheet = await ph.evaluate(() => { const s = document.querySelector('.orchsheet'); if (!s) return null; const r = s.getBoundingClientRect(); return { l: Math.round(r.left), r: Math.round(r.right), b: Math.round(r.bottom), vw: innerWidth, vh: innerHeight, done: [...s.querySelectorAll('[data-otg="done"] .otr')].map((x) => Math.round(x.getBoundingClientRect().height)) } })
   if (SHOTS) await ph.screenshot({ path: join(SHOTS, 'one-7-phone-sheet.png') })
-  out.phoneOrch = { ...p2, sheet, ok: p2.label === '새 주제' && p2.pinTop >= p2.chipBottom && /^작업 1/.test(p2.chip) && p2.card && !!sheet && sheet.l >= 0 && sheet.r <= sheet.vw && sheet.b <= sheet.vh + 1 && sheet.done.length >= 1 && sheet.done.every((h) => h >= 44) }
+  out.phoneOrch = { ...p2, sheet, ok: p2.sum === 'llm' && p2.sumR <= p2.vw && p2.moreH >= 36 && p2.label === '새 주제' && p2.pinTop >= p2.chipBottom && /^작업 1/.test(p2.chip) && p2.card && !!sheet && sheet.l >= 0 && sheet.r <= sheet.vw && sheet.b <= sheet.vh + 1 && sheet.done.length >= 1 && sheet.done.every((h) => h >= 44) }
   out.phoneErrs = perrs
   await ctx.close()
 
-  ok = out.send.ok && out.card.ok && out.allow.ok && out.open.ok && out.compact.ok && out.topic.ok && out.phonePlus.ok && out.phoneOrch.ok && !errs.length && !perrs.length
+  ok = out.send.ok && out.card.ok && out.allow.ok && out.summary.ok && out.open.ok && out.compact.ok && out.topic.ok && out.phonePlus.ok && out.phoneOrch.ok && !errs.length && !perrs.length
   out.ok = ok
   console.log(JSON.stringify(out, null, 1))
 } catch (e) { console.error('ERR', e, JSON.stringify(out)); ok = false } finally { await br.close(); host.kill() }

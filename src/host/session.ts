@@ -11,10 +11,12 @@ import { transition, shouldNotify } from '../core/stateMachine'
 import { assistantText, closeOpenItems, contextOf, itemId, modelOf, toolSummary, touchedPath, type StreamLine } from '../core/chat'
 import { CodexWorker } from './codex'
 import { fitsProvider, modelParts, sameModel } from '../core/agents'
-import { COMPACT_TEXT } from '../core/oneThread'
+import { COMPACT_TEXT, headSum, shortAnswer, SUM_FULL_MAX, turnReply, type ReplySum } from '../core/oneThread'
 import { CODEX_LOCAL, parseLocalSlash } from '../core/slashLocal'
 import { isAutoSessionName, titleFromText } from '../core/sessionTitle'
 import { llmTitle } from './titleLLM'
+import { llmTaskSum } from './taskSumLLM'
+import { ORCH_ID } from './registry'
 import { isModelRejected } from '../core/codexMap'
 import { autoAllows, autoRejected, fallbackRules, isPermMode, modeDrift, permModeLabel, rulesLabel, spawnMode } from '../core/permPolicy'
 import { DEFAULT_APPROVAL_TIMEOUT_MIN, approvalDenyMessage, approvalNote, approvalTimeoutApplies } from '../core/approvalTimeout'
@@ -446,6 +448,10 @@ export interface SessionRec {
   autoName?: string
   /** DC · Haiku 에게 제목을 한 번 물었다(다시 안 묻는다) */
   llmTitled?: boolean
+  /** OS · 이 턴을 연 봇(큐 말의 `from`) — 오케스트레이터가 맡긴 턴이면 끝날 때 답 요약을 짓는다 */
+  turnBy?: string
+  /** OS · 오케스트레이터가 맡긴 마지막 턴의 답 요약 — 작업 카드 밑에 선다 */
+  replySum?: ReplySum
   /** S · 마지막으로 봇이 낸 말의 시각 (`core/unread`) */
   lastReplyAt?: number
   /** S · 사람이 맨 아래까지 봤다고 적은 시각 — 볼트에 남아 폰·맥이 같은 값을 본다 */
@@ -558,7 +564,7 @@ export class SessionManager extends EventEmitter {
   }
   info(r: SessionRec): SessionInfo {
     const w = this.workers.get(r.id)
-    return { id: r.id, botId: r.botId, name: r.name, vendor: r.vendor, state: r.state, cliSessionId: r.cliSessionId, createdAt: r.createdAt, lastActivity: r.lastActivity, inflight: r.inflight, lastReplyAt: r.lastReplyAt, readAt: r.readAt, alive: !!w?.alive, hibernated: !w && !!r.cliSessionId, bg: r.items.filter((it) => it.kind === 'subagent' && it.bg && it.status === 'run').length, pending: w ? [...w.pending.values()] : [], lastError: r.lastError, routine: r.routine, ...(r.comm ? { comm: true } : {}), ...(r.channel ? { channel: r.channel } : {}), ...(r.delegatedFrom && !r.comm ? { delegated: true } : {}), ...(r.delegatedFrom ? { delegatedFrom: r.delegatedFrom } : {}), ...(r.adopted ? { adopted: true } : {}), ...(r.exChannel ? { exChannel: true } : {}), ...(r.exComm ? { exComm: true } : {}), ...(r.queue?.length ? { queue: r.queue } : {}), ...(r.held ? { held: true } : {}), ...(r.stopped ? { stopped: r.stopped } : {}), activity: r.activity, turnStartedAt: r.turnStartedAt, ...(r.docReq ? { docReq: r.docReq } : {}), model: r.model, effort: r.effort, permissionMode: r.permissionMode, ...(this.liveModeOf(r, w) ? { liveMode: this.liveModeOf(r, w) } : {}), ...(r.modeApplied ? { modeApplied: r.modeApplied } : {}), ctx: r.ctx, restartPending: r.restartPending, ...(r.slash?.length ? { slashN: r.slash.length } : {}), ...(r.asks?.length ? { asks: r.asks } : {}) }
+    return { id: r.id, botId: r.botId, name: r.name, vendor: r.vendor, state: r.state, cliSessionId: r.cliSessionId, createdAt: r.createdAt, lastActivity: r.lastActivity, inflight: r.inflight, lastReplyAt: r.lastReplyAt, readAt: r.readAt, alive: !!w?.alive, hibernated: !w && !!r.cliSessionId, bg: r.items.filter((it) => it.kind === 'subagent' && it.bg && it.status === 'run').length, pending: w ? [...w.pending.values()] : [], lastError: r.lastError, routine: r.routine, ...(r.comm ? { comm: true } : {}), ...(r.channel ? { channel: r.channel } : {}), ...(r.delegatedFrom && !r.comm ? { delegated: true } : {}), ...(r.delegatedFrom ? { delegatedFrom: r.delegatedFrom } : {}), ...(r.adopted ? { adopted: true } : {}), ...(r.exChannel ? { exChannel: true } : {}), ...(r.exComm ? { exComm: true } : {}), ...(r.queue?.length ? { queue: r.queue } : {}), ...(r.held ? { held: true } : {}), ...(r.stopped ? { stopped: r.stopped } : {}), activity: r.activity, turnStartedAt: r.turnStartedAt, ...(r.docReq ? { docReq: r.docReq } : {}), model: r.model, effort: r.effort, permissionMode: r.permissionMode, ...(this.liveModeOf(r, w) ? { liveMode: this.liveModeOf(r, w) } : {}), ...(r.modeApplied ? { modeApplied: r.modeApplied } : {}), ctx: r.ctx, restartPending: r.restartPending, ...(r.slash?.length ? { slashN: r.slash.length } : {}), ...(r.asks?.length ? { asks: r.asks } : {}), ...(r.replySum ? { replySum: r.replySum } : {}) }
   }
   /**
    * EB · 이 세션이 **실제로** 도는(돌) 모드 — 살아 있는 워커가 말한 값이 정본이다. 워커가 없거나 아직 말해 주지 않았으면,
@@ -795,6 +801,27 @@ export class SessionManager extends EventEmitter {
       r.name = t; r.autoName = t
       this.persist(r); this.emit('sessions', r.botId)
     }).catch(() => {})
+  }
+
+  /**
+   * OS · 오케스트레이터가 맡긴 턴이 끝나면 답 요약 — 앞 세 줄을 바로 세우고(`wait`) Haiku 가 줄이면 바꾼다(`llm`), 실패면 앞 세 줄(`head`).
+   * 짧은 답은 Haiku 를 부르지 않는다. 그사이 같은 세션에 새 턴이 끝나 새 요약이 섰으면 옛 Haiku 답은 버린다.
+   */
+  private taskSum(r: SessionRec): void {
+    if (r.turnFrom !== 'bot' || r.turnBy !== ORCH_ID || r.botId === ORCH_ID) return
+    const { request, answer } = turnReply(r.items)
+    if (!answer) return
+    const at = Date.now()
+    const short = shortAnswer(answer)
+    const rec: ReplySum = { at, lines: headSum(answer), via: short ? 'head' : 'wait', full: answer.length > SUM_FULL_MAX ? answer.slice(0, SUM_FULL_MAX) + '…' : answer }
+    r.replySum = rec
+    this.persist(r); this.emit('sessions', r.botId)
+    if (short) return
+    void llmTaskSum(request, answer, this.bin).then((lines) => {
+      if (this.recs.get(r.id) !== r || r.replySum !== rec) return
+      r.replySum = { ...rec, lines: lines ?? rec.lines, via: lines ? 'llm' : 'head' }
+      this.persist(r); this.emit('sessions', r.botId)
+    }).catch(() => { if (r.replySum === rec) { r.replySum = { ...rec, via: 'head' }; this.persist(r); this.emit('sessions', r.botId) } })
   }
 
   /**
@@ -1038,6 +1065,7 @@ export class SessionManager extends EventEmitter {
     const why = r.comm || r.channel ? compactReason({ ...r, comm: true }, 'before') : null
     if (why) { this.enqueue(r, msg); this.compact(r, bot, why); return 'queued' }
     this.send(r, bot, msg.text, undefined, msg.origin ?? 'bot', msg.grant)
+    r.turnBy = msg.from
     return 'sent'
   }
   /** 큐에 넣는다 — 급한 편지(`urgent`)는 앞서 온 급한 것들 바로 뒤로(끼어들기가 아니라 큐 맨 앞 · 검토 §2-⑨) */
@@ -1132,6 +1160,7 @@ export class SessionManager extends EventEmitter {
       r.queue = rest.length ? rest : undefined
       this.persist(r)
       this.send(r, bot, take.map((x) => x.text).join('\n\n'), undefined, head.origin ?? 'bot', head.grant)
+      r.turnBy = head.from
       return
     }
     // BV-2 · 채널 세션은 압축 대신 갈아탄다(요약의 요약이 되지 않게) — 살아 있는 워커가 막 턴을 끝냈을 때만
@@ -1555,12 +1584,14 @@ export class SessionManager extends EventEmitter {
       r.modeApplied = undefined   // EB · «바로 적용 · 다음 턴부터» 표시는 그 턴까지만
       this.persist(r); this.emit('sessions', r.botId)
       if (!line.is_error) this.llmRetitle(r)
+      if (!line.is_error && !humanStop) this.taskSum(r)
     }
   }
 
   /** `resend` — 같은 말을 새 워커에 다시 보낸다(EB · 자동 모드를 못 켜 수동으로 다시 띄울 때). 대화에 사람 말을 한 번 더 세우지 않는다 */
   send(r: SessionRec, bot: Bot, text: string, client?: ClientCtx, origin: TurnFrom = 'human', grant?: string[], resend = false): void {
     r.turnFrom = origin
+    r.turnBy = undefined   // OS · 봇 말이면 부른 쪽(sendFromBot · afterTurn)이 바로 뒤에 채운다
     r.turnGrant = (origin === 'peer' || origin === 'bot') && grant?.length ? grant : undefined   // CS · 봇의 턴은 Dave 원문이 붙은 orch_ask 만 grant 를 싣는다
     // CL-1 · 사람이 새 말을 보내면 멈춤이 풀린다 — 붙잡아 둔 대기 말은 이 턴 뒤에 차례로 나간다
     if (origin === 'human' && (r.held || r.stopped)) { r.held = undefined; r.stopped = undefined }

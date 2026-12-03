@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { ChatItem, PermissionRequest, SessionInfo } from '../core/types'
-import { PHASE_LABEL, orchTaskRows, resolveBot, sendSid, taskPhase, type TaskPhase, type TaskRow } from '../core/oneThread'
+import { PHASE_LABEL, orchTaskRows, resolveBot, sendSid, taskPhase, type ReplySum, type TaskPhase, type TaskRow } from '../core/oneThread'
 import { Icon } from './FolderBot'
 import { fmtTime, useStore } from './store'
 import { useEsc } from './esc'
@@ -55,6 +55,8 @@ export function TaskCard({ it, later, fromSid, perm }: { it: Tool; later: boolea
   const phase = taskPhase(it, sess, later ? 0 : perms.length, later)
   const text = typeof it.input?.text === 'string' ? it.input.text : ''
   const name = tb ? (tb.orchestrator ? '오케스트레이터' : tb.displayName || tb.name) : String(it.input?.bot ?? '폴더 봇')
+  // OS · 답 요약은 이 카드의 일에 온 답일 때만 — 같은 세션에 뒤로 또 맡긴 카드(later)의 요약은 마지막 카드 몫이다
+  const sum = !later && sess?.replySum && sess.replySum.at >= it.t ? sess.replySum : undefined
   const open = () => { if (!go || !tb) return; if (fromSid) setRet({ botId: tb.id, sid: sid ?? '', orchSid: fromSid }); go(tb.id, sid) }
   return <div className={`taskcard ${phase}`} data-task={sid ?? ''} data-phase={phase}>
     <div className="tch">
@@ -68,8 +70,20 @@ export function TaskCard({ it, later, fromSid, perm }: { it: Tool; later: boolea
     {text ? <div className="tcx">{text}</div> : null}
     {phase === 'wait' && sid && perms.length ? <div className="tperm">{perms.map((p) => <div key={p.requestId}>{perm(p, sid)}</div>)}</div> : null}
     {phase === 'wait' && !perms.length ? <div className="tnote">{name} 가 질문을 남겼어요 — [열기] 에서 답해 주세요</div> : null}
-    {phase === 'done' ? <div className="tnote">{sess?.lastReplyAt ? `답이 왔어요 · ${fmtTime(sess.lastReplyAt)} — 내용은 [열기] 에서` : '답이 왔어요 — 내용은 [열기] 에서'}</div> : null}
+    {phase === 'done' && sum ? <TaskSum sum={sum} /> : null}
+    {phase === 'done' && !sum ? <div className="tnote">{sess?.lastReplyAt ? `답이 왔어요 · ${fmtTime(sess.lastReplyAt)} — 내용은 [열기] 에서` : '답이 왔어요 — 내용은 [열기] 에서'}</div> : null}
     {phase === 'err' && it.isError ? <div className="tnote err">{(it.result ?? '보내지 못했어요').slice(0, 300)}</div> : null}
+  </div>
+}
+
+/** OS · 작업 카드 밑 답 요약 — 두세 줄 + [답 전문 ⌄]. Haiku 를 기다리는 동안은 앞 세 줄을 흐리게 «요약하는 중…» */
+function TaskSum({ sum }: { sum: ReplySum }) {
+  const [full, setFull] = useState(false)
+  const head = sum.via === 'llm' ? '요약' : sum.via === 'wait' ? '요약하는 중…' : '답'
+  return <div className={`tsum ${sum.via}`} data-task-sum={sum.via}>
+    <div className="tsk">{head} · {fmtTime(sum.at)}</div>
+    {full ? <div className="tsfull" data-task-full>{sum.full}</div> : <ul>{sum.lines.map((l, i) => <li key={i}>{l}</li>)}</ul>}
+    <button className="tsmore" data-task-more aria-expanded={full} onClick={() => setFull(!full)}>{full ? '접기' : '답 전문'}<Icon n="chevd" size={9} /></button>
   </div>
 }
 

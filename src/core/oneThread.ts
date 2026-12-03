@@ -92,3 +92,61 @@ export function prevTopic(chat: SessionInfo[], curId: string | undefined): Sessi
 /** 압축 줄 — 호스트가 남긴 시스템 줄 가운데 «여기서 앞 대화를 요약했다» 는 줄. 화면은 이 줄을 구분선으로 그린다 */
 export const COMPACT_TEXT = '대화가 길어져 앞부분을 요약했어요'
 export const isCompactLine = (it: ChatItem): boolean => it.kind === 'system' && (it.text === COMPACT_TEXT || it.text.startsWith('자동 압축 — '))
+
+/**
+ * 작업 카드 밑 답 요약 (OS · 2026-12-03 Dave 카드 «답 요약을 카드 밑에» → «나 · Haiku 요약»).
+ * 목업 `03_디자인/2026-12-03_작업카드-답-요약-목업/작업카드-답-요약.html`.
+ * 오케스트레이터가 맡긴 턴이 끝나면 호스트가 답의 앞 세 줄을 먼저 세우고(`wait`), Haiku 가 «한 것 · 남은 것 · 날짜» 두세 줄로
+ * 줄이면 바꾼다(`llm`). Haiku 가 실패하면 앞 세 줄 그대로(`head`). 답이 짧으면 Haiku 를 부르지 않는다.
+ */
+export type { ReplySum } from './types'
+export const SUM_MARK = '[[folderbot:task-sum]]'
+export const SUM_FULL_MAX = 2000
+
+/** 이 턴의 요청(마지막 사람/봇 말)과 답(그 뒤 봇 글 전부) */
+export function turnReply(items: ChatItem[]): { request: string; answer: string } {
+  let i = items.length - 1
+  while (i >= 0 && items[i].kind !== 'user') i--
+  const u = items[i] as Extract<ChatItem, { kind: 'user' }> | undefined
+  const answer = items.slice(i + 1).flatMap((x) => (x.kind === 'assistant' && x.text?.trim() ? [x.text.trim()] : [])).join('\n\n')
+  return { request: u?.text ?? '', answer }
+}
+
+const plain = (l: string) => l.replace(/^#{1,6}\s+/, '').replace(/^\s*(?:[-*•·]|\d+[.)])\s+/, '').replace(/\*\*|__|`/g, '').replace(/^>\s?/, '').trim()
+
+/** 답 앞부분 — 코드 블록·표·빈 줄을 걷고 앞 세 줄(한 줄 120자) */
+export function headSum(answer: string, n = 3): string[] {
+  const t = (answer ?? '').replace(/```[\s\S]*?```/g, ' ')
+  const out: string[] = []
+  for (const raw of t.split('\n')) {
+    if (/^\s*\|/.test(raw) || /^\s*[-=]{3,}\s*$/.test(raw)) continue
+    const l = plain(raw); if (!l) continue
+    out.push(l.length > 120 ? l.slice(0, 120).trim() + '…' : l)
+    if (out.length >= n) break
+  }
+  return out
+}
+
+/** 짧은 답은 요약할 것 없이 그대로 — 세 줄 안이고 200자 안 */
+export const shortAnswer = (answer: string): boolean => { const h = headSum(answer, 4); return h.length <= 3 && answer.replace(/\s+/g, ' ').trim().length <= 200 }
+
+export function taskSumPrompt(request: string, answer: string): string {
+  const cut = (t: string, n: number) => { const x = (t ?? '').replace(/```[\s\S]*?```/g, ' ').trim(); return x.length > n ? x.slice(0, n) + '…' : x }
+  return [
+    SUM_MARK,
+    '폴더 봇이 맡은 일의 답을 두세 줄로 줄여 줘. 받는 사람은 일을 맡긴 사람이다.',
+    '- 한 것 · 남은 것(사람이 할 일이 있으면 그것) · 날짜나 파일 이름 순서로.',
+    '- 한 줄에 40자 안쪽, 한국어, 머리기호 «- » 로 시작. 줄은 셋까지.',
+    '- 답에 없는 사실은 쓰지 않는다. 인사·머리말 없이 줄만.',
+    '',
+    `[맡긴 일] ${cut(request, 800)}`,
+    `[답] ${cut(answer, 4000)}`,
+  ].join('\n')
+}
+
+/** 모델 답 → 요약 줄(셋까지 · 한 줄 80자). 줄이 없거나 오류 글이면 [] */
+export function cleanTaskSum(raw: string): string[] {
+  const lines = (raw ?? '').split('\n').map(plain).filter((l) => l && !/^(요약|summary)\s*[:：]?$/i.test(l))
+  if (!lines.length || /^(error|오류)/i.test(lines[0])) return []
+  return lines.slice(0, 3).map((l) => (l.length > 80 ? l.slice(0, 80).trim() + '…' : l))
+}

@@ -144,6 +144,8 @@ export interface SessionInfo {
   delegated?: boolean
   /** ON · 이 세션에 일을 맡긴 봇 id(`bot_send`·`orch_ask` 가 연 소통·위임 세션) — 오케스트레이터 «작업» 목록이 «내가 맡긴 일» 을 가른다 */
   delegatedFrom?: string
+  /** OS · 오케스트레이터가 맡긴 마지막 턴의 답 요약 — 작업 카드 밑(`core/oneThread`) */
+  replySum?: ReplySum
   /** BQ-4 · 연결(Bridge) 채널 세션이면 상대 id */
   channel?: string
   /** DB · `folderbot ask` 로 온 편지 표시 — 묻는 중·답함이면 화면이 맨 위로 올린다(`core/askMark`) */
@@ -345,3 +347,6 @@ export const STATE_LABEL: Record<SessionState, string> = {
 // CN · 판과 주황 예약은 `core/botColor` 한 곳에 있다(2026-10-16)
 export { PALETTE_HEX as BOT_COLORS, ORCH_COLOR } from './botColor'
 export const DEFAULT_PORT = 7373
+
+/** OS · 작업 카드 밑 답 요약 — `wait` 앞 세 줄을 세우고 Haiku 를 기다림 · `llm` Haiku 요약 · `head` 앞 세 줄(짧은 답 · Haiku 실패) */
+export type ReplySum = { at: number; lines: string[]; via: 'wait' | 'llm' | 'head'; full: string }

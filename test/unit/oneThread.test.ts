@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { COMPACT_TEXT, isBotSend, isCompactLine, laterSends, orchTaskRows, prevTopic, resolveBot, sendSid, taskPhase } from '../../src/core/oneThread'
+import { COMPACT_TEXT, SUM_MARK, cleanTaskSum, headSum, isBotSend, isCompactLine, laterSends, orchTaskRows, prevTopic, resolveBot, sendSid, shortAnswer, taskPhase, taskSumPrompt, turnReply } from '../../src/core/oneThread'
 import { buildRows } from '../../src/core/chatRows'
 import type { Bot, ChatItem, SessionInfo } from '../../src/core/types'
 
@@ -82,5 +82,36 @@ describe('ON · 이전 주제 · 압축 줄', () => {
     expect(isCompactLine({ id: 's', t: 1, kind: 'system', text: COMPACT_TEXT })).toBe(true)
     expect(isCompactLine({ id: 's', t: 1, kind: 'system', text: '자동 압축 — 컨텍스트 85%. 지난 내용을 요약해 토큰을 줄여요.' })).toBe(true)
     expect(isCompactLine({ id: 's', t: 1, kind: 'system', text: '다시 시도해요' })).toBe(false)
+  })
+})
+
+describe('OS · 작업 카드 밑 답 요약', () => {
+  it('이 턴의 요청은 마지막 말, 답은 그 뒤 봇 글 전부 — 앞 턴 글은 섞이지 않는다', () => {
+    const items: ChatItem[] = [
+      { id: 'u1', t: 1, kind: 'user', text: '옛 일' }, { id: 'a1', t: 2, kind: 'assistant', text: '옛 답' },
+      { id: 'u2', t: 3, kind: 'user', text: '검사 돌려 줘' }, { id: 'a2', t: 4, kind: 'assistant', text: '돌릴게요' },
+      { id: 't1', t: 5, kind: 'tool', name: 'Bash', summary: 'npm run qa' }, { id: 'a3', t: 6, kind: 'assistant', text: '다 통과했어요' },
+    ] as ChatItem[]
+    expect(turnReply(items)).toEqual({ request: '검사 돌려 줘', answer: '돌릴게요\n\n다 통과했어요' })
+  })
+  it('답 앞 세 줄 — 머리글·머리기호·굵게·코드 블록·표를 걷는다', () => {
+    const a = '## 결과\n\n- **유닛** 통과\n```\nnpm run qa\n```\n| a | b |\n|---|---|\n1. 스모크 통과\n4번째 줄'
+    expect(headSum(a)).toEqual(['결과', '유닛 통과', '스모크 통과'])
+  })
+  it('짧은 답은 Haiku 를 부르지 않는다 — 세 줄 안 · 200자 안', () => {
+    expect(shortAnswer('끝났어요.')).toBe(true)
+    expect(shortAnswer('한 줄\n두 줄\n세 줄\n네 줄')).toBe(false)
+    expect(shortAnswer('가'.repeat(201))).toBe(false)
+  })
+  it('요약 글 — 머리표시로 시작하고 맡긴 일과 답을 싣는다', () => {
+    const p = taskSumPrompt('검사 돌려 줘', '다 통과')
+    expect(p.split('\n')[0]).toBe(SUM_MARK)
+    expect(p).toContain('[맡긴 일] 검사 돌려 줘'); expect(p).toContain('[답] 다 통과')
+  })
+  it('모델 답 → 셋까지 · 머리말·머리기호를 걷고 · 오류 글이면 빈 것', () => {
+    expect(cleanTaskSum('요약:\n- 검사 셋 통과\n- 남은 일 없음\n- 셋째\n- 넷째')).toEqual(['검사 셋 통과', '남은 일 없음', '셋째'])
+    expect(cleanTaskSum('Error: rate limited')).toEqual([])
+    expect(cleanTaskSum('')).toEqual([])
+    expect(cleanTaskSum('- ' + '가'.repeat(100))[0]).toHaveLength(81)
   })
 })

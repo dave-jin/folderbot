@@ -43,6 +43,12 @@ if (at('--output-format') === 'text') {
   let inp = ''; process.stdin.on('data', (c) => { inp += c }); process.stdin.on('end', () => {
     const ctx = contextReply(inp)
     if (ctx !== null) { process.stdout.write(ctx + '\n'); process.exit(0) }
+    // OS · 작업 카드 밑 답 요약(`taskSumLLM.ts`) — «요약실패» 면 죽고, 아니면 1.5초 뒤 두 줄(그사이 화면이 «요약하는 중…» 을 보이는지 재려고)
+    if (inp.startsWith('[[folderbot:task-sum]]')) {
+      if (/요약실패/.test(inp)) { process.stderr.write('boom\n'); process.exit(1) }
+      setTimeout(() => { process.stdout.write('요약:\n- 검사 셋 모두 통과\n- 남은 일 없음 · 배포는 Dave 결정\n'); process.exit(0) }, 1500)
+      return
+    }
     const q =(/\[질문\] (.*)/.exec(inp)?.[1] ?? '').slice(0, 8)
     if (/제목실패/.test(inp)) { process.stderr.write('boom\n'); process.exit(1) }
     process.stdout.write(`제목: “요약 ${q}”\n`); process.exit(0)
@@ -218,7 +224,9 @@ rl.on('line', (raw) => {
     setTimeout(() => {
       if (allow) { try { writeFileSync(join(process.cwd(), 'stub-output.md'), `# 스텁 산출물\n\n${text}\n`) } catch {} }
       say({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'stub-t2', content: allow ? 'ok' : 'denied', is_error: !allow }] } })
-      say({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: allow ? `스텁이 처리했습니다: ${text.slice(0, 60)}${ruleNote}` : '거부돼서 멈췄어요.' }], stop_reason: 'end_turn' } })
+      // OS · «긴답» — 앞 세 줄로는 다 못 담는 답(작업 카드 밑 Haiku 요약을 재려고)
+      const long = ['검사를 돌렸어요.', '', '## 결과', '- 유닛 1567건 통과', '- 스모크 통과', '- 화면 검사 일곱 개 통과', '', '남은 일은 없어요. 배포는 Dave 님이 정하시면 돼요.'].join('\n')
+      say({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: allow ? (/긴답/.test(text) ? long : `스텁이 처리했습니다: ${text.slice(0, 60)}${ruleNote}`) : '거부돼서 멈췄어요.' }], stop_reason: 'end_turn' } })
       say({ type: 'result', subtype: 'success', duration_ms: 321, total_cost_usd: 0.001 })
     }, !allow && /거부뒤느림/.test(text) ? 2500 : 150)   // EC · «거부뒤느림» — 거부한 뒤에도 턴이 2.5초 더 돈다(거부 직후의 ⎋ 가 턴까지 멈추는지 재려고)
     return

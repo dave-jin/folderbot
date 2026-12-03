@@ -2470,6 +2470,15 @@ code.code-path { cursor:pointer } code.code-path:hover { background:var(--sel) }
 .taskcard .tcx { font-size:13px; color:var(--t2); line-height:1.5; white-space:pre-wrap; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden }
 .taskcard .tnote { font-size:12px; color:var(--t3) } .taskcard .tnote.err { color:var(--err); white-space:pre-wrap }
 .taskcard .tperm { display:flex; flex-direction:column; gap:8px; margin-top:2px }
+/* OS · 작업 카드 밑 답 요약 — 두세 줄 + [답 전문]. Haiku 를 기다리는 동안은 앞 세 줄을 흐리게 */
+.taskcard .tsum { border-top:1px solid var(--line); padding-top:7px; display:flex; flex-direction:column; gap:2px; font-size:13px; color:var(--t); line-height:1.55 }
+.taskcard .tsum .tsk { font-size:12px; color:var(--t3) }
+.taskcard .tsum ul { margin:0; padding-left:16px } .taskcard .tsum li { margin:1px 0; overflow-wrap:anywhere }
+.taskcard .tsum.wait ul { color:var(--t2) }
+.taskcard .tsum .tsfull { white-space:pre-wrap; overflow-wrap:anywhere; max-height:320px; overflow:auto; color:var(--t); font-size:13px }
+.taskcard .tsum .tsmore { align-self:flex-start; display:inline-flex; align-items:center; gap:4px; font-size:12px; color:var(--t2); padding:2px 0; min-height:24px } .taskcard .tsum .tsmore:hover { color:var(--w) }
+.taskcard .tsum .tsmore[aria-expanded="true"] svg { transform:rotate(180deg) }
+.app.phone .taskcard .tsum .tsmore { min-height:36px }
 .app.phone .taskcard .op { min-height:36px; padding:0 12px }
 /* 구분선 — «‹ 이전 주제» · 압축 */
 .topicmark { display:flex; align-items:center; gap:10px; color:var(--t3); font-size:12px; margin:2px 0; user-select:none }
