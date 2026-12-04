@@ -65,3 +65,15 @@ export function unreadOrder<S extends TabFields & AreaFacts & Pick<SessionInfo, 
   return sessions.filter((x) => sessArea(x) === 'chat' && sessTabOf(x) === 'unread' && (!known || known(x.botId)))
     .sort((a, b) => (b.lastReplyAt ?? 0) - (a.lastReplyAt ?? 0) || a.id.localeCompare(b.id))
 }
+
+/**
+ * RB · **«진행 중»** (2026-12-04 Dave: *«왼쪽 상단에 현재는 기다리는 것, 완료된것까지 보이는데, 진행 중인것도 보여주면 좋겠어»* → 카드 답 *«각각 따로 주황색 띠를 하나 더 줘»*).
+ *    지금 일하는 중이거나 뒤에서 일하는 중인 **채팅** 세션 — 세션 창 «일하는 중» 탭과 같은 판정(`sessTabOf` 의 work)이다.
+ * 🔴 자동화 세션(루틴 · 소통 · 채널 · 봇끼리)은 뺀다 — «확인 기다림» 과 같은 규칙(사람이 시킨 일만 띠에 선다).
+ * 차례는 이번 턴을 최근에 시작한 것부터(없으면 마지막 움직임 · 같으면 id 순). `known` 을 주면 레일에 있는 봇의 세션만.
+ */
+export function runningOrder<S extends TabFields & AreaFacts & Pick<SessionInfo, 'id' | 'botId' | 'lastActivity' | 'turnStartedAt'>>(sessions: S[], known?: (botId: string) => boolean): S[] {
+  const t = (x: S) => x.turnStartedAt ?? x.lastActivity
+  return sessions.filter((x) => sessArea(x) === 'chat' && sessTabOf(x) === 'work' && (!known || known(x.botId)))
+    .sort((a, b) => t(b) - t(a) || a.id.localeCompare(b.id))
+}

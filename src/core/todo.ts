@@ -223,7 +223,7 @@ export const TODO_RULES_PROMPT = `이 폴더의 todo.md 는 사람과 봇이 같
  *   (완료 절이 없는 파일에서는 `toggleAndMove` 가 제자리에 둔다) 안 끝난 일 사이에 그대로 섞여 있었다.
  * ⚠ **파일은 건드리지 않는다.** 이건 보여 주는 차례일 뿐이라, todo.md 를 다른 도구로 열면 쓴 그대로다.
  */
-export const DONE_PEEK = 3
+export const DONE_PEEK = 1   // RB · 2026-12-04 Dave «할일에 완료된건 마지막 1개만 보여주고, 더보기로 해줘» — 종전 3(9/24 AK «최근 몇 개»)
 
 /** 한 절 안 — 안 끝난 것이 위, 끝난 것이 아래. 각 무리 안 차례는 **파일 그대로** (끌어 옮긴 순서를 지킨다) */
 export function orderItems<T extends { done: boolean }>(list: T[]): T[] {

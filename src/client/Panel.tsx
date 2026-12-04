@@ -6,7 +6,7 @@ import { copyImageWhy, copySay } from './clip'
 import { copyFiles } from './fileCopy'
 import { copyIntent } from '../core/copyIntent'
 import { api } from './api'
-import { isDoneSection, orderItems, orderSections, peekDone, staleProposal } from '../core/todo'
+import { DONE_PEEK, isDoneSection, orderItems, orderSections, peekDone, staleProposal } from '../core/todo'
 import { dueChipOf, dueText, quickDues, splitDue, bareDayAsk } from '../core/due'
 import { sessionUnread } from '../core/unread'
 import type { Overview } from '../core/overview'
@@ -279,8 +279,17 @@ function TodoSec({ bot, items, loading = false, open, tog, onDelegate, onOpenFil
   /** CK-1 · 마감 칩을 눌러 연 날짜 고르기 */
   const [dueMenu, setDueMenu] = useState<{ t: TodoItem; at: Anchor } | null>(null)
   const setDue = async (t: TodoItem, due: string | null) => { setDueMenu(null); await api(`/bots/${bot.id}/todo/due`, { body: { line: t.line, due } }); await reload() }
+  /**
+   * RB · **이름으로 거르기** (2026-12-04 Dave: *«상단에 찾기 외에 필터로 왼쪽의 폴더 리스트만 추려서 보이게도 해줘. 이 기능은 파일과 할일에도 추가해줘»*).
+   *    파일 칸의 거르기(⌘F · 돋보기)와 같은 모양 — 제목 줄의 돋보기를 누르면 그 아래 칸이 서고, 친 글자가 제목·설명에 든 줄만 남는다.
+   *    거르는 동안은 절을 다 펴고 끝난 일도 다 보인다(찾는 줄이 접힌 절이나 «더보기» 뒤에 숨으면 안 된다). ⚠ 보여 주기만 거른다 — 파일·줄 번호는 그대로.
+   *    `null` = 칸 닫힘 · `''` = 열었는데 아직 안 침.
+   */
+  const [q, setQ] = useState<string | null>(null)
+  const qn = (q ?? '').trim().normalize('NFC').toLowerCase()
+  const hitT = (t: TodoItem) => !qn || `${t.title}\n${t.desc}`.normalize('NFC').toLowerCase().includes(qn)
   /** CK-3 · 봇이 제안만 한 줄 — 정식 목록과 따로 «제안» 칸에 모은다. [넣기] 해야 정식 할 일이 되고 Akiflow 로 간다 */
-  const props = items.filter((t) => t.proposed && !t.done)
+  const props = items.filter((t) => t.proposed && !t.done && hitT(t))
   const staleN = props.filter((t) => staleProposal(t)).length
   /** 제안한 지 — «오늘» · «N일 전» */
   const propAge = (d: string) => { const [y, m, dd] = d.split('-').map(Number); const n = Math.round((new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate()).getTime() - new Date(y, m - 1, dd).getTime()) / 86_400_000); return n <= 0 ? '오늘' : n === 1 ? '어제' : `${n}일 전` }
@@ -290,13 +299,14 @@ function TodoSec({ bot, items, loading = false, open, tog, onDelegate, onOpenFil
   // 절 순서는 파일 순서 그대로. 절이 없는 파일이면 빈 이름 하나로 모인다
   const secs = useMemo(() => {
     const m = new Map<string, TodoItem[]>()
-    for (const t of items) { if (t.proposed && !t.done) continue; const k = t.section; (m.get(k) ?? m.set(k, []).get(k)!).push(t) }
+    for (const t of items) { if (t.proposed && !t.done) continue; if (!hitT(t)) continue; const k = t.section; (m.get(k) ?? m.set(k, []).get(k)!).push(t) }
     // AK · 안 끝난 일이 있는 절이 먼저 (차례만 바꾼다 — 파일은 그대로)
     return orderSections([...m.entries()])
-  }, [items])
+  }, [items, qn])
   const left = items.filter((t) => !t.done && !t.proposed).length
   const doneN = items.filter((t) => t.done).length
-  const secOpen = (name: string) => openSecs[name] ?? !isDoneSection(name)
+  // RB · «완료» 절도 펴진 채로 시작한다 — 끝난 일은 마지막 1개만 보이고 나머지는 «더보기» 뒤라 펴 둬도 목록을 덮지 않는다(종전: 9/13 «완료 절은 접힌 채로»). 거르는 동안은 다 편다
+  const secOpen = (name: string) => !!qn || (openSecs[name] ?? true)
 
   const toggle = async (t: TodoItem) => { await api(`/bots/${bot.id}/todo/toggle`, { body: { line: t.line, done: !t.done } }); setOpenRows(new Set()); setEdit(null); await reload() }
   const startEdit = (t: TodoItem) => { setEdit(t.line); setDraft(t.desc ? `${t.title}: ${t.desc}` : t.title) }
@@ -519,11 +529,14 @@ function TodoSec({ bot, items, loading = false, open, tog, onDelegate, onOpenFil
     <button className="sech" onClick={tog}><Icon n={open ? 'chevd' : 'chev'} size={9} /><span>할 일</span><span className="c">{loading ? '' : left}{doneN ? ` · 완료 ${doneN}` : ''}</span>
       <span className="tools">
         <span className="ib" title="새 할 일" onClick={(e) => { e.stopPropagation(); const sec0 = secs.find(([n2]) => !isDoneSection(n2))?.[0] ?? secs[0]?.[0] ?? ''; if (phone) setESheet({ line: -1, title: '', desc: '', section: sec0 }); else setAdding(sec0) }}><Icon n="plus" size={12} /></span>
+        <span className={`ib flt ${q !== null ? 'on' : ''}`} title="이름으로 거르기" aria-label="할 일 거르기" onClick={(e) => { e.stopPropagation(); setQ(q === null ? '' : null); if (!open) tog() }}><Icon n="search" size={12} /></span>
         <span className="ib mdb" title="todo.md 를 열어 원문 고치기" onClick={(e) => { e.stopPropagation(); onOpenFile('todo.md') }}><Icon n="doc" size={11} /><span>todo.md</span></span>
       </span>
     </button>
+    {open && q !== null ? <div className="tfilter"><Icon n="search" size={12} /><input autoFocus placeholder="할 일 거르기…" aria-label="할 일 거르기" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); setQ(null) } }} /><span onClick={() => setQ(null)} style={{ cursor: 'pointer' }} aria-label="거르기 닫기"><Icon n="x" size={11} /></span></div> : null}
     {open ? <div className="secb" style={{ padding: '0 0 6px' }} onDragOver={(e) => { if (drag !== null) e.preventDefault() }} onDrop={(e) => { e.preventDefault(); void drop(null) }}>
       {/* 🔴 CF ③ (2026-10-19 Dave · 목업 «할 일 칸») — 받는 중에 «할 일이 없어요» 는 틀린 말이다. 받는 중이면 회색 줄 둘, 받았는데 비었을 때만 «없어요» */}
+      {qn && items.length && !props.length && !secs.length ? <div className="kv tnohit" style={{ color: 'var(--t3)' }}>«{q?.trim()}» 이 든 할 일이 없어요</div> : null}
       {!items.length ? (loading ? <div className="tskel" role="status" aria-label="할 일을 읽는 중"><div className="skel" style={{ width: '80%' }} /><div className="skel" style={{ width: '64%' }} /></div> : <div className="kv" style={{ color: 'var(--t3)' }}>할 일이 없어요 — + 로 적거나 todo.md 를 여세요</div>) : null}
       {/* 🔴 CK-3 · 봇의 제안 — [넣기] 한 것만 정식 할 일이 되고 Akiflow 로 간다. [버리기] 는 그 줄을 지운다 */}
       {props.length ? <div className="tprops">
@@ -540,10 +553,10 @@ function TodoSec({ bot, items, loading = false, open, tog, onDelegate, onOpenFil
         {secOpen(name) ? <>
           {/* 🔴 AK · 안 끝난 것이 위, 끝난 것은 **최근 몇 개**만 (2026-09-24 Dave). 차례 규칙은 `core/todo` */}
           {orderItems(list).filter((t) => !t.done).map(row)}
-          {(() => { const { rows, hidden } = peekDone(list, undefined, !!allDone[name]); return <>
+          {(() => { const { rows, hidden } = peekDone(list, undefined, !!allDone[name] || !!qn); return <>
             {rows.map(row)}
             {hidden ? <button className="todo addbtn more" onClick={() => setAllDone({ ...allDone, [name]: true })}><span className="bx ghost" /><span>끝난 일 {hidden}개 더보기</span></button>
-              : allDone[name] && rows.length > 3 ? <button className="todo addbtn more" onClick={() => setAllDone({ ...allDone, [name]: false })}><span className="bx ghost" /><span>끝난 일 접기</span></button> : null}
+              : allDone[name] && !qn && rows.length > DONE_PEEK ? <button className="todo addbtn more" onClick={() => setAllDone({ ...allDone, [name]: false })}><span className="bx ghost" /><span>끝난 일 접기</span></button> : null}
           </> })()}
           {adding === name ? <div className="todo add"><span className="bx ghost" /><div className="tdb"><input autoFocus className="ein" placeholder="제목: 설명 (⏎) · 끝에 «내일»·«10/20» 이면 마감" value={line} onChange={(e) => setLine(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void add(name); if (e.key === 'Escape') { setAdding(null); setLine('') } }} onBlur={() => { if (!line.trim()) setAdding(null) }} />{(() => { const d = splitDue(line).due; if (d) return <div className="duehint"><Icon n="cal" size={10} />{dueText(d)} 마감</div>; const n = bareDayAsk(line); return n ? <div className="duehint ask"><Icon n="cal" size={10} />«{n}» 은 마감으로 안 읽어요 — {n}일 마감이면 «{n}일» 로 써 주세요</div> : null })()}</div></div>
             : !isDoneSection(name) ? <button className={`todo addbtn ${phone ? 'ph' : ''}`} onClick={() => (phone ? setESheet({ line: -1, title: '', desc: '', section: name }) : setAdding(name))}><span className="bx ghost dash" /><span>새 할 일</span></button> : null}
@@ -902,7 +915,7 @@ function Tree({ bot, phone, open, tog, onOpen, onAttach, onMention, onStartAt, o
       onDrop={(e) => { setDropOn(null); const raw = e.dataTransfer.getData('text/x-fb-rels'); if (!raw) return; e.preventDefault(); try { void moveTo(JSON.parse(raw) as string[], '') } catch { /* */ } }}><Icon n={open ? 'chevd' : 'chev'} size={9} /><span>파일</span>{dropOn === '' ? <span className="dhint">여기 놓으면 맨 위로</span> : null}
       <span className={`tools ${sort !== 'name' || filter !== null ? 'on' : ''}`} onClick={(e) => e.stopPropagation()}>
         <span style={{ position: 'relative' }}><span className={`ib ${sort !== 'name' ? 'on' : ''}`} title="정렬" onClick={() => setSortMenu(!sortMenu)}><Icon n="sort" size={12} /></span>{sortMenu ? <div className="menu" style={{ right: 0, top: 26 }} onClick={() => setSortMenu(false)}><div className="h">정렬</div><button className={sort === 'name' ? 'on' : ''} onClick={() => setSort('name')}><span style={{ flex: 1 }}>이름 (폴더 먼저)</span>{sort === 'name' ? <Icon n="check" size={11} /> : null}</button><button className={sort === 'mtime' ? 'on' : ''} onClick={() => setSort('mtime')}><span style={{ flex: 1 }}>고친 순 — 최근에 고친 것</span>{sort === 'mtime' ? <Icon n="check" size={11} /> : null}</button><hr /><button className={hidden ? 'on' : ''} onClick={() => setHidden(!hidden)}><span style={{ flex: 1 }}>숨김 파일 보기</span>{hidden ? <Icon n="check" size={11} /> : null}</button></div> : null}</span>
-        <span className={`ib ${filter !== null ? 'on' : ''}`} title="이름으로 거르기" onClick={() => setFilter(filter === null ? '' : null)}><Icon n="search" size={12} /></span>
+        <span className={`ib flt ${filter !== null ? 'on' : ''}`} title="이름으로 거르기 (⌘F)" onClick={() => setFilter(filter === null ? '' : null)}><Icon n="search" size={12} /></span>
         <span className="ib" title="모두 접기" onClick={() => setExp(new Set(['']))}><Icon n="collapse" size={12} style={{ transform: 'rotate(90deg)' }} /></span>
         {bot.rel ? <span className="ib" title="참조 폴더 더하기 — 이 봇이 읽기만 하는 폴더" onClick={() => setPicking(true)}><Icon n="fplus" size={12} /></span> : null}
       </span></button>

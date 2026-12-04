@@ -7,7 +7,7 @@ import { Icon } from './FolderBot'
 import { askName } from './Sheets'
 import { STEP_ROWS, continueTarget, type Board, type GoalCard, type Period, type StepGroup, type StepRow, type StoryRow } from '../core/contextBoard'
 import type { PermissionRequest } from '../core/types'
-import { unreadOrder, waitingOrder } from '../core/sessionTabs'
+import { runningOrder, unreadOrder, waitingOrder } from '../core/sessionTabs'
 import type { CtxTask, TaskState } from '../core/contextTasks'
 import type { SessionCard } from '../core/contextCard'
 import { LinksView } from './Links'
@@ -210,6 +210,46 @@ export function DoneBand({ go, compact }: { go: Go; compact?: boolean }) {
         </div>
       </div>)}
       {more ? <button className="cx-more" onClick={() => setAll(true)}>외 {more} — 모두 보기</button> : all && rows.length > slots ? <button className="cx-more" onClick={() => setAll(false)}>접기</button> : null}
+    </div>
+  </div>
+}
+
+/** RB · 진행 중 띠가 먼저 보이는 줄 수 — 넘으면 «외 N — 모두 보기» */
+export const RUN_ROWS = 2
+/** «4분째» — 이번 턴을 시작한 지. 1분이 안 되면 «방금» */
+const runFor = (t: number, now: number) => { const m = Math.floor((now - t) / 60_000); return m < 1 ? '방금' : m < 60 ? `${m}분째` : `${Math.floor(m / 60)}시간 ${m % 60}분째` }
+
+/**
+ * RB · **«진행 중» 띠** (2026-12-04 Dave: *«왼쪽 상단에 현재는 기다리는 것, 완료된것까지 보이는데, 진행 중인것도 보여주면 좋겠어»* →
+ *    목업 `03_디자인/2026-12-04_진행중-띠-목업/` 카드 답 *«각각 따로 주황생 띠를 하나 더 줘»*).
+ *    «확인 기다림»(초록) 아래, 지금 일하는 중인 채팅 세션이 있을 때만 선다. 색은 주황(`--run` · 레일의 일하는 중 점과 같은 색)이다.
+ * 🔴 판정은 `core/sessionTabs.runningOrder` 하나 — 세션 창 «일하는 중» 탭과 같은 원천(일하는 중 · 뒤에서 일하는 중)이고 자동화 세션은 뺀다.
+ * 🔴 **세 줄 몫(`STEP_ROWS`)과 따로 센다** — Dave «각각 따로». 대신 처음에는 두 줄(`RUN_ROWS`)만 보이고 «외 N — 모두 보기» 로 그 자리에서 편다.
+ *    내 손이 필요 없는 줄이라 단추는 [보기] 하나, 시각 자리에 «N분째»(이번 턴 시작부터)를 둔다.
+ */
+export function RunBand({ go, compact }: { go: Go; compact?: boolean }) {
+  const { s } = useStore()
+  const [all, setAll] = useState(false)
+  const [now, setNow] = useState(() => Date.now())
+  const rows = useMemo(() => {
+    const names = new Map(s.bots.map((b) => [b.id, b.orchestrator ? '오케스트레이터' : b.displayName || b.name] as const))
+    return runningOrder(Object.values(s.sessionsByBot).flat(), (id) => names.has(id))
+      .map((x) => ({ id: x.id, botId: x.botId, folder: names.get(x.botId)!, title: x.name, from: x.turnStartedAt ?? x.lastActivity, what: x.activity }))
+  }, [s.sessionsByBot, s.bots])
+  useEffect(() => { if (!rows.length) return; setNow(Date.now()); const t = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(t) }, [rows.length])
+  if (!rows.length) return null
+  const shown = all ? rows : rows.slice(0, RUN_ROWS)
+  const more = rows.length - shown.length
+  return <div className={`cx-strip rband ${compact ? 'mini' : ''}`} role="group" aria-label="진행 중">
+    <div className="cx-grp k-run">
+      <div className="cx-gl">진행 중<span className="c">{rows.length}</span></div>
+      {shown.map((r) => <div key={r.id} className="cx-it k-run" data-kind="run" data-sid={r.id} title={`${r.folder} · ${r.title}${r.what ? ` — ${r.what}` : ''} · ${runFor(r.from, now)}`}>
+        <i className="cx-d" />
+        <div className="cx-f"><span className="fo">{r.folder}</span><small> · {r.title}</small></div>
+        <span className="cx-el">{runFor(r.from, now)}</span>
+        <div className="cx-a"><button className="btn cx-pri cx-see" onClick={() => go(r.botId, r.id)}>보기</button></div>
+      </div>)}
+      {more ? <button className="cx-more" onClick={() => setAll(true)}>외 {more} — 모두 보기</button> : all && rows.length > RUN_ROWS ? <button className="cx-more" onClick={() => setAll(false)}>접기</button> : null}
     </div>
   </div>
 }

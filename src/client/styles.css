@@ -510,9 +510,11 @@ b,strong { color:var(--w); font-weight:600 }
 .todo.addbtn { color:var(--t3); font-size:13px; align-items:center; cursor:pointer } .todo.addbtn:hover { color:var(--t2) }
 .todo .ein { width:100%; background:var(--bg); border:1px solid var(--t3); border-radius:6px; padding:6px 9px; font-size:13px; color:var(--w); outline:0; line-height:1.4 }
 .todo.edit { background:var(--hover); padding-bottom:8px } .todo .eh { display:flex; gap:10px; font-size:11px; color:var(--t3); margin-top:5px } .todo .eh .sp { flex:1 }
-.sech .tools:has(.ib.mdb) { opacity:1 } .sech .tools .ib:not(.mdb):not(.nsb) { opacity:0 } .sech:hover .tools .ib { opacity:1 }
+.sech .tools:has(.ib.mdb) { opacity:1 } .sech .tools .ib:not(.mdb):not(.nsb):not(.flt) { opacity:0 } .sech:hover .tools .ib { opacity:1 }
 /* 🔴 **새 세션 + 는 늘 보인다** (2026-09-20 Dave: «마우스 오버 하지 않아도 상시 노출») — 가장 자주 누르는 단추가 숨어 있을 이유가 없다 */
 .sech .tools .ib.nsb { opacity:1 }
+/* RB · 거르기 돋보기는 늘 보인다(2026-12-04 Dave — 파일 칸의 거르기가 마우스를 올려야 보여서 «없는 기능» 이었다). 켜져 있으면 주황 */
+.sech .tools:has(.ib.flt) { opacity:1 } .sech .tools .ib.flt.on { color:var(--run) }
 /* 폰 — 쓸어서 처리 (V16). 행은 껍데기 안에서 좌우로 움직이고, 뒤에서 색·아이콘이 무엇이 일어날지 미리 말한다 */
 .swwrap { position:relative; overflow:hidden; background:var(--bg); touch-action:pan-y }
 .mhome .swwrap, .mhome .swwrap .swrow, .mhome .swwrap .mrow { background:var(--sb) }   /* 폰 홈 폴더 행 — 쓸리는 동안 뒤의 예고색 위를 미끄러진다.
@@ -2347,9 +2349,19 @@ code.code-path { cursor:pointer } code.code-path:hover { background:var(--sel) }
 .cx-strip.dband { border-color:color-mix(in srgb, var(--done) 45%, transparent) } .cx-strip.wband + .cx-strip.dband { margin-top:6px }
 .cx-strip.dband .cx-gl, .cx-strip.dband .cx-gl .c { color:var(--done) } .cx-strip.dband .cx-gl .cx-note { color:var(--err) }
 .cx-it.k-unread .cx-d { background:var(--done) }
+/* RB · «진행 중» 띠 — 주황(`--run` · 레일의 일하는 중 점 색). 두 띠와 같은 상자 · 점은 천천히 숨 쉰다 */
+.cx-strip.rband { flex:none; margin:8px 8px 0; padding:0 10px 6px; border:1px solid color-mix(in srgb, var(--run) 45%, transparent); border-radius:8px }
+.cx-strip.wband + .cx-strip.rband, .cx-strip.dband + .cx-strip.rband { margin-top:6px }
+.cx-strip.rband .cx-gl { align-items:center; margin:7px 0 2px; color:var(--run) } .cx-strip.rband .cx-gl .c { color:var(--run) }
+.cx-it.k-run .cx-d { background:var(--run); animation:cxbreath 2.4s ease-in-out infinite } @keyframes cxbreath { 50% { opacity:.35 } }
+@media (prefers-reduced-motion: reduce) { .cx-it.k-run .cx-d { animation:none } }
+.cx-strip.rband .cx-it .cx-el { flex:none; font-family:var(--mono); font-size:11px; color:var(--t3); white-space:nowrap }
 .cx-strip.dband .cx-it .cx-a .btn.cx-read { padding:0 5px; color:var(--t3) } .cx-strip.dband .cx-it .cx-a .btn.cx-read:hover { color:var(--done) }
 /* 목록 머리 — «폴더 N»(폴더 현황) · 정렬 단추 하나 */
 .lhead { display:flex; align-items:center; gap:6px; flex:none; min-width:0; padding:8px 10px 0 12px } .lhead .sp { flex:1 }
+/* RB · 목록 머리 돋보기 — 폴더 거르기(맥은 머리 아래 칸 · 폰은 바닥 알약) */
+.lhead .lflt { display:inline-flex; align-items:center; justify-content:center; width:24px; height:22px; border-radius:6px; color:var(--t3); flex:none } .lhead .lflt:hover { color:var(--t); background:var(--hover) } .lhead .lflt.on { color:var(--run) }
+.tfilter.rflt { flex:none; margin:6px 8px 2px }
 .lhead .lf { font-size:11px; color:var(--t3); padding:2px 8px; margin-left:-8px; border-radius:6px; white-space:nowrap } .lhead .lf b { font-weight:500; color:var(--t2) } .lhead .lf:hover { color:var(--t); background:var(--hover) }
 .sortb { display:inline-flex; align-items:center; gap:4px; flex:none; padding:2px 8px; border-radius:999px; font-size:11px; line-height:1.6; color:var(--t2); white-space:nowrap } .sortb .lb { color:var(--t3) } .sortb:hover, .sortb.on { color:var(--w); background:var(--hover) }
 .menu.sortm button { align-items:flex-start } .menu.sortm .t { flex:1; min-width:0; display:flex; flex-direction:column; gap:1px; text-align:left } .menu.sortm .t b { font-weight:500; color:var(--t) } .menu.sortm button.on .t b { color:var(--w) }
@@ -2369,9 +2381,9 @@ code.code-path { cursor:pointer } code.code-path:hover { background:var(--sel) }
 .mhome .mbar { border-top:1px solid var(--line); padding-bottom:var(--sab); background:var(--bg) } .mhome:has(.mbar)::after { height:230px }
 .mhome .cx-line { height:40px; padding:0 18px; font-size:14px }
 .mhome .numrow { padding:2px 8px 4px } .mhome .ncell { height:52px } .mhome .ncell .v { height:22px } .mhome .ncell .v b { font-size:17px } .mhome .ncell .l { font-size:12px }
-.mhome .lhead { padding:8px 14px 0 18px } .mhome .lhead .lf { font-size:14px; min-height:36px } .mhome .sortb { font-size:14px; min-height:36px; padding:0 12px }
-.mhome .cx-strip.wband, .mhome .cx-strip.dband { margin:2px 16px 8px; padding:2px 12px 8px } .mhome .cx-strip.wband .cx-gl, .mhome .cx-strip.dband .cx-gl { font-size:12px; margin-top:8px }
-.mhome .cx-strip.wband .cx-it, .mhome .cx-strip.dband .cx-it { min-height:44px; font-size:16px } .mhome .cx-strip.wband .cx-it .cx-f small, .mhome .cx-strip.dband .cx-it .cx-f small { font-size:14px } .mhome .cx-strip.wband .cx-it .cx-a .btn, .mhome .cx-strip.dband .cx-it .cx-a .btn { min-height:32px; padding:0 12px; font-size:14px; border-radius:8px }
+.mhome .lhead .lflt { width:36px; height:36px } .mhome .lhead { padding:8px 14px 0 18px } .mhome .lhead .lf { font-size:14px; min-height:36px } .mhome .sortb { font-size:14px; min-height:36px; padding:0 12px }
+.mhome .cx-strip.wband, .mhome .cx-strip.dband, .mhome .cx-strip.rband { margin:2px 16px 8px; padding:2px 12px 8px } .mhome .cx-strip.wband .cx-gl, .mhome .cx-strip.dband .cx-gl, .mhome .cx-strip.rband .cx-gl { font-size:12px; margin-top:8px }
+.mhome .cx-strip.wband .cx-it, .mhome .cx-strip.dband .cx-it, .mhome .cx-strip.rband .cx-it { min-height:44px; font-size:16px } .mhome .cx-strip.rband .cx-it .cx-el { font-size:13px } .mhome .cx-strip.rband .cx-it .cx-f small { font-size:14px } .mhome .cx-strip.rband .cx-it .cx-a .btn { min-height:32px; padding:0 12px; font-size:14px; border-radius:8px } .mhome .cx-strip.rband .cx-more { font-size:14px; min-height:32px } .mhome .cx-strip.wband .cx-it .cx-f small, .mhome .cx-strip.dband .cx-it .cx-f small { font-size:14px } .mhome .cx-strip.wband .cx-it .cx-a .btn, .mhome .cx-strip.dband .cx-it .cx-a .btn { min-height:32px; padding:0 12px; font-size:14px; border-radius:8px }
 .mhome .cx-strip.wband .cx-more, .mhome .cx-strip.dband .cx-more { font-size:14px; min-height:32px }
 .mhome .cx-strip.dband .cx-it .cx-a .btn.cx-read { min-width:36px; padding:0 8px }
 
@@ -2507,3 +2519,5 @@ code.code-path { cursor:pointer } code.code-path:hover { background:var(--sel) }
 .app.phone .col.chat.has-topchip .pinq { top:calc(var(--sat) + 44px + 50px) }
 .app.phone .col.chat.has-topchip .chat-body { padding-top:56px }
 .app.phone.kb .orchbar, .app.phone.kb .retorch { display:none }
+/* RB · 거르기 칸(파일 · 할 일) — 폰은 손가락 크기, 글자 16px(그 아래면 iOS 가 칸을 누를 때 화면을 확대한다) */
+@media (max-width: 767px) { .tfilter { margin:2px 14px 8px; padding:8px 12px; font-size:16px; min-height:44px } .tfilter input { font-size:16px } }

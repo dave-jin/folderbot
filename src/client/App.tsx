@@ -21,7 +21,7 @@ import { DocPane, preloadEditor, useDocs } from './Doc'
 import { Search } from './Search'
 import { Cleanup } from './Cleanup'
 import { Routines, useRoutineCounts } from './Routines'
-import { WaitBand, DoneBand, ContextLine, ContextPage } from './Context'
+import { WaitBand, DoneBand, RunBand, ContextLine, ContextPage } from './Context'
 import { findFolders, pillEnter, weekTodo } from '../core/home'
 import { FolderSheet, TodoBoard } from './Manage'
 import { Elapsed, Panel } from './Panel'
@@ -787,6 +787,18 @@ function Main() {
     return secs
   }, [s.bots, s.sessionsByBot, s.notifications, railSort, minute])
   /**
+   * RB · **맥 레일 폴더 거르기** (2026-12-04 Dave: *«상단에 찾기 외에 필터로 왼쪽의 폴더 리스트만 추려서 보이게도 해줘»*).
+   *    목록 머리 돋보기 → 머리 아래 칸. 친 글자로 폴더 줄만 남긴다 — 판정은 폰 바닥 알약(CJ)과 같은 `core/home.findFolders`(표시 이름 · 경로 · 칸 · 조합 중인 한글).
+   *    섹션과 차례는 그대로 두고 맞지 않는 줄만 뺀다. ⏎ 는 맨 위 폴더로. ⚠ ⌘1..9 같은 단축키는 거르기와 무관하게 전체 차례(`rows`)를 쓴다.
+   *    `null` = 칸 닫힘 · `''` = 열었는데 아직 안 침(목록은 그대로).
+   */
+  const [railQ, setRailQ] = useState<string | null>(null)
+  const railRows = useMemo(() => {
+    if (!railQ?.trim()) return rows
+    const hit = new Set(findFolders(s.bots, railQ, 500).map((b) => b.id))
+    return rows.map(([sec, l]) => [sec, l.filter((x) => hit.has(x.b.id))] as typeof rows[number]).filter(([, l]) => l.length)
+  }, [rows, railQ, s.bots])
+  /**
    * 🔴 **CF ②·④ · 대화를 받는 동안** (2026-10-19 Dave «전부 A» · 목업 `03_디자인/2026-10-12_로딩-전환-목업`).
    *    종전에는 대화가 오기 전에 칸이 한 번 비었다가(16~44 프레임) 새 대화가 떴다. 이제 머리줄은 곧바로 새 봇·세션이고,
    *    아래는 **옛 대화를 흐리게 남겼다가** 새 대화로 바꾼다(④ A). 0.4초를 넘기면 말풍선 모양 회색 줄(② A),
@@ -1109,12 +1121,16 @@ function Main() {
             목록 **아래** 상황판 한 줄과 숫자 줄로 내려갔다(`.sbtiles`). 폰 홈도 같은 순서다(`Home`) */}
         <WaitBand go={go} open={openCtx} compact />
         <DoneBand go={go} compact />
+        <RunBand go={go} compact />
         {/* 목록 머리 — «폴더 N»(폴더 현황) · 정렬 단추 하나. 갈래는 마감일(2026-10-01 «이름» 대체) · 사용자(끌어 놓기, 구 «직접») · 상태. ⚠ 끌어 놓으면 «사용자» 로 알아서 넘어간다 */}
-        <ListHead n={s.bots.filter((b) => !b.orchestrator).length} onFolders={() => setModal('folders')} k={railSort} set={setRailSort} />
+        <ListHead n={s.bots.filter((b) => !b.orchestrator).length} onFolders={() => setModal('folders')} k={railSort} set={setRailSort} flt={railQ !== null} onFlt={() => setRailQ(railQ === null ? '' : null)} />
+        {railQ !== null ? <div className="tfilter rflt"><Icon n="search" size={12} /><input autoFocus placeholder="폴더 거르기…" aria-label="폴더 거르기" value={railQ} onChange={(e) => setRailQ(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); setRailQ(null) } else if (e.key === 'Enter') { const f = railRows.flatMap(([, l]) => l)[0]; if (f && railQ.trim()) go(f.b.id) } }} /><span onClick={() => setRailQ(null)} style={{ cursor: 'pointer' }} aria-label="거르기 닫기"><Icon n="x" size={11} /></span></div> : null}
         <div className="sb-list">
+          {railQ?.trim() && !railRows.length ? <div className="kv rnohit" style={{ color: 'var(--t3)', padding: '8px 16px' }}>«{railQ.trim()}» 이 든 폴더가 없어요</div> : null}
           {/* DB · 바깥 상대(할일이)가 묻는 중·방금 답한 세션 — 봇 섹션보다 위에 한 번만 보면 찾게 */}
           <AskStrip go={go} />
-          {rows.map(([sec, list]) => <div key={sec}>
+          {railRows.map(([sec, list]) => <div key={sec}>
             <div className="secl">{sec === '관제' ? '볼트' : sec}</div>
             {list.map(({ b, sum }) => <button key={b.id} data-id={b.id} className={`brow ${b.id === bot.id && view !== 'list' && !peerId ? 'on' : ''} ${sum.unread ? 'unread' : ''} ${overBot === b.id ? 'dover' : ''} ${dragBot === b.id ? 'dsrc' : ''}`}
               draggable={!b.orchestrator}
@@ -1301,11 +1317,16 @@ const RAIL_SORT_HINT: Record<RailSort, string> = { due: '마감이 가까운 것
  *    레일(맥)과 폰 홈이 **같은 부품**을 쓴다(9/25 «모바일에서도 데스크톱처럼 정렬 버튼»). 두 벌이면 한쪽 라벨만 바뀐다.
  * ⚠ 종전 네 칸의 «폴더봇» 칸(10/16)이 없어져서, 폴더 현황 창은 여기 «폴더 N» 이 연다.
  */
-function ListHead({ n, onFolders, k: cur, set }: { n: number; onFolders: () => void; k: RailSort; set: (k: RailSort) => void }) {
+/**
+ * RB · `onFlt` — 목록 머리의 돋보기(2026-12-04 Dave: *«상단에 찾기 외에 필터로 왼쪽의 폴더 리스트만 추려서 보이게도 해줘»*).
+ *    맥 레일은 머리 아래 거르기 칸을 세우고, 폰 홈은 바닥 알약(CJ · 폴더 찾기)을 연다 — 폰에는 이미 같은 일을 하는 칸이 있어 두 벌 만들지 않는다.
+ */
+function ListHead({ n, onFolders, k: cur, set, onFlt, flt }: { n: number; onFolders: () => void; k: RailSort; set: (k: RailSort) => void; onFlt?: () => void; flt?: boolean }) {
   const [menu, setMenu] = useState<Anchor | null>(null); const down = useRef(false)
   return <div className="lhead" role="group" aria-label="폴더 목록">
     <button className="lf" onClick={onFolders} title="폴더 현황 — 일하는 중 · 내 답 기다림 · 후보" aria-label={`폴더 ${n}`}>폴더 <b>{n}</b></button>
     <span className="sp" />
+    {onFlt ? <button className={`lflt ${flt ? 'on' : ''}`} onClick={onFlt} title="폴더 이름으로 거르기" aria-label="폴더 거르기" aria-pressed={!!flt}><Icon n="search" size={12} /></button> : null}
     <button className={`sortb ${menu ? 'on' : ''}`} aria-haspopup="menu" aria-expanded={!!menu} aria-label={`정렬 — ${RAIL_SORT_LABEL[cur]}`} title={RAIL_SORT_HINT[cur]}
       onMouseDown={() => { down.current = !!menu }} onClick={(e) => { const was = e.detail === 0 ? !!menu : down.current; setMenu(was ? null : anchorOf(e.currentTarget, { right: true, gap: 4 })) }}>
       <span className="lb">정렬</span>{RAIL_SORT_LABEL[cur]}<Icon n="chevd" size={9} /></button>
@@ -1475,8 +1496,9 @@ function Home({ rows, go, setModal, waiting, onAsk, say, railSort, setRailSort, 
       <div className="msub"><span className={`dot ${s.online === 'on' ? 'done' : 'err'}`} style={{ width: 7, height: 7 }} />{s.hostName}<MrBadge /></div>
       <WaitBand go={go} open={openCtx} />
       <DoneBand go={go} />
+      <RunBand go={go} />
       {/* AZ (2026-09-25 Dave: «모바일에서도 데스크톱처럼 정렬 버튼») — 레일과 **같은 값**(`fb:railsort`)을 쓴다. 폰에서 고르면 맥 레일도 그 차례다(이 기기 기준) */}
-      <ListHead n={s.bots.filter((b) => !b.orchestrator).length} onFolders={() => setModal('folders')} k={railSort} set={setRailSort} />
+      <ListHead n={s.bots.filter((b) => !b.orchestrator).length} onFolders={() => setModal('folders')} k={railSort} set={setRailSort} onFlt={() => { setQ(''); requestAnimationFrame(() => qRef.current?.focus()) }} />
       <AskStrip go={go} phone />
       {rows.map(([sec, list]) => <div key={sec}>
         <div className="secl">{sec === '관제' ? '볼트' : sec}</div>

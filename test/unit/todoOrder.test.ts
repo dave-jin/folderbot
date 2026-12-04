@@ -20,12 +20,12 @@ describe('AK · 할 일 차례', () => {
     const got = orderSections([['완료', [t('a', true)]], ['이번 주', [t('b')]], ['나중', [t('c')]]])
     expect(got.map(([n]) => n)).toEqual(['이번 주', '나중', '완료'])
   })
-  it('🔴 끝난 것은 최근 3개만 — 나머지 수를 준다', () => {
+  it('🔴 끝난 것은 마지막 1개만 — 나머지 수를 준다 (RB · 2026-12-04 Dave «완료된건 마지막 1개만 보여주고, 더보기로»)', () => {
     const list = [t('u'), ...Array.from({ length: 9 }, (_, i) => t(`d${i}`, true))]
     const { rows, hidden } = peekDone(list)
-    expect(DONE_PEEK).toBe(3)
-    expect(rows.map((x) => x.title)).toEqual(['d6', 'd7', 'd8'])   // 파일 뒤쪽 = 최근 완료
-    expect(hidden).toBe(6)
+    expect(DONE_PEEK).toBe(1)
+    expect(rows.map((x) => x.title)).toEqual(['d8'])   // 파일 뒤쪽 = 최근 완료
+    expect(hidden).toBe(8)
   })
   it('「더보기」 를 누르면 다 나오고, 적으면 애초에 감추지 않는다', () => {
     const list = [t('a', true), t('b', true), t('c', true), t('d', true)]
