@@ -1091,6 +1091,10 @@ export class SessionManager extends EventEmitter {
     }
     return have
   }
+  /** EC · 그 봇의 그 상대 채널 세션 가운데 지금 것(갈아탔으면 새 것) — 없으면 undefined. 만들지 않는다 */
+  channelNow(botId: string, peer: string): SessionRec | undefined {
+    return [...this.recs.values()].filter((r) => r.botId === botId && r.channel === peer).sort((a, b) => b.createdAt - a.createdAt)[0]
+  }
   /** 사람이 대기 말을 고치거나 뺀다 — 빈 글이면 뺀다. @returns 남은 대기열 */
   editQueue(r: SessionRec, i: number, text: string): QueuedMsg[] {
     const q = [...(r.queue ?? [])]

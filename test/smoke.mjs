@@ -1017,7 +1017,22 @@ try {
     const tlMain = (await (await mcpFetch(base + `/mcp/${bot.id}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 9, method: 'tools/list' }) })).json()).result.tools.map((t) => t.name)
     if (tlMain.includes('bot_send')) fail('🔴 DA S1: 채널 밖 폴더 봇 세션에 bot_send 가 열렸다')
     if (!/다른 봇에게 일을 넘길 수 없어요/.test(await callFb('bot_send', { bot: 'orch', text: '대신 해 줘' }))) fail('🔴 DA S1: 폴더 봇 채널이 다른 봇에게 일을 넘겼다(규칙 ①)')
-    if (!/소통 세션에 넘겼어요/.test(await callFb('bot_send', { bot: bot.id, text: 'readme 에 한 줄' }))) fail('DA S1: 폴더 봇 채널이 자기 봇에게 일을 못 넘겼다')
+    const sentFb = await callFb('bot_send', { bot: bot.id, text: 'readme 에 한 줄' })
+    if (!/소통 세션에 넘겼어요/.test(sentFb)) fail('DA S1: 폴더 봇 채널이 자기 봇에게 일을 못 넘겼다')
+    /* 🔴 EC · 위임 결과 자동 회수 (2026-12-04 Dave 승인 · 할일이 편지 20261204-090111-halili-a521)
+     *    채널이 넘긴 일 → 소통 세션의 턴이 끝나면 결과가 채널로 돌아오고(<delegation-result re=원 편지>) → 채널이 답 편지 없이 끝나면 호스트가 done 편지(re = 원 편지 id).
+     *    옛 코드: 결과 글에 «돌아와요» 가 없고, 채널에 결과가 안 들어오고, done 편지가 없다 — 셋 다 빨강. */
+    if (!new RegExp(`끝나면 결과가 이 채널로 돌아와요\\(위임 dg-[0-9a-f]{6} · 편지 ${s1.first}\\)`).test(sentFb)) fail('🔴 EC: 채널의 bot_send 가 원 편지에 위임 표를 안 걸었다 · ' + sentFb)
+    { let back = null, doneL = null
+      for (let i = 0; i < 150 && !(back && doneL); i++) {
+        back = back ?? (await api(`/sessions/${fbChan.id}/chat`)).items.find((it) => it.kind === 'user' && it.text.includes(`<delegation-result re="${s1.first}" peer="halili"`))
+        const dir = join(mbx, 'from-folderbot', month)
+        doneL = doneL ?? (existsSync(dir) ? readdirSync(dir).map((n) => readFileSync(join(dir, n), 'utf8')).find((t) => /\nkind: done\n/.test(t) && t.includes(`\nre: ${s1.first}\n`)) : null) ?? null
+        if (!(back && doneL)) await wait(100)
+      }
+      if (!back || !/<result bot="[^"]+" session="[^"]+" ok="true">\n스텁이 받았습니다: \[연결 채널에서 넘긴 일/.test(back.text)) fail('🔴 EC: 넘긴 일의 결과가 원래 채널로 안 돌아왔다 · ' + JSON.stringify(back?.text?.slice(-400)))
+      if (!doneL || !/\ntitle: 위임 결과\n/.test(doneL)) fail('🔴 EC: 채널이 답 편지 없이 끝났는데 호스트가 done 편지(re 원 편지)를 안 썼다 · ' + doneL)
+    }
     if (tlFb.includes('folder_move')) fail('🔴 DA S1: 폴더 봇 채널에 folder_move 가 보인다')
     // ask 로 시작한 오케스트레이터 채널 턴에서도 folder_move 는 막힌다(턴 출처 peer)
     const mvO = (await (await mcpFetch(base + `/mcp/orch?sid=${orchChan.id}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'folder_move', arguments: { from: '1. Inbox/예시랩_자문자료.txt', to: '4. Resources/x.txt' } } }) })).json()).result.content[0].text
@@ -1043,7 +1058,9 @@ try {
     const runsF = join(root, `.folderbot/ops/runs-${month}.jsonl`)
     const wakesOf = (peer) => (existsSync(runsF) ? readFileSync(runsF, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((e) => e.event === 'wake' && e.peer === peer) : [])
     const wakes = wakesOf('halili')
-    if (wakes.length !== 2 || wakes.filter((e) => e.ok && e.via === 'mail').length !== 1 || wakes.filter((e) => e.skipped).length !== 1) fail('DA S3: 실행 기록에 메일 깨우기 둘(보냄·건너뜀)이 없다 · ' + JSON.stringify(wakes))
+    // EB · 10분 안 둘째 편지는 버리지 않고 묶는다(창 끝에 한 통) — 실행 기록에는 보낸 것 하나 + 묶여 기다리는 것 하나
+    const held = (existsSync(runsF) ? readFileSync(runsF, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((e) => e.event === 'wake_held' && e.peer === 'halili') : [])
+    if (wakes.length !== 1 || !wakes[0].ok || wakes[0].via !== 'mail' || held.length !== 1 || held[0].via !== 'mail') fail('🔴 EB S3: 실행 기록에 메일 깨우기(보냄 하나 · 묶임 하나)가 없다 · ' + JSON.stringify({ wakes, held }))
     // S2 결과 — 50초 ±3초에 2 · 편지 id 는 첫 줄이고 기다리기 전에 나왔다
     const s2 = await s2p
     if (s2.code !== 2 || !ID.test(s2.first)) fail('🔴 DA S2: 기본값으로 50초를 넘긴 일인데 exit 2 와 첫 줄 편지 id 가 아니다 · ' + JSON.stringify(s2))

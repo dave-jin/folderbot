@@ -95,7 +95,7 @@ const ORCH: Tool[] = [
   { name: 'bots_reorder', description: '레일(폴더 목록)의 봇 순서를 정한다. order 는 위에서부터 놓을 rel 목록 — 안 준 봇은 기존 차례로 뒤에 붙는다. 모르는 rel 이 하나라도 있으면 실패하고 순서는 그대로다. 사람이 끌어 놓은 봇(bots_list 의 orderedBy=user)은 자리를 지킨다. restore:true 는 처음 순서로 되돌린다.', inputSchema: obj({ order: { type: 'array', items: { type: 'string' }, description: '루트 기준 상대 경로(rel) 목록, 위에서부터' }, restore: { type: 'boolean', description: '처음 순서로 되돌리기' } }) },
   { name: 'bot_retire', description: '봇 폴더를 archive 로 옮기고 은퇴시킨다. ⚠ 사람이 시킨 턴, 또는 «Dave 가 직접 한 말» 이 붙은 요청(그 원문이 이 일을 시켰을 때)에서만.', inputSchema: obj({ bot: { type: 'string' } }, ['bot']) },
   { name: 'folder_create', description: '활성 범주(section)에 새 폴더를 만들고 하네스를 깐다. naming 규칙 적용(이름이 이미 날짜로 시작하면 그대로). ⚠ 사람이 시킨 턴, 또는 «Dave 가 직접 한 말» 이 붙은 요청(그 원문이 이 일을 시켰을 때)에서만.', inputSchema: obj({ section: { type: 'string', description: '만들 칸 — 볼트 규칙(rules_get)의 active 칸 이름 그대로(예: PARA 볼트면 "1. Projects"). 꼭 준다 — 비우면 만들지 않는다(볼트 맨 위에는 안 만든다)' }, name: { type: 'string' }, start: { type: 'boolean', description: '만든 뒤 봇도 시작' } }, ['section', 'name']) },
-  { name: 'bot_send', description: '봇에게 지시를 보낸다. session 을 생략하면 그 봇의 «🤝 소통» 세션(봇마다 하나)으로 간다 — 그 세션이 일하는 중이면 큐에서 기다렸다가 차례로 나간다. orch_ask 에 답할 때는 요청 줄 머리의 세션 id 를 session 에 넣어 물어본 세션으로 돌려준다. name 을 주면 그 이름으로 새 세션을 연다(드물게). 결과는 bot_sessions 로 본다.', inputSchema: obj({ bot: { type: 'string' }, text: { type: 'string' }, session: { type: 'string' }, name: { type: 'string', description: '따로 새 세션을 열 때만 — 보통은 비운다' } }, ['bot', 'text']) },
+  { name: 'bot_send', description: '봇에게 지시를 보낸다. session 을 생략하면 그 봇의 «🤝 소통» 세션(봇마다 하나)으로 간다 — 그 세션이 일하는 중이면 큐에서 기다렸다가 차례로 나간다. orch_ask 에 답할 때는 요청 줄 머리의 세션 id 를 session 에 넣어 물어본 세션으로 돌려준다. name 을 주면 그 이름으로 새 세션을 연다(드물게). 결과는 bot_sessions 로 본다. 바깥 상대 채널에서 편지 일을 넘기면, 그 봇의 턴이 끝날 때 결과가 이 채널로 돌아온다 — 원 편지 id 를 re 로 단 done 편지로 돌려준다.', inputSchema: obj({ bot: { type: 'string' }, text: { type: 'string' }, session: { type: 'string' }, name: { type: 'string', description: '따로 새 세션을 열 때만 — 보통은 비운다' }, re: { type: 'string', description: '바깥 상대 채널에서만 — 이 일이 어느 편지의 일인지(편지 id). 이 턴의 편지가 하나면 비워도 된다' } }, ['bot', 'text']) },
   { name: 'inbox_list', description: 'inbox 역할 폴더의 항목(폴더·파일)을 나열한다.', inputSchema: obj({}) },
   { name: 'folder_move', description: '루트 안에서 폴더·파일을 옮긴다(되돌리기 스냅샷 남김). 그 폴더(또는 그 안)의 봇은 같은 id·세션째 새 경로로 따라간다 — 다시 bot_start 하지 않는다. ⚠ 사람이 시킨 턴, 또는 «Dave 가 직접 한 말» 이 붙은 요청(그 원문이 이 일을 시켰을 때)에서만.', inputSchema: obj({ from: { type: 'string' }, to: { type: 'string' } }, ['from', 'to']) },
   { name: 'bot_reattach', description: '폴더를 옮겨 목록에서 빠진 옛 봇(이 기능 전에 옮긴 것)을 되붙인다. bot 없이 부르면 미리보기만 — 빠진 봇마다 옛 경로·새 경로·합칠 봇. bot(옛 봇 id)을 주면 그 하나만: 새 경로에 봇이 없으면 옛 봇이 id·세션째 새 경로로 서고, 이미 새 봇이 있으면 옛 세션을 그 새 봇으로 합치고 옛 줄을 뺀다(세션은 지우지 않는다). 사람이 고른 봇만 붙인다.', inputSchema: obj({ bot: { type: 'string', description: '옛 봇 id — 비우면 미리보기' } }) }
@@ -112,7 +112,7 @@ const BRIDGE_SEND: Tool = { name: 'bridge_send', description: '연결(Bridge) �
  * 파일을 고쳐야 하는 일을 그 봇의 «🤝 소통» 세션에 넘기는 길이다(채널은 trust 울타리 안이라 직접 못 고친다).
  * 다른 봇으로 넘기면 볼트 규칙 ①(폴더 봇끼리 직접 말하지 않는다)이 무너지므로 호스트가 막는다(callTool 'bot_send').
  */
-const BOT_SEND_SELF: Tool = { name: 'bot_send', description: '파일을 고쳐야 하는 일을 이 봇 자신의 «🤝 소통» 세션에 넘긴다(bot 에는 이 봇 이름). 이 채널은 다른 봇에게는 넘길 수 없다 — 다른 폴더가 필요하면 상대에게 오케스트레이터로 다시 물어 달라고 답한다.', inputSchema: obj({ bot: { type: 'string', description: '이 봇 자신(이름·경로·id)' }, text: { type: 'string' } }, ['bot', 'text']) }
+const BOT_SEND_SELF: Tool = { name: 'bot_send', description: '파일을 고쳐야 하는 일을 이 봇 자신의 «🤝 소통» 세션에 넘긴다(bot 에는 이 봇 이름). 이 채널은 다른 봇에게는 넘길 수 없다 — 다른 폴더가 필요하면 상대에게 오케스트레이터로 다시 물어 달라고 답한다. 소통 세션의 턴이 끝나면 결과가 이 채널로 돌아온다 — 원 편지 id 를 re 로 단 done 편지로 돌려준다.', inputSchema: obj({ bot: { type: 'string', description: '이 봇 자신(이름·경로·id)' }, text: { type: 'string' }, re: { type: 'string', description: '이 일이 어느 편지의 일인지(편지 id) — 이 턴의 편지가 하나면 비워도 된다' } }, ['bot', 'text']) }
 export function mcpTools(botId: string, bridge = false, directChannel = false): Tool[] {
   const base = botId === ORCH_ID ? [...COMMON, ...ORCH] : directChannel ? [...COMMON, BOT_SEND_SELF] : COMMON
   return bridge || directChannel ? [...base, BRIDGE_SEND] : base
@@ -255,10 +255,11 @@ async function callTool(host: Host, botId: string, name: string, a: Record<strin
       if (botId !== ORCH_ID) {
         if (!directChannelOf(host, botId, sid)) throw new Error('이 세션은 bot_send 를 쓸 수 없어요')
         if (b.id !== botId) throw new Error('이 채널은 다른 봇에게 일을 넘길 수 없어요 — 상대에게 «오케스트레이터로 다시 물어 달라» 고 답하세요')
-        const to = host.sendToBot(b, `[연결 채널에서 넘긴 일 · 세션 ${sid}]\n${s('text')}`, undefined, undefined, botId)
-        return `이 봇의 소통 세션에 넘겼어요 · 세션 ${to}`
+        const to = host.sendDelegated(botId, sid ?? '', b, `[연결 채널에서 넘긴 일 · 세션 ${sid}]\n${s('text')}`, { re: s('re') || undefined })
+        return `이 봇의 소통 세션에 넘겼어요 · 세션 ${to.sid}${to.note}`
       }
-      const sid2 = host.sendToBot(b, s('text'), s('session') || undefined, s('name') || undefined, botId); const q = host.sessions.get(sid2)?.queue?.length ?? 0; return q ? `큐에 넣었어요 — 그 세션이 하던 일을 끝내면 차례로 보내요(대기 ${q}개) · 세션 ${sid2}` : `보냈어요 · 세션 ${sid2}`
+      // EC · 채널 세션이면 위임 표지를 붙이고 결과를 이 채널로 돌려받는다(host.sendDelegated) — 다른 세션은 종전 그대로
+      const d = host.sendDelegated(botId, sid ?? '', b, s('text'), { session: s('session') || undefined, name: s('name') || undefined, re: s('re') || undefined }); const sid2 = d.sid; const q = host.sessions.get(sid2)?.queue?.length ?? 0; return q ? `큐에 넣었어요 — 그 세션이 하던 일을 끝내면 차례로 보내요(대기 ${q}개) · 세션 ${sid2}${d.note}` : `보냈어요 · 세션 ${sid2}${d.note}`
     }
     case 'inbox_list': return reg.inboxItems().map((i) => ({ rel: i.rel, dir: i.dir, modified: new Date(i.mtime).toISOString() }))
     case 'folder_move': { const moved = reg.move(s('from'), s('to')); host.afterBotsChanged(); return `옮겼어요: ${s('from')} → ${s('to')} (되돌리기 가능)${followNote(moved)}` }

@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { appendFileSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, watch, writeFileSync, renameSync, type FSWatcher } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
-import { parseBridges, ownsPeer, type BridgesConfig, type PeerDef } from '../core/bridges'
+import { parseBridges, ownsPeer, shouldWake, type BridgesConfig, type PeerDef, type WakePayload } from '../core/bridges'
 import { formatLetter, frontMatterClosed, ignoredLetterName, isoLocal, letterId, monthOf, normId, parseLetter, FBMF_KINDS, type Letter, type LetterKind } from '../core/fbmf'
 import { addBridgeYaml, letterAt, mailboxReadme, markRead, newBridgeProblems, orderThread, peerColor, unreadOf, type LetterView, type NewBridge, type PeerView } from '../core/bridgeView'
 
@@ -37,8 +37,10 @@ export interface BridgeDeps {
    * DA · 편지마다 받는 봇이 다를 수 있다(`to:` · `may_ask`) — 그때는 편지 id → 세션 id. 빠진 편지는 다음에 다시
    */
   deliver: (peer: PeerDef, items: Incoming[]) => string | null | Record<string, string>
-  /** BQ-8 · 급한 편지를 썼다 — 상대를 깨운다(웹훅 · DA 메일). 본문은 안 보낸다 */
-  wake?: (peer: PeerDef, payload: { id: string; kind: string; path: string; urgent: boolean; needs_human: boolean; title?: string }) => void
+  /** BQ-8 · 깨울 편지를 썼다(EB · 급함 · `wake_on`) — 상대를 깨운다(웹훅 · 메일 · 둘 다). 본문은 안 보낸다 */
+  wake?: (peer: PeerDef, payload: WakePayload) => void
+  /** EC · 나가는 편지를 썼다 — 위임 결과 회수가 «채널이 원 편지에 답을 썼나» 를 본다(host/delegate.ts) */
+  sent?: (peerId: string, l: { id: string; kind: string; re?: string; fromBot: string }) => void
   /** DA · ask 답 편지를 쓰기 직전 — live 면 `delivered: live`, 아니면 `via: ask` 만 · wake 면 긴급 메일도(host/ask.ts) */
   askState?: (peerId: string, re: string) => { live: boolean; wake: boolean } | null
   /** DA · ask 답 편지를 쓴 직후 — 기다리는 쪽에 돌려준다 */
@@ -309,12 +311,14 @@ export class BridgeHub {
     const ask = o.re ? this.d.askState?.(peer.id, normId(o.re)) ?? null : null
     const out = this.writeLetter(peer, 'from-folderbot', fromBot === 'orch' ? 'orch' : fromBot, fromBot === 'orch' ? 'orch' : `folderbot:${fromBot}`, peer.id, { ...o, kind, ...(ask ? { via: 'ask' as const } : {}), ...(ask?.live ? { delivered: 'live' as const } : {}) })
     if (ask && o.re) { try { this.d.askAnswered?.(peer.id, normId(o.re), { reply: out.id, rel: out.rel, answer: String(o.text).trim(), needsHuman: !!o.needsHuman }) } catch (e) { this.d.log(`연결 «${peer.name}» ask 답 돌려주기 실패 · ${(e as Error).message}`) } }
-    // DA · `--urgent` 로 물었는데 기다리는 쪽이 이미 떠났다 — 이 답 편지로 상대를 깨운다(같은 길이라 10분에 한 통 규칙도 같다)
-    this.afterSend(peer, out, kind, ask?.wake ? { ...o, urgent: true } : o)
+    // DA · `--urgent` 로 물었는데 기다리는 쪽이 이미 떠났다 — 이 답 편지로 상대를 깨운다(같은 길이라 묶기 규칙도 같다)
+    this.afterSend(peer, out, kind, { ...(ask?.wake ? { ...o, urgent: true } : o), live: !!ask?.live })
+    try { this.d.sent?.(peer.id, { id: out.id, kind, ...(o.re ? { re: normId(o.re) } : {}), fromBot }) } catch (e) { this.d.log(`연결 «${peer.name}» 보낸 편지 알림 실패 · ${(e as Error).message}`) }
     return out
   }
-  private afterSend(peer: PeerDef, out: { id: string; rel: string }, kind: string, o: { urgent?: boolean; needsHuman?: boolean; title?: string }): void {
-    if (o.urgent && peer.wake) { try { this.d.wake?.(peer, { id: out.id, kind, path: out.rel, urgent: true, needs_human: !!o.needsHuman, ...(o.title ? { title: o.title } : {}) }) } catch (e) { this.d.log(`연결 «${peer.name}» 깨우기 실패 · ${(e as Error).message}`) } }
+  /** EB · 깨울지는 `shouldWake` 하나가 정한다 — 급함 · `wake_on`(needs_human · 종류) · 그 자리에서 받은 답(live)은 안 깨움 */
+  private afterSend(peer: PeerDef, out: { id: string; rel: string }, kind: string, o: { urgent?: boolean; needsHuman?: boolean; title?: string; re?: string; live?: boolean }): void {
+    if (shouldWake(peer, kind, o)) { try { this.d.wake?.(peer, { id: out.id, kind, path: out.rel, urgent: !!o.urgent, needs_human: !!o.needsHuman, ...(o.title ? { title: o.title } : {}), ...(o.re ? { re: normId(o.re) } : {}) }) } catch (e) { this.d.log(`연결 «${peer.name}» 깨우기 실패 · ${(e as Error).message}`) } }
     this.changed()
   }
 
@@ -332,6 +336,7 @@ export class BridgeHub {
     if (!String(o.text ?? '').trim()) throw new Error('본문이 비었어요')
     const out = this.writeLetter(peer, 'from-folderbot', HUMAN_FROM, HUMAN_FROM, peer.id, { ...o, kind })
     this.afterSend(peer, out, kind, o)
+    try { this.d.sent?.(peer.id, { id: out.id, kind, ...(o.re ? { re: normId(o.re) } : {}), fromBot: HUMAN_FROM }) } catch { /* 알림일 뿐 */ }
     return out
   }
 

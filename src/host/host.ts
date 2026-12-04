@@ -22,11 +22,13 @@ import { McpAuth } from './mcpAuth'
 import { BridgeHub, type Incoming } from './bridge'
 import { INTERRUPTED_REASON, RunLog } from './runs'
 import { clock } from '../core/timeText'
-import { mailWake, readWakeEnv, wakePeer } from './wake'
+import { HOOK_GAP_MS, MAIL_GAP_MS, mailWake, readWakeEnv, wakePeer, WakeBatcher, type HeldWake } from './wake'
 import { AskDesk, answerAfter } from './ask'
+import { DelegationDesk, type Group } from './delegate'
+import { delegMark, pickRe, resultBatch, type ChatLine } from '../core/delegate'
 import { OpsWatch } from './opsWatch'
 import { isDaveSaid, letterBatch } from '../core/fbmf'
-import { askPatternHits, askTarget, ownsPeer, wakeMail, type AskBot, type PeerDef } from '../core/bridges'
+import { askPatternHits, askTarget, ownsPeer, wakeMail, type AskBot, type PeerDef, type WakePayload } from '../core/bridges'
 import type { QueuedMsg } from '../core/types'
 import type { BgTask } from '../core/bgTasks'
 /** BX · 셸이 주는 업데이트 상태(`desktop/updater.js state()`) · 새벽 적용 걸기/풀기 */
@@ -71,6 +73,8 @@ export class Host {
   readonly bridges: BridgeHub
   /** DA · `folderbot ask` 대기 창구 — 묻는 편지 id 마다 화면 앞에서 기다리는 쪽(host/ask.ts) */
   readonly askDesk = new AskDesk()
+  /** EC · 위임 표 — 채널이 넘긴 일의 결과를 원 편지로 돌려준다(host/delegate.ts) · 호스트가 다시 떠도 남는다 */
+  readonly delegs = new DelegationDesk(join(dataDir(), 'delegations.json'))
   /** BR-1 · 루틴 실행 기록 */
   readonly runs: RunLog
   /** CK-2 · Akiflow 동기화(짝 장부 · 계획 · 결과) */
@@ -135,9 +139,10 @@ export class Host {
     this.akiflow = new AkiflowSync(this.registry.root, () => this.registry.bots(), (botId) => { const b = this.registry.bot(botId); if (b) this.broadcast({ ev: 'todo', botId, items: readTodo(b.abs) }) }, (botId, title) => { if (title) this.noteTodoTitle(botId, title) })
     this.akiflow.routineOn = () => !!this.registry.bot('orch')?.routines.some((x) => x.name === AK_ROUTINE && x.enabled !== false)
     this.bridges = new BridgeHub({ root: this.registry.root, dataDir: dataDir(), hostNames: () => [hostname(), this.hostName(), this.cfg.hostName ?? ''], log: (m) => this.log(m), deliver: (peer, items) => this.deliverLetters(peer, items),
-      wake: (peer, payload) => { void this.wakePeer(peer, payload) },
+      wake: (peer, payload) => this.wakePeer(peer, payload),
       askState: (peerId, re) => this.askDesk.state(peerId, re),
       askAnswered: (peerId, re, a) => this.askDesk.answered(peerId, re, a),
+      sent: (peerId, l) => this.delegs.sent(peerId, l.re, l.id),
       onStale: (peer, last) => this.peerSignal(peer, last, false),
       onAlive: (peer, last) => this.peerSignal(peer, last, true),
       onChange: () => this.bridgesChanged() })
@@ -257,6 +262,13 @@ export class Host {
       if (r.channel && prev === 'running' && r.state !== 'running' && r.state !== 'awaiting_input') {
         this.askTurnEnded(r)
         this.sessions.closeAsks(r, (id) => answerAfter(r.items as { kind: string; text?: string }[], id) !== null)   // DB · 화면 «묻는 중» → «답함»
+      }
+      // EC · 위임 결과 회수 — 넘겨받은 턴이 끝났으면 결과를 원래 채널에 · 채널이 결과를 받고도 답 편지 없이 끝났으면 done 편지를 대신
+      if (prev === 'running' && r.state !== 'running' && r.state !== 'awaiting_input') {
+        try {
+          for (const g of this.delegs.ended(r.id, r.items as ChatLine[], r.state === 'error' ? (r.lastError ?? '세션 오류') : undefined)) this.returnDelegation(g)
+          if (r.channel) for (const x of this.delegs.retEnded(r.channel, r.items as ChatLine[])) this.finishDelegation(r, x.ret.peerId, x.ret.re, x.answer || x.ret.fallback)
+        } catch (e) { this.log(`⚠ 위임 결과 회수 실패 · ${(e as Error).message}`) }
       }
       // L · 턴이 끝나면 사용량 캐시를 비운다 — 다음 /api/usage 가 새 기록을 훑어 60초 안에 원격 패널이 바뀐다
       if (prev === 'running' && r.state !== 'running') { invalidateUsage(); planNow(this.sessions.bin, true); this.context.onTurnEnd(r) }   // BD · 턴을 썼으니 실제 한도도 다시(60초 문턱 안에서)
@@ -753,7 +765,7 @@ export class Host {
     return out.sort((a, b) => b.m - a.m).slice(0, limit).map((x) => x.rel)
   }
   recentFiles(bot: Bot, limit = 12) { return recentFiles(bot.abs, limit) }
-  shutdown(): void { this.sessions.stopAll(); this.watcher.close(); this.bridges.closeAll(); this.ops.stop() }
+  shutdown(): void { this.sessions.stopAll(); this.watcher.close(); this.bridges.closeAll(); this.wakeBatch.close(); this.ops.stop() }
 
   /** 오케스트레이터 «🤝 소통» 세션에 시스템이 한 줄 넣는다(봇의 말로 · 일하는 중이면 큐) — 로그인이 막혀 있으면 큐에만 */
   notifyOrch(text: string, from: string): void {
@@ -792,16 +804,29 @@ export class Host {
     else this.sessions.sendFromBot(r, orch, msg)
   }
 
-  /** BQ-8 · 급한 편지 → 상대 웹훅. 결과는 실행 기록에 남긴다(키 값은 남기지 않는다) */
-  async wakePeer(peer: PeerDef, payload: Record<string, unknown>): Promise<void> {
+  /**
+   * BQ-8 · 깨울 편지 → 상대를 깨운다. 🔴 EB · 메일과 웹훅이 둘 다 적혀 있으면 **둘 다** 울린다(2026-12-04 Dave 승인).
+   * 길마다 묶는다(`WakeBatcher`) — 메일은 10분 창(+1초 · `mailWake` 의 10분 문턱에 안 걸리게) · 웹훅은 30초 창. 창 안에 온 편지는 버리지 않고 창 끝에 한 번.
+   * 결과는 실행 기록에 남긴다(키 값은 남기지 않는다). 묶여 기다리는 것은 `wake_held` 로.
+   */
+  private wakeBatch = new WakeBatcher((key, p) => { void this.wakeNow(key, p) })
+  wakePeer(peer: PeerDef, payload: WakePayload): void {
     if (!peer.wake) return
+    const routes: ('mail' | 'hook')[] = [...(peer.wake.mail && peer.wake.from ? ['mail' as const] : []), ...(peer.wake.env ? ['hook' as const] : [])]
+    for (const via of routes) {
+      if (this.wakeBatch.push(`${peer.id}:${via}`, via === 'mail' ? MAIL_GAP_MS + 1000 : HOOK_GAP_MS, payload) === 'held') this.runs.note({ event: 'wake_held', peer: peer.id, id: payload.id, via })
+    }
+  }
+  private async wakeNow(key: string, p: HeldWake): Promise<void> {
+    const [peerId, via] = key.split(':') as [string, 'mail' | 'hook']
+    const peer = this.bridges.peer(peerId); if (!peer?.wake) return
     let res: { ok: boolean; status?: number; error?: string; skipped?: boolean }
-    // DA · 메일 깨우기 — 받는 주소는 설정에 박힌 하나뿐 · 상대마다 10분에 한 통(host/wake.ts mailWake)
-    if (peer.wake.mail && peer.wake.from) res = await mailWake(peer.id, peer.wake.mail, peer.wake.from, wakeMail(peer, payload as { id: string; kind: string; path: string; title?: string; needs_human?: boolean }))
-    else try { res = await wakePeer(readWakeEnv(peer.wake.env ?? ''), payload) } catch (e) { res = { ok: false, error: (e as Error).message } }
-    this.runs.note({ event: 'wake', peer: peer.id, id: String(payload.id), ok: res.ok, ...(peer.wake.mail ? { via: 'mail' } : {}), ...(res.skipped ? { skipped: true } : {}), ...(res.status ? { status: res.status } : {}), ...(res.error ? { error: res.error } : {}) })
-    this.bridges.noteWake(String(payload.id), res)
-    if (!res.ok) this.log(`⚠ 연결 «${peer.name}» 깨우기 실패 · ${res.error ?? res.status}`)
+    // DA · 메일 깨우기 — 받는 주소는 설정에 박힌 하나뿐(host/wake.ts mailWake) · 웹훅 — 0600 env 파일
+    if (via === 'mail') res = await mailWake(peer.id, peer.wake.mail ?? '', peer.wake.from ?? '', wakeMail(peer, p))
+    else try { res = await wakePeer(readWakeEnv(peer.wake.env ?? ''), p as unknown as Record<string, unknown>) } catch (e) { res = { ok: false, error: (e as Error).message } }
+    this.runs.note({ event: 'wake', peer: peer.id, id: p.id, ok: res.ok, via, ...(p.more?.length ? { more: p.more.map((m) => m.id) } : {}), ...(res.skipped ? { skipped: true } : {}), ...(res.status ? { status: res.status } : {}), ...(res.error ? { error: res.error } : {}) })
+    for (const id of [p.id, ...(p.more ?? []).map((m) => m.id)]) this.bridges.noteWake(id, res)
+    if (!res.ok) this.log(`⚠ 연결 «${peer.name}» 깨우기 실패(${via === 'mail' ? '메일' : '웹훅'}) · ${res.error ?? res.status}`)
   }
   /**
    * BQ-8 · 상대가 조용하다 / 돌아왔다 — 실행 기록 + 오케스트레이터 소통 세션에 한 줄 + (끊김이면) `fallback_notify` 명령.
@@ -899,6 +924,45 @@ export class Host {
     // DB · 기다리든 안 기다리든(--no-wait 포함) 화면 맨 위에 «묻는 중» — 대기 창구와 따로 세션 기록에 단다
     if (out.sid) this.sessions.markAsk(out.sid, { id: out.id, by: peer.name, at: Date.now() })
     return { ...out, bot: { id: bot.id, name: bot.name } }
+  }
+  /**
+   * 🔴 EC · 채널 세션의 `bot_send` — 이 턴이 다루는 상대 편지가 정해지면(하나뿐이거나 `re` 를 줬으면) 넘기는 말 끝에 위임 표지를 붙이고 표에 남긴다.
+   * 받은 봇의 그 턴이 끝나면 결과가 채널로 돌아간다(`returnDelegation`). 채널이 아닌 세션(사람 · 소통)의 bot_send 는 종전 그대로.
+   * @returns 받은 세션 id · 결과 글 끝에 붙일 한 줄
+   */
+  sendDelegated(fromBot: string, fromSid: string, to: Bot, text: string, o: { session?: string; name?: string; re?: string } = {}): { sid: string; note: string } {
+    const r = this.sessions.get(fromSid)
+    const peer = r?.channel ? this.bridges.peer(r.channel) : undefined
+    let mark: { did: string; re: string } | undefined, note = ''
+    if (r && peer) {
+      const p = pickRe(r.items as ChatLine[], peer.id, o.re)
+      if ('bad' in p) throw new Error(`re 는 편지 id 예요(받은 값 «${p.bad}»)`)
+      if ('re' in p) mark = { did: DelegationDesk.newId(), re: p.re }
+      else if ('many' in p) note = ` · 이 턴에 편지가 ${p.many.length}통이라 결과 회수를 안 걸었어요 — re 에 편지 id 를 넣으면 걸려요(${p.many.join(', ')})`
+    }
+    const sid = this.sendToBot(to, mark ? `${text}\n\n${delegMark(mark.did, peer!.name, mark.re)}` : text, o.session, o.name, fromBot)
+    if (mark && peer) {
+      this.delegs.add({ id: mark.did, peerId: peer.id, re: mark.re, fromBot, fromSid, toBot: to.id, toBotName: to.name, toSid: sid })
+      this.runs.note({ event: 'deleg', peer: peer.id, re: mark.re, id: mark.did, to: to.id, sid })
+      note = ` · 끝나면 결과가 이 채널로 돌아와요(위임 ${mark.did} · 편지 ${mark.re})`
+    }
+    return { sid, note }
+  }
+  /** EC · 원 편지 하나에 넘긴 일이 다 끝났다 — 결과 묶음 한 통을 그 상대의 지금 채널 세션에 넣는다(채널은 갈아탔을 수 있다) */
+  private returnDelegation(g: Group): void {
+    const peer = this.bridges.peer(g.peerId), bot = this.registry.bot(g.fromBot)
+    const r = (bot ? this.sessions.channelNow(bot.id, g.peerId) : undefined) ?? this.sessions.get(g.fromSid)
+    if (!peer || !bot || !r) { this.log(`⚠ 위임 결과를 돌려줄 채널이 없어요 · ${g.peerId} · 편지 ${g.re}`); return }
+    // 바깥 상대의 일로 다룬다(턴 출처 peer) — 채널의 울타리(trust)와 «사람 지시 아님» 이 그대로 간다
+    const msg: QueuedMsg = { text: resultBatch(g.gid, peer, g.re, g.results), from: `peer:${peer.id}`, fromName: `↩ 위임 결과 · ${g.results.map((x) => x.botName).join(' · ')}`, t: Date.now(), origin: 'peer' }
+    this.delegs.returned(g, r.id)
+    this.runs.note({ event: 'deleg_return', peer: peer.id, re: g.re, n: g.results.length, sid: r.id, ok: g.results.every((x) => x.ok) })
+    if (this.auth.verdict === 'unreadable' || this.auth.verdict === 'loggedout') this.sessions.enqueue(r, msg)
+    else this.sessions.sendFromBot(r, bot, msg)
+  }
+  /** EC · 채널이 결과를 받고도 원 편지에 답 편지를 안 썼다 — 그 턴의 마지막 답(없으면 넘긴 봇들의 결과)으로 done 편지 */
+  private finishDelegation(r: SessionRec, peerId: string, re: string, text: string): void {
+    try { this.bridges.send(peerId, r.botId, { kind: 'done', re, title: '위임 결과', text: text || '(결과 글이 비었어요)' }, { channel: true }) } catch (e) { this.log(`⚠ 위임 결과 done 편지를 못 썼어요 · ${re} · ${(e as Error).message}`) }
   }
   /** DA · ask 편지가 든 턴이 끝났다 — 그 턴에서 bridge_send(re) 로 답하지 않은 편지는 마지막 답으로 답 편지를 쓴다 */
   private askTurnEnded(r: SessionRec): void {

@@ -52,6 +52,12 @@ export interface PeerDef {
    */
   wake?: { env?: string; mail?: string; from?: string }
   /**
+   * 🔴 EB · 무엇에 깨우나 (2026-12-04 Dave 승인 · 할일이 편지 20261204-090111-halili-a521).
+   * 급한 편지(`urgent`)는 늘 깨운다. 그 밖은 이 목록 — `needs_human`(사람 결정 필요) · 편지 종류(`done` · `reply` · …).
+   * yml 에 `wake_on` 이 없으면 `[needs_human]` — 12월 편지 93통 중 급함 0 · 사람 결정 30 이라 급함만으로는 한 번도 안 울렸다.
+   */
+  wakeOn: string[]
+  /**
    * DA · `folderbot ask` 로 이 상대가 바로 부를 수 있는 봇 — `orch` · 봇 id · 폴더 이름 · 볼트 경로 · 경로 글롭(`2. Area/*`).
    * 비면 받는 봇(`deliver_to`) 하나만. 폴더 봇마다 «<icon> <name> 채널» 이 따로 생긴다(2026-10-24 Dave «폴더 봇 직접 · 시키기까지»)
    */
@@ -97,12 +103,20 @@ export function parseBridges(text: string): BridgesConfig {
     let wake: PeerDef['wake']
     const wk = (r.wake && typeof r.wake === 'object' ? r.wake : {}) as Record<string, unknown>
     if (r.wake === true) wake = { env: `~/.config/secrets/folderbot-bridge-${id}.env` }
-    else if (wk.env) wake = { env: String(wk.env) }
-    else if (wk.mail) {
-      const mail = String(wk.mail).trim(), from = String(wk.from ?? '').trim()
-      if (!EMAIL.test(mail) || !EMAIL.test(from)) errors.push(`연결 «${id}»: 메일 깨우기는 { mail: 받는 주소, from: 보내는 계정 } 둘 다 메일 주소여야 해요`)
-      else wake = { mail, from }
-    } else if (r.wake !== undefined && r.wake !== false) errors.push(`연결 «${id}»: wake 는 true · { env: 파일 } · { mail, from } 중 하나예요`)
+    else if (wk.env || wk.mail) {
+      // EB · 웹훅과 메일을 함께 적을 수 있다 — 둘 다 있으면 둘 다 울린다(종전에는 env 가 있으면 메일을 버렸다)
+      const w: NonNullable<PeerDef['wake']> = {}
+      if (wk.env) w.env = String(wk.env)
+      if (wk.mail) {
+        const mail = String(wk.mail).trim(), from = String(wk.from ?? '').trim()
+        if (!EMAIL.test(mail) || !EMAIL.test(from)) errors.push(`연결 «${id}»: 메일 깨우기는 { mail: 받는 주소, from: 보내는 계정 } 둘 다 메일 주소여야 해요`)
+        else { w.mail = mail; w.from = from }
+      }
+      if (w.env || w.mail) wake = w
+    } else if (r.wake !== undefined && r.wake !== false) errors.push(`연결 «${id}»: wake 는 true · { env: 파일 } · { mail, from } · 둘 다 중 하나예요`)
+    const onRaw = r.wake_on === undefined ? null : Array.isArray(r.wake_on) ? (r.wake_on as unknown[]).map((x) => String(x).trim()) : [String(r.wake_on).trim()]
+    for (const x of onRaw ?? []) if (!WAKE_ON.includes(x)) errors.push(`연결 «${id}»: wake_on 에 «${x}» 는 못 넣어요 — ${WAKE_ON.join(' · ')} 중에서요`)
+    const wakeOn = onRaw === null ? [...WAKE_ON_DEFAULT] : onRaw.filter((x, k, a) => WAKE_ON.includes(x) && x !== 'urgent' && a.indexOf(x) === k)
     const askRaw = Array.isArray(r.may_ask) ? (r.may_ask as unknown[]).map((x) => String(x).normalize('NFC').trim()).filter(Boolean) : r.may_ask === undefined ? [] : null
     if (askRaw === null) errors.push(`연결 «${id}»: may_ask 는 목록이에요(예: [orch, "2. Area/*"])`)
     let inbound: { env: string } | undefined
@@ -121,6 +135,7 @@ export function parseBridges(text: string): BridgesConfig {
       deliver: { bot: String(d.bot ?? 'orch').trim() || 'orch', session: String(d.session ?? `${icon} ${name} 채널`).trim() },
       maySend: Array.isArray(r.may_send) ? (r.may_send as unknown[]).map(String) : ['orch'],
       mayAsk: askRaw ?? [],
+      wakeOn,
       trust,
       daveMay,
       ...(r.host ? { host: String(r.host).trim() } : {}),
@@ -132,6 +147,20 @@ export function parseBridges(text: string): BridgesConfig {
 }
 
 const EMAIL = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]+$/
+
+/** EB · `wake_on` 에 넣을 수 있는 것 — `urgent` 는 적어도 되고 안 적어도 늘 깨운다 */
+export const WAKE_ON: readonly string[] = ['urgent', 'needs_human', 'request', 'reply', 'report', 'done', 'incident', 'briefing']
+export const WAKE_ON_DEFAULT: readonly string[] = ['needs_human']
+/**
+ * EB · 이 편지로 상대를 깨우나. 🔴 `live`(기다리던 쪽이 그 자리에서 받은 ask 답)는 깨우지 않는다 — 이미 받았다.
+ * 급함은 늘 · 그다음 `wake_on` 의 `needs_human` · 편지 종류.
+ */
+export function shouldWake(peer: Pick<PeerDef, 'wake' | 'wakeOn'>, kind: string, o: { urgent?: boolean; needsHuman?: boolean; live?: boolean }): boolean {
+  if (!peer.wake || o.live) return false
+  if (o.urgent) return true
+  const on = peer.wakeOn ?? WAKE_ON_DEFAULT
+  return (!!o.needsHuman && on.includes('needs_human')) || on.includes(kind)
+}
 
 /* ── DA · `folderbot ask` — 바깥 상대가 봇을 바로 부른다 (2026-10-24 Dave «범용 CLI · 폴더 봇 직접 · 시키기까지») ── */
 
@@ -165,11 +194,25 @@ export function askTarget(peer: Pick<PeerDef, 'name' | 'deliver' | 'mayAsk'>, bo
   return { error: `«${peer.name}» 은 ${b.name} 봇을 바로 부를 수 없어요(may_ask 밖) — 오케스트레이터에게 물어 주세요` }
 }
 /** DA · 긴급 메일 한 통 — 제목은 `[긴급] <제목>`, 본문은 제목·편지 id·경로·답하는 법만(편지 내용은 싣지 않는다) */
-export function wakeMail(peer: Pick<PeerDef, 'id' | 'name'>, p: { id: string; kind: string; path: string; title?: string; needs_human?: boolean }): { subject: string; body: string } {
+export interface WakePayload { id: string; kind: string; path: string; urgent: boolean; needs_human: boolean; title?: string; re?: string; more?: { id: string; kind: string; re?: string }[] }
+/**
+ * 깨우기 메일 — 제목 머리는 까닭 하나(급함 > 결정 필요 > 완료 > 답 > 편지). 본문에는 편지 id·경로·원 편지(re)·함께 묶인 편지 id 만.
+ * 🔴 편지 내용은 싣지 않는다 — 상대는 우편함에서 읽는다.
+ */
+export function wakeMail(peer: Pick<PeerDef, 'id' | 'name'>, p: { id: string; kind: string; path: string; title?: string; urgent?: boolean; needs_human?: boolean; re?: string; more?: { id: string; kind: string; re?: string }[] }): { subject: string; body: string } {
   const t = (p.title ?? '').replace(/\s+/g, ' ').trim() || `${p.kind} 편지`
+  const urgent = p.urgent !== false   // 옛 부르는 쪽(급한 편지만 메일)은 urgent 를 안 넘긴다
+  const head = urgent ? '[긴급]' : p.needs_human ? '[결정 필요]' : p.kind === 'done' ? '[완료]' : p.kind === 'reply' ? '[답]' : '[편지]'
+  const n = 1 + (p.more?.length ?? 0)
   return {
-    subject: `[긴급] ${t}`.slice(0, 120),
-    body: [`${peer.name}, Folder Bot 이 급한 편지를 썼어요${p.needs_human ? ' (Dave 결정 필요)' : ''}.`, `편지: ${p.id}`, `경로: ${p.path}`, `답: folderbot ask --as ${peer.id} --re ${p.id} "…"`].join('\n'),
+    subject: `${head} ${n > 1 ? `편지 ${n}통 · ` : ''}${t}`.slice(0, 120),
+    body: [
+      `${peer.name}, Folder Bot 이 ${urgent ? '급한 ' : ''}편지를 썼어요${p.needs_human ? ' (Dave 결정 필요)' : ''}.`,
+      `편지: ${p.id}`, `경로: ${p.path}`,
+      ...(p.re ? [`원 편지: ${p.re}`] : []),
+      ...(p.more?.length ? [`함께 온 편지: ${p.more.map((m) => `${m.id}(${m.kind}${m.re ? ` · re ${m.re}` : ''})`).join(', ')}`] : []),
+      `답: folderbot ask --as ${peer.id} --re ${p.id} "…"`,
+    ].join('\n'),
   }
 }
 

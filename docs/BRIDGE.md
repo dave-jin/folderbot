@@ -66,7 +66,7 @@ bridges:
     trust: propose               # read | propose | act
     host: mac-mini               # 이 이름(hostname)의 호스트만 편지를 가져간다 — 적지 않으면 어느 호스트든
     since: 2026-10-09T20:00:00+09:00   # 처음 켤 때 이 시각 뒤의 편지만
-    wake: true                   # 급한 편지를 쓰면 상대 웹훅을 부른다
+    wake: true                   # 깨울 편지(급함 · wake_on)를 쓰면 상대 웹훅을 부른다 — 아래 «깨우기»
     expect_every: 150m           # 이만큼 조용하면 «상대 끊김»
     fallback_notify: { command: "/usr/local/bin/notify --title '연결 끊김'" }
     inbound: true                # 상대가 웹훅으로 편지를 넣을 수 있게(같은 tailnet 만)
@@ -182,18 +182,34 @@ folderbot ask --help                                                     # 상�
 |---|---|
 | `POST /api/bridges/<상대>/ask` | `{ text, to?, re?, kind?, title?, urgent?, wait?, timeout? }` (timeout 초 · 기본 50 · 0~720). 받았으면 200 · NDJSON — 첫 줄 `{id, rel, bot, state: queued}` 는 받자마자, 마지막 줄 `state` 는 sent(`wait: false`) · answered · needs_human · error · pending(시간 초과 · 아직 못 넣음). 받기 전 거절은 JSON — 403 거절 · 409 다른 맥 · 429 상한 |
 
-## 긴급 메일 — `wake: { mail, from }`
+## 깨우기 — `wake` · `wake_on` (EB · 2026-12-04)
 
-상대가 «메일이 오면 깨는» 자동화를 갖고 있으면(예: Grok Bot «긴급 메일 수신») 웹훅 대신 메일로 깨운다.
+상대가 «메일이 오면 깨는» 자동화(예: Grok Bot «긴급 메일 수신»)나 웹훅을 갖고 있으면 편지를 쓸 때 상대를 깨운다. 둘 다 적으면 둘 다 울린다.
 
 ```yaml
-    wake: { mail: dave-cos@mail.grokbot.com, from: cbsjin@gmail.com }
+    wake: { mail: dave-cos@mail.grokbot.com, from: cbsjin@gmail.com, env: ~/.config/secrets/folderbot-bridge-halili.env }
+    wake_on: [needs_human, reply, done]   # 없으면 [needs_human] · 급한 편지(urgent)는 늘 깨운다
 ```
 
-- 급한 편지(`urgent`) 한 통에 메일 한 통 — 상대마다 10분에 한 통까지(넘치면 실행 기록에 «건너뜀»). `--urgent` 로 물은 ask 의 답이 늦게 나도 같은 길로 한 통 간다(제목 `[긴급] 답`).
-- 보내는 길은 `gog gmail send -a <from>`. 받는 사람은 설정에 적힌 한 주소뿐이다.
-- 제목은 `[긴급] <편지 제목>`, 본문은 편지 id · 경로 · 답하는 법(`folderbot ask --re <id>`)만이다. 편지 내용은 싣지 않는다 — 상대는 우편함에서 읽는다.
-- 결과는 실행 기록(`event: wake · via: mail`)과 편지 스레드의 «깨움» 에 남는다.
+- **무엇에 깨우나** — 급한 편지는 늘. 그 밖은 `wake_on` — `needs_human`(사람 결정 필요) · 편지 종류(`request` · `reply` · `report` · `done` · `incident` · `briefing`). 없으면 `[needs_human]`, 빈 목록이면 급함만.
+- **안 깨우는 것** — 기다리던 쪽이 그 자리에서 받은 ask 답(`delivered: live`). 이미 받았다.
+- **묶기** — 상대마다 길마다 첫 편지는 바로 깨우고, 창 안에 온 편지는 버리지 않고 모아 창 끝에 한 번 더 깨운다(메일 10분 · 웹훅 30초). 묶인 것은 실행 기록에 `wake_held`, 창 끝의 깨움에는 `more` 로 함께 온 편지 id 가 실린다.
+- **싣는 것** — 웹훅 `{ id, kind, path, urgent, needs_human, title?, re?, more? }` · 메일 제목 머리는 까닭 하나(`[긴급]` > `[결정 필요]` > `[완료]` > `[답]` > `[편지]`), 본문은 편지 id · 경로 · 원 편지(`re`) · 함께 온 편지 id · 답하는 법만. 편지 내용은 싣지 않는다 — 상대는 우편함에서 읽는다.
+- 메일 보내는 길은 `gog gmail send -a <from>` · 받는 사람은 설정에 적힌 한 주소뿐. 웹훅 키는 0600 env 파일(`URL=` · `TOKEN=` · `HEADER=`).
+- 결과는 실행 기록(`event: wake · via: mail|hook`)과 편지 스레드의 «깨움» 에 남는다. 같은 편지가 메일과 웹훅으로 두 번 갈 수 있으니 받는 쪽은 편지 id 로 거른다.
+
+## 넘긴 일의 결과 돌려받기 — 위임 회수 (EC · 2026-12-04)
+
+채널 세션(상대의 편지를 받는 세션)이 편지 일을 `bot_send` 로 폴더 봇에 넘기면, 호스트가 «위임 표»(원 편지 id → 받은 봇 · 세션)를 남긴다.
+
+1. 넘기는 말 끝에 `[위임 dg-… · <상대> 편지 <id> 의 일 …]` 표지가 붙는다. 이 턴의 편지가 하나면 그것, 여럿이면 `bot_send` 의 `re` 에 편지 id 를 넣어야 걸린다.
+2. 받은 봇의 그 턴이 끝나면 마지막 답이 결과가 된다. 한 편지에 여러 봇으로 나눠 넘겼으면 **다 끝난 뒤 한 묶음**으로.
+3. 결과 묶음(`<delegation-result re=… peer=…>`)이 그 상대의 지금 채널 세션에 들어간다(채널이 갈아탔으면 새 세션). 턴 출처는 바깥 상대(peer)다.
+4. 채널은 `bridge_send(kind: done, re: <원 편지 id>)` 한 통으로 돌려준다. 그 턴에 원 편지에 답 편지를 안 쓰면 호스트가 그 턴의 마지막 답(없으면 넘긴 봇들의 결과)으로 `done` 편지(제목 «위임 결과»)를 쓴다.
+
+- 표는 `<dataDir>/delegations.json` 에 남아 호스트가 다시 떠도 이어진다. 사흘 넘은 것은 버린다.
+- `wake_on` 에 `done` 을 넣으면 이 편지가 상대를 깨운다.
+- 실행 기록 — `deleg`(넘김) · `deleg_return`(돌려줌).
 
 ## 오래 쓰는 채널 — 갈아타기
 

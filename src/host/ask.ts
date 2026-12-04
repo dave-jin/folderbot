@@ -1,3 +1,4 @@
+import { turnAnswer } from '../core/delegate'
 /**
  * 🔴 DA · `folderbot ask` 의 대기 창구 (2026-10-24 Dave «claude -p 처럼 바로 묻고 답받기»).
  * 설계 `PARA/2. Area/제품_FolderBot/01_기획/2026-10-24_기획_folderbot-ask-바깥-에이전트-실시간-대화.md`(2판) §7.
@@ -68,11 +69,5 @@ export class AskDesk {
  * @returns 편지가 아직 안 들어갔으면(큐에 있음) null · 들어갔는데 그 턴에 봇 말이 없으면 빈 글
  */
 export function answerAfter(items: readonly { kind: string; text?: string }[], letterId: string): string | null {
-  let at = -1
-  for (let i = items.length - 1; i >= 0; i--) { const it = items[i]; if (it.kind === 'user' && (it.text ?? '').includes(`id="${letterId}"`)) { at = i; break } }
-  if (at < 0) return null
-  let end = items.length
-  for (let i = at + 1; i < items.length; i++) if (items[i].kind === 'user') { end = i; break }
-  for (let i = end - 1; i > at; i--) { const it = items[i]; if (it.kind === 'assistant' && (it.text ?? '').trim()) return (it.text ?? '').trim() }
-  return ''
+  return turnAnswer(items, `id="${letterId}"`)   // EC · 위임 결과 회수와 같은 판정(core/delegate)
 }

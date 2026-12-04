@@ -73,3 +73,43 @@ export async function mailWake(peerId: string, to: string, from: string, mail: {
   const run = o.run ?? ((bin: string, a: string[]) => new Promise<void>((res, rej) => { execFile(bin, a, { timeout: 30_000 }, (e, _out, err) => (e ? rej(new Error(String(err || e.message).trim().split('\n').pop())) : res())) }))
   try { await run(o.bin ?? gogBin(), args); return { ok: true } } catch (e) { lastMail.delete(peerId); return { ok: false, error: (e as Error).message } }
 }
+
+/**
+ * 🔴 EB · 상대마다 깨우기를 묶는다 (2026-12-04 Dave 승인 · 할일이 편지 20261204-090111-halili-a521).
+ * 종전에는 10분 안 두 번째 급한 편지의 메일을 **버렸다**(skip). 깨울 편지가 늘면(결정 필요 · 완료 · 답) 버려진 편지가
+ * 상대가 이미 우편함을 읽은 뒤에 생겨 다음 싱크(최대 약 2시간)까지 묻힌다. 그래서 버리지 않고 모았다가 창이 닫히면 한 번 더 깨운다.
+ *  - 첫 편지는 바로. 창(`gapMs`) 안에 온 것은 모아 두고 창 끝에 **한 번** — 마지막 편지가 머리, 앞 것은 `more` 로.
+ *  - 급함 · 결정 필요는 모은 것 중 하나라도 있으면 켠다.
+ *  - 키는 «상대:길»(`halili:mail` · `halili:hook`) — 메일과 웹훅은 창이 다르다.
+ */
+export const HOOK_GAP_MS = 30_000
+export interface HeldWake { id: string; kind: string; path: string; urgent: boolean; needs_human: boolean; title?: string; re?: string; more?: { id: string; kind: string; re?: string }[] }
+export function mergeWakes(list: HeldWake[]): HeldWake {
+  const last = list[list.length - 1]
+  const more = [...list.slice(0, -1).flatMap((p) => [...(p.more ?? []), { id: p.id, kind: p.kind, ...(p.re ? { re: p.re } : {}) }]), ...(last.more ?? [])]
+  return { ...last, urgent: list.some((p) => p.urgent), needs_human: list.some((p) => p.needs_human), ...(more.length ? { more } : {}) }
+}
+export class WakeBatcher {
+  private st = new Map<string, { last: number; held: HeldWake[]; timer?: NodeJS.Timeout }>()
+  constructor(private fire: (key: string, p: HeldWake) => void, private now: () => number = Date.now) {}
+  /** @returns 'sent'(지금 깨움) · 'held'(창 끝에 함께) */
+  push(key: string, gapMs: number, p: HeldWake): 'sent' | 'held' {
+    let s = this.st.get(key); if (!s) { s = { last: -Infinity, held: [] }; this.st.set(key, s) }
+    const t = this.now()
+    if (!s.timer && t - s.last >= gapMs) { s.last = t; this.fire(key, p); return 'sent' }
+    s.held.push(p)
+    if (!s.timer) { s.timer = setTimeout(() => this.flush(key), Math.max(0, s.last + gapMs - t)); s.timer.unref?.() }
+    return 'held'
+  }
+  /** 창이 닫혔다 — 모은 것을 한 번에 */
+  flush(key: string): void {
+    const s = this.st.get(key); if (!s) return
+    if (s.timer) { clearTimeout(s.timer); s.timer = undefined }
+    if (!s.held.length) return
+    const list = s.held; s.held = []; s.last = this.now()
+    this.fire(key, mergeWakes(list))
+  }
+  /** 모아 둔 수(검사·화면) */
+  heldOf(key: string): number { return this.st.get(key)?.held.length ?? 0 }
+  close(): void { for (const s of this.st.values()) if (s.timer) clearTimeout(s.timer); this.st.clear() }
+}
