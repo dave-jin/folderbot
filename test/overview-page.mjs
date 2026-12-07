@@ -239,6 +239,44 @@ export async function overviewPage({ br, check, port = 7489, shots = '' }) {
         must(!(await og.$('.panel .ovw')) && !(await og.$('.opage')), '오케스트레이터 패널에 개요 칸이나 «한 장» 이 있다')
       } finally { await og.close() }
     })
+
+    // IX · 12/8 Dave «index.html 은 개요에서 바로 클릭할 수 있게 해줘» — 볼트 folder-board 가 폴더 맨 위에 그리는 대시보드
+    await check('O11 폴더 맨 위 index.html — 없으면 단추 없음 · 있으면 개요 머리 «한 장» 옆 [index.html] → 문서 칸에 그 html · 폰은 32px 단추 → «문서» 탭', async () => {
+      must(!(await api(`/bots/${bot.id}/overview`)).board, 'index.html 이 없는데 호스트가 board 를 준다')
+      const d = await br.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }); const derrs = []; d.on('pageerror', (e) => derrs.push(e.message))
+      try {
+        await d.addInitScript(() => { if (window !== window.top) return; localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
+        await d.goto(`${base}/#bot=${bot.id}&s=${s1.id}`); await d.waitForSelector('.panel .ovw .oh .opage', { timeout: 10000 }); await wait(300)
+        must(!(await d.$('.panel .ovw .oh .oboard')), 'index.html 이 없는데 개요에 단추가 있다')
+        writeFileSync(join(abs, 'index.html'), '<!doctype html><meta charset="utf-8"><title>대시보드</title><h1 id="b">폴더 대시보드 시험</h1>')
+        must((await api(`/bots/${bot.id}/overview`)).board === 'index.html', '호스트가 board 를 안 준다')
+        await d.reload(); await d.waitForSelector('.panel .ovw .oh .oboard', { timeout: 10000 }); await wait(200)
+        const hd = await d.evaluate(() => { const oh = document.querySelector('.panel .ovw .oh'); const a = oh.querySelector('.opage:not(.oboard)').getBoundingClientRect(); const b = oh.querySelector('.oboard').getBoundingClientRect(); const o = oh.getBoundingClientRect(); return { t: oh.querySelector('.oboard').textContent, row: Math.abs(a.top - b.top) < 2, order: b.left >= a.right, inside: b.right <= o.right + 1, gap: Math.round(b.left - a.right) } })
+        must(hd.t === 'index.html' && hd.row && hd.order && hd.inside && hd.gap >= 4, '개요 머리의 단추 자리 ' + JSON.stringify(hd))
+        await d.click('.panel .ovw .oh .oboard')
+        await d.waitForSelector('.docwrap iframe.hframe', { timeout: 6000 }); await wait(300)
+        const fr = await d.evaluate(() => ({ title: document.querySelector('.docwrap iframe.hframe')?.getAttribute('title'), sb: document.querySelector('.docwrap iframe.hframe')?.getAttribute('sandbox'), tab: (document.querySelector('.docwrap .tabs .tab.on')?.childNodes[0]?.textContent ?? '').trim(), comp: !!document.querySelector('.composer') }))
+        must(fr.title === 'index.html' && fr.sb === 'allow-scripts allow-popups' && /index\.html/.test(fr.tab) && fr.comp, '문서 칸에 index.html 이 안 열렸다 ' + JSON.stringify(fr))
+        const body = await d.frameLocator('.docwrap iframe.hframe').locator('#b').textContent({ timeout: 4000 })
+        must(body === '폴더 대시보드 시험', '열린 html 의 내용 ' + JSON.stringify(body))
+        if (shots) await d.screenshot({ path: join(shots, 'ov-11-index-html-desktop.png') })
+        must(!derrs.length, '화면 오류 ' + derrs.join(' | '))
+      } finally { await d.close() }
+      const ctx = await br.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true })
+      const ph = await ctx.newPage(); const errs = []; ph.on('pageerror', (e) => errs.push(e.message))
+      try {
+        await ph.addInitScript(() => { if (window !== window.top) return; localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
+        await ph.goto(`${base}/#bot=${bot.id}&s=${s1.id}`); await ph.waitForSelector('.tabbar', { timeout: 10000 }); await wait(500)
+        await ph.click('.tabbar [data-tab="files"]'); await ph.waitForSelector('.panel .ovw .oh .oboard', { timeout: 6000 }); await wait(300)
+        const b = await ph.evaluate(() => { const r = document.querySelector('.panel .ovw .oh .oboard').getBoundingClientRect(); return { h: Math.round(r.height), w: Math.round(r.width), r: Math.round(r.right), vw: innerWidth, sw: document.documentElement.scrollWidth } })
+        must(b.h >= 32 && b.w >= 44 && b.r <= b.vw && b.sw <= b.vw, '폰 [index.html] 단추 ' + JSON.stringify(b))
+        if (shots) await ph.screenshot({ path: join(shots, 'ov-11-개요-머리-phone.png') })
+        await ph.tap('.panel .ovw .oh .oboard'); await ph.waitForSelector('.col.doc iframe.hframe', { timeout: 6000 }); await wait(300)
+        must((await ph.evaluate(() => document.querySelector('.tabbar .tb.on')?.dataset.tab)) === 'doc', '폰에서 «문서» 탭으로 안 넘어갔다')
+        if (shots) await ph.screenshot({ path: join(shots, 'ov-11-index-html-phone.png') })
+        must(!errs.length, '화면 오류 ' + errs.join(' | '))
+      } finally { await ctx.close() }
+    })
   } finally { host.kill() }
 }
 

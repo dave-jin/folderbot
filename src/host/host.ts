@@ -47,7 +47,7 @@ import { approvalTimeoutMin, fmtWait } from '../core/approvalTimeout'
 import { mark } from './slow'
 import { SessionManager, SteerRefused, setOauthToken, setKeychainLogin, AUTH_ERROR, type SessionRec } from './session'
 import { readTodo, todoAdd, todoContext } from './todoStore'
-import { buildOverview, type Overview } from '../core/overview'
+import { BOARD_REL, buildOverview, type Overview } from '../core/overview'
 import { buildOverviewPage, type OverviewPage } from '../core/overviewPage'
 import { recent as recentFiles, tree as fileTree } from './files'
 import { ConflictBook, sweep as sweepCopies } from './docSave'
@@ -666,7 +666,8 @@ export class Host {
     const recs = this.sessions.list(bot.id).map((x) => this.sessions.get(x.id)).filter((r): r is SessionRec => !!r)
     const chips: { t: number; paths: string[] }[] = []
     for (const r of recs) for (const it of r.items) if (it.kind === 'files') chips.push({ t: it.t, paths: it.paths })
-    return buildOverview({ stateMd, stateAt, asks: recs.filter((r) => r.state === 'awaiting_input').length, todos: readTodo(bot.abs), chips, root: bot.abs })
+    let hasBoard = false; try { hasBoard = statSync(join(bot.abs, BOARD_REL)).isFile() } catch { /* 없으면 칸도 없다 */ }
+    return buildOverview({ stateMd, stateAt, asks: recs.filter((r) => r.state === 'awaiting_input').length, todos: readTodo(bot.abs), chips, root: bot.abs, hasBoard })
   }
   /**
    * 폴더 개요 한 장(2026-11-15 Dave 카드 «파일에서 그대로») — 모델을 부르지 않고 폴더에 적힌 줄만 모은다. 계산은 `core/overviewPage`.

@@ -15,7 +15,12 @@ export interface Overview {
   /** 봇이 최근 고친 파일 — 새것이 앞 · 최대 셋 · 봇 폴더 기준 경로 */
   recent: { rel: string; at: number }[]
   hasState: boolean
+  /** 폴더 맨 위 대시보드(`folder-board` 가 그리는 `index.html`) — 있을 때만 · 개요 머리에서 바로 연다(IX · 2026-12-08 Dave) */
+  board?: string
 }
+
+/** 폴더 맨 위 대시보드 파일 이름 — 볼트 `folder-board` 스킬이 하루 두 번 다시 그린다 */
+export const BOARD_REL = 'index.html'
 
 /** 상태 파일은 «만든 것» 이 아니다 — 봇이 턴마다 고쳐서 목록을 다 차지한다 */
 const STATUS_FILES = new Set(['state.md', 'state-past.md', 'todo.md'])
@@ -67,7 +72,7 @@ export function recentOf(chips: readonly { t: number; paths: readonly string[] }
   return out
 }
 
-export function buildOverview(inp: { stateMd: string | null; stateAt?: number; asks: number; todos: readonly { done: boolean; proposed?: boolean; due?: string }[]; chips: readonly { t: number; paths: readonly string[] }[]; root: string }): Overview {
+export function buildOverview(inp: { stateMd: string | null; stateAt?: number; asks: number; todos: readonly { done: boolean; proposed?: boolean; due?: string }[]; chips: readonly { t: number; paths: readonly string[] }[]; root: string; hasBoard?: boolean }): Overview {
   const goal = inp.stateMd === null ? undefined : goalOf(inp.stateMd)
   const due = nearestDue(inp.todos)
   return {
@@ -75,6 +80,7 @@ export function buildOverview(inp: { stateMd: string | null; stateAt?: number; a
     ...(inp.stateMd !== null && inp.stateAt ? { goalAt: inp.stateAt } : {}),
     mine: { asks: inp.asks, proposed: inp.todos.filter((t) => !t.done && t.proposed).length, ...(due ? { due } : {}) },
     recent: recentOf(inp.chips, inp.root),
-    hasState: inp.stateMd !== null
+    hasState: inp.stateMd !== null,
+    ...(inp.hasBoard ? { board: BOARD_REL } : {})
   }
 }

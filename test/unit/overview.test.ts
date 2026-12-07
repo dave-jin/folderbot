@@ -87,4 +87,11 @@ describe('개요 — 한 번에 짓기', () => {
     const o = buildOverview({ stateMd: '# 메모\n', stateAt: 3, asks: 0, todos: [], chips: [], root: '/v/x' })
     expect(o.hasState).toBe(true); expect(o.goal).toBeUndefined(); expect(o.goalAt).toBe(3)
   })
+  // IX · 12/8 Dave «index.html 은 개요에서 바로 클릭할 수 있게» — 폴더 맨 위 index.html(folder-board) 이 있을 때만 길을 준다
+  it('폴더 맨 위에 index.html 이 있으면 board 로 그 길을 준다 · 없으면 칸이 없다', () => {
+    const base = { stateMd: null, asks: 0, todos: [], chips: [], root: '/v/x' }
+    expect(buildOverview({ ...base, hasBoard: true }).board).toBe('index.html')
+    expect(buildOverview({ ...base, hasBoard: false })).not.toHaveProperty('board')
+    expect(buildOverview(base)).not.toHaveProperty('board')
+  })
 })

@@ -2315,7 +2315,7 @@ code.code-path { cursor:pointer } code.code-path:hover { background:var(--sel) }
 /* ── 오른쪽 패널 — 개요 · 할 일 · 파일 + 도구 막대 (2026-11-14 · 가안 둘째 묶음 · 목업 «평소») ── */
 /* 개요 — 이 폴더가 어디까지 왔나. 줄마다 폴더에 있는 것을 그대로 옮긴다 */
 .ovw { flex:none; margin:10px 10px 6px; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:var(--box); display:flex; flex-direction:column; align-items:flex-start; gap:6px; min-width:0 }
-.ovw .oh { font-size:11px; color:var(--t3); display:flex; align-items:center; align-self:stretch } .ovw .oh .opage { margin-left:auto; height:20px; padding:0 8px; border:1px solid var(--line2); border-radius:6px; font-size:11px; color:var(--t) } .ovw .oh .opage:hover { color:var(--w); border-color:var(--t3) }
+.ovw .oh { font-size:11px; color:var(--t3); display:flex; align-items:center; align-self:stretch } .ovw .oh .opage { margin-left:auto; height:20px; padding:0 8px; border:1px solid var(--line2); border-radius:6px; font-size:11px; color:var(--t) } .ovw .oh .opage:hover { color:var(--w); border-color:var(--t3) } .ovw .oh .opage + .opage { margin-left:6px }
 .ovw .og { font-size:13px; line-height:1.45; color:var(--t); text-align:left; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere } .ovw .og:hover { color:var(--w) }
 .ovw .onone { font-size:12px; line-height:1.45; color:var(--t2); text-align:left } .ovw .onone:hover { color:var(--t) }
 .ovw .om, .ovw .or { display:flex; flex-wrap:wrap; align-items:center; gap:2px 5px; font-size:12px; color:var(--t3); min-width:0; max-width:100% }

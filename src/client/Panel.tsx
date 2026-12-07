@@ -139,7 +139,8 @@ function OverviewCard({ bot, sessions, todos, filesTick, onPage, onOpenFile, onT
   const at = ov.goalAt ? stamp(ov.goalAt) : ''
   return <div className="ovw">
     {/* «한 장» — 폴더 개요 한 장을 문서 칸에 연다(2026-11-15 Dave 카드 «문서 칸»). 이 칸은 그 한 장의 머리 석 줄이다 */}
-    <div className="oh">개요{onPage ? <button className="opage" onClick={onPage} title="이 폴더의 개요 한 장을 문서 칸에 열기">한 장</button> : null}</div>
+    {/* IX · 폴더 맨 위 index.html(볼트 `folder-board` 대시보드)이 있으면 그 옆에 바로 여는 단추 (2026-12-08 Dave «index.html 은 개요에서 바로 클릭할 수 있게») */}
+    <div className="oh">개요{onPage ? <button className="opage" onClick={onPage} title="이 폴더의 개요 한 장을 문서 칸에 열기">한 장</button> : null}{ov.board ? <button className="opage oboard" onClick={() => onOpenFile(ov.board!)} title={`이 폴더의 대시보드(${ov.board})를 문서 칸에 열기`}>{ov.board}</button> : null}</div>
     {!ov.hasState ? <button className="onone" onClick={() => onTalk('이 폴더의 state.md 를 만들어 지금 상태를 정리해 줘.')}>state.md 가 없어요 — 봇에게 정리를 시키기</button>
       : ov.goal ? <button className="og" title="state.md 열기" onClick={() => onOpenFile('state.md')}>{ov.goal}</button>
         : <button className="onone" onClick={() => onOpenFile('state.md')}>state.md 에 «현재 목표» 줄이 없어요 — 열어서 적기</button>}
