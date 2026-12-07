@@ -33,7 +33,7 @@ import { slashCommands } from './slash'
 import { CUT_TURN_NOTE, cutTurnAtLoad } from '../core/cutTurn'
 import { mark } from './slow'
 import { askEcho, askResultText, type AskAnnotation } from '../core/askPreview'
-import { agentIdIn, applyTaskLine, closeRunningTasks, startAgentTask, upsertTask, type BgTask } from '../core/bgTasks'
+import { agentIdIn, applyTaskLine, bgRunCount, closeRunningTasks, startAgentTask, upsertTask, type BgTask } from '../core/bgTasks'
 import { steerVerdict, type SteerVerdict } from '../core/steer'
 
 /** EA · 서브에이전트의 마지막 결과는 이만큼까지 든다 — 종전에는 다른 도구 결과와 같이 2000자에서 잘랐다(카드는 300자) */
@@ -564,7 +564,7 @@ export class SessionManager extends EventEmitter {
   }
   info(r: SessionRec): SessionInfo {
     const w = this.workers.get(r.id)
-    return { id: r.id, botId: r.botId, name: r.name, vendor: r.vendor, state: r.state, cliSessionId: r.cliSessionId, createdAt: r.createdAt, lastActivity: r.lastActivity, inflight: r.inflight, lastReplyAt: r.lastReplyAt, readAt: r.readAt, alive: !!w?.alive, hibernated: !w && !!r.cliSessionId, bg: r.items.filter((it) => it.kind === 'subagent' && it.bg && it.status === 'run').length, pending: w ? [...w.pending.values()] : [], lastError: r.lastError, routine: r.routine, ...(r.comm ? { comm: true } : {}), ...(r.channel ? { channel: r.channel } : {}), ...(r.delegatedFrom && !r.comm ? { delegated: true } : {}), ...(r.delegatedFrom ? { delegatedFrom: r.delegatedFrom } : {}), ...(r.adopted ? { adopted: true } : {}), ...(r.exChannel ? { exChannel: true } : {}), ...(r.exComm ? { exComm: true } : {}), ...(r.queue?.length ? { queue: r.queue } : {}), ...(r.held ? { held: true } : {}), ...(r.stopped ? { stopped: r.stopped } : {}), activity: r.activity, turnStartedAt: r.turnStartedAt, ...(r.docReq ? { docReq: r.docReq } : {}), model: r.model, effort: r.effort, permissionMode: r.permissionMode, ...(this.liveModeOf(r, w) ? { liveMode: this.liveModeOf(r, w) } : {}), ...(r.modeApplied ? { modeApplied: r.modeApplied } : {}), ctx: r.ctx, restartPending: r.restartPending, ...(r.slash?.length ? { slashN: r.slash.length } : {}), ...(r.asks?.length ? { asks: r.asks } : {}), ...(r.replySum ? { replySum: r.replySum } : {}) }
+    return { id: r.id, botId: r.botId, name: r.name, vendor: r.vendor, state: r.state, cliSessionId: r.cliSessionId, createdAt: r.createdAt, lastActivity: r.lastActivity, inflight: r.inflight, lastReplyAt: r.lastReplyAt, readAt: r.readAt, alive: !!w?.alive, hibernated: !w && !!r.cliSessionId, bg: bgRunCount(r.tasks, r.items), pending: w ? [...w.pending.values()] : [], lastError: r.lastError, routine: r.routine, ...(r.comm ? { comm: true } : {}), ...(r.channel ? { channel: r.channel } : {}), ...(r.delegatedFrom && !r.comm ? { delegated: true } : {}), ...(r.delegatedFrom ? { delegatedFrom: r.delegatedFrom } : {}), ...(r.adopted ? { adopted: true } : {}), ...(r.exChannel ? { exChannel: true } : {}), ...(r.exComm ? { exComm: true } : {}), ...(r.queue?.length ? { queue: r.queue } : {}), ...(r.held ? { held: true } : {}), ...(r.stopped ? { stopped: r.stopped } : {}), activity: r.activity, turnStartedAt: r.turnStartedAt, ...(r.docReq ? { docReq: r.docReq } : {}), model: r.model, effort: r.effort, permissionMode: r.permissionMode, ...(this.liveModeOf(r, w) ? { liveMode: this.liveModeOf(r, w) } : {}), ...(r.modeApplied ? { modeApplied: r.modeApplied } : {}), ctx: r.ctx, restartPending: r.restartPending, ...(r.slash?.length ? { slashN: r.slash.length } : {}), ...(r.asks?.length ? { asks: r.asks } : {}), ...(r.replySum ? { replySum: r.replySum } : {}) }
   }
   /**
    * EB · 이 세션이 **실제로** 도는(돌) 모드 — 살아 있는 워커가 말한 값이 정본이다. 워커가 없거나 아직 말해 주지 않았으면,
@@ -1382,8 +1382,11 @@ export class SessionManager extends EventEmitter {
   /** EA · 맡긴 일 목록을 바꾸고 바뀐 줄만 화면에 알린다(`task` 프레임). 목록 자체는 세션 파일에 함께 남는다 */
   private tasksChanged(r: SessionRec, tasks: BgTask[], changed: BgTask[]): void {
     if (!changed.length) return
+    const before = bgRunCount(r.tasks, r.items)
     r.tasks = tasks
     for (const t of changed) this.emit('task', r, t)
+    // BG · 턴 밖에서 도는 수가 바뀌면 세션 정보(`bg`)도 다시 보낸다 — 종전에는 다음 상태 변화까지 «진행 중» 띠·탭이 몰랐다
+    if (bgRunCount(r.tasks, r.items) !== before) this.emit('sessions', r.botId)
     this.persistSoon(r)
   }
   /** EA · 맡긴 일 한 줄을 고친다 — 열쇠는 도구 호출 id. 없는 줄이면 아무 일도 안 한다 */
@@ -1727,7 +1730,7 @@ export class SessionManager extends EventEmitter {
     const r = this.recs.get(id); if (!r || !w.alive) return false
     if (w.pending.size) return false
     if (r.state === 'running' || r.state === 'awaiting_input') return false
-    if (r.items.some((it) => it.kind === 'subagent' && it.bg && it.status === 'run')) return false
+    if (bgRunCount(r.tasks, r.items) > 0) return false   // BG · 뒤에서 도는 셸 명령도 — 재우면 명령째 죽는다
     return true
   }
   /** 절전 — 유휴 TTL 넘긴 워커를 내린다(기록·id 유지) */

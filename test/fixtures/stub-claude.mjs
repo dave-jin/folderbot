@@ -411,6 +411,23 @@ rl.on('line', (raw) => {
    *    `턴중` 이 붙으면 턴을 6초 동안 닫지 않는다 — «턴이 도는 중에 하나만 멈추기» 를 잰다. 안 붙으면 바로 턴이 끝난다(«턴이 끝난 뒤 멈추기»).
    *    줄 순서는 실 CLI 2.1.322: tool_use → task_started → tool_result(즉시) → background_tasks_changed.
    */
+  /**
+   * BG · «셸만 뒤에서» — 뒤에서 도는 셸 명령 하나만 띄우고 턴을 바로 닫는다(서브에이전트 없음). `stop_task` 또는 90초 뒤 끝.
+   *    2026-12-07 Dave «백그라운드에서 도는 작업만 있을때는 진행 중으로 표시가 안되네» 를 재는 길이다.
+   */
+  if (/셸만 뒤에서/.test(text)) {
+    const tid = `stub-so-${u}`, task = `bsh${u}`, desc = '긴 빌드 돌리기'
+    const timer = setTimeout(() => { if (!bgLive.delete(task)) return
+      say({ type: 'system', subtype: 'task_notification', task_id: task, tool_use_id: tid, status: 'completed', summary: `${desc} 끝` }); say(bgList()) }, 90000)
+    bgLive.set(task, { tid, type: 'local_bash', desc, timer })
+    say({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: tid, name: 'Bash', input: { command: 'npm run build', description: desc, run_in_background: true } }] } })
+    say({ type: 'system', subtype: 'task_started', task_id: task, tool_use_id: tid, description: desc, is_backgrounded: true, task_type: 'local_bash' })
+    say({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: tid, content: `Command running in background with ID: ${task}` }] } })
+    say(bgList())
+    say({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: '빌드를 뒤에서 돌려 두었어요.' }], stop_reason: 'end_turn' } })
+    say({ type: 'result', subtype: 'success', duration_ms: 30, total_cost_usd: 0.001 })
+    return
+  }
   if (/맡긴일 뒤에서/.test(text)) {
     const launch = (tid, task, type, desc, sub) => {
       const timer = setTimeout(() => { if (!bgLive.delete(task)) return

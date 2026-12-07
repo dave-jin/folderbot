@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { LineCutter, TASK_HISTORY, TextTail, agentIdIn, applyTaskLine, assistantTextsOf, canStopTask, capTasks, closeRunningTasks, groupTasks, resultPreview, startAgentTask, taskKindOf, taskStatusOf, taskTook, upsertTask, validTaskId, type BgTask } from '../../src/core/bgTasks'
+import { LineCutter, TASK_HISTORY, TextTail, agentIdIn, applyTaskLine, bgRunCount, assistantTextsOf, canStopTask, capTasks, closeRunningTasks, groupTasks, resultPreview, startAgentTask, taskKindOf, taskStatusOf, taskTook, upsertTask, validTaskId, type BgTask } from '../../src/core/bgTasks'
 
 const NOW = 1_700_000_000_000
 const agent = (id: string, o: Partial<BgTask> = {}): BgTask => ({ id, toolUseId: id, kind: 'agent', name: `일 ${id}`, bg: false, status: 'run', startedAt: NOW, tools: 0, ...o })
@@ -167,5 +167,25 @@ describe('EA · 서브에이전트가 쓴 글 — 기록 파일 읽기', () => {
     const lines = resultPreview(Array.from({ length: 30 }, (_, i) => `줄 ${i}`).join('\n'))
     expect(lines.more).toBe(true); expect(lines.text.split('\n')).toHaveLength(12)
     expect(resultPreview(undefined)).toEqual({ text: '', more: false })
+  })
+})
+
+describe('BG · 뒤에서 도는 수 — 셸만 남아도 «진행 중»', () => {
+  const shell = (id: string, o: Partial<BgTask> = {}): BgTask => ({ id, taskId: id, kind: 'shell', name: `명령 ${id}`, bg: true, status: 'run', startedAt: NOW, ...o })
+  it('🔴 뒤에서 도는 셸 명령을 센다 — 종전에는 서브에이전트 카드만 세어 0 이었다', () => {
+    expect(bgRunCount([shell('bash1aa')], [])).toBe(1)
+    expect(bgRunCount([shell('bash1aa'), shell('bash2bb')], [])).toBe(2)
+  })
+  it('끝난 것 · 앞에서 도는 것은 안 센다', () => {
+    expect(bgRunCount([shell('bash1aa', { status: 'done' }), agent('toolu_x1', { bg: false })], [])).toBe(0)
+  })
+  it('같은 서브에이전트를 카드와 목록에서 두 번 세지 않는다', () => {
+    const items = [{ kind: 'subagent', id: 't_toolu_a1', bg: true, status: 'run' }]
+    expect(bgRunCount([agent('toolu_a1', { bg: true })], items)).toBe(1)
+    expect(bgRunCount([agent('toolu_a1', { bg: true }), shell('bash1aa')], items)).toBe(2)
+  })
+  it('목록에 아직 없는 옛 카드(목록이 생기기 전 기록)도 센다', () => {
+    expect(bgRunCount([], [{ kind: 'subagent', id: 't_toolu_old', bg: true, status: 'run' }])).toBe(1)
+    expect(bgRunCount([], [{ kind: 'subagent', id: 't_toolu_old', bg: true, status: 'done' }, { kind: 'text', id: 'x' }])).toBe(0)
   })
 })

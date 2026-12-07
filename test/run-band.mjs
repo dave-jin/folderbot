@@ -94,6 +94,19 @@ try {
   const pill = await until(() => ph.evaluate(() => document.activeElement?.getAttribute('aria-label') === '폴더 찾기' || null))
   out.phone = { pb, pill: !!pill, ok: !!pb && /진행 중/.test(pb.head) && pb.h >= 44 && pb.n === 2 && !!pill }
   await ph.screenshot({ path: join(data, 'phone.png') })
+  // ── ⑤ BG · 뒤에서 도는 셸 명령만 남은 세션 (2026-12-07 Dave «백그라운드에서 도는 작업만 있을때는 진행 중으로 표시가 안되네») ──
+  //    턴은 끝났고(state ≠ running) 서브에이전트도 없는데 셸 하나가 뒤에서 돈다 → 세션 정보 bg 1 · 주황 띠에 그 세션이 선다.
+  //    고치기 전 판에서는 bg 0 이라 띠에서 빠졌다(서브에이전트 카드만 셌다).
+  const sh = await api(`/bots/${club.id}/sessions`, { name: '빌드 뒤에서' })
+  await api(`/sessions/${sh.id}/send`, { text: '셸만 뒤에서' })
+  const info = await until(async () => { const l = await api(`/bots/${club.id}/sessions`); const x = (Array.isArray(l) ? l : l.sessions ?? []).find((y) => y.id === sh.id); return x && x.state !== 'running' && x.lastReplyAt ? x : null }, 60)
+  const pd = await br.newPage({ viewport: { width: 1400, height: 900 }, deviceScaleFactor: 1 })
+  await pd.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
+  await pd.goto(base + `/#bot=${bot.id}&s=${a.id}`); await pd.waitForSelector('.composer .cin', { timeout: 15000 })
+  const inBand = await until(async () => { if (await pd.$(`${band} .cx-more`) && !(await pd.$(`${band} .cx-it[data-sid="${sh.id}"]`))) await pd.click(`${band} .cx-more`).catch(() => {}); return pd.$(`${band} .cx-it[data-sid="${sh.id}"]`) })
+  out.bgShell = { state: info?.state, bg: info?.bg, inBand: !!inBand, ok: !!info && info.bg === 1 && !!inBand }
+  if (SHOTS) await pd.screenshot({ path: join(SHOTS, 'ef-05_맥-레일-셸만-뒤에서.png'), clip: { x: 0, y: 0, width: 420, height: 560 } })
+  await pd.close()
 } catch (e) { out.error = String(e?.stack ?? e); ok = false }
 for (const [k, v] of Object.entries(out)) { if (k === 'error') continue; const g = v.ok ? 'OK  ' : 'FAIL'; if (!v.ok) ok = false; console.log(`${g} ${k} ${JSON.stringify(v)}`) }
 if (out.error) console.log('ERROR', out.error)

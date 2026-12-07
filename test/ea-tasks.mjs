@@ -66,7 +66,8 @@ export async function eaTasks({ base, root, claudeCfg, botId, botAbs, br, check,
   })
   await check('A3 턴이 끝난 뒤에도 멈춘다 — 남은 에이전트와 셸을 하나씩', async () => {
     await until(async () => (await chatOf(S.sid)).info.state !== 'running', '턴 끝', 12000)
-    const c0 = await chatOf(S.sid); must(c0.info.bg === 1 && running(c0.tasks).length === 2, '턴이 끝난 뒤 남은 것이 둘이어야 한다 ' + JSON.stringify({ bg: c0.info.bg, t: c0.tasks.map((t) => [t.name, t.status]) }))
+    // BG(12/7) · 에이전트 1 + 셸 1 = 2 — 셸도 «뒤에서 일하는 중» 으로 센다(옛 판은 1 이라 셸만 남으면 «진행 중» 에서 빠졌다)
+    const c0 = await chatOf(S.sid); must(c0.info.bg === 2 && running(c0.tasks).length === 2, '턴이 끝난 뒤 남은 것이 둘이어야 한다 ' + JSON.stringify({ bg: c0.info.bg, t: c0.tasks.map((t) => [t.name, t.status]) }))
     must((await raw(`/sessions/${S.sid}/tasks/${S.b.taskId}/stop`, {})).status === 200, '턴이 끝난 뒤 에이전트 멈추기')
     await until(async () => (await tasksOf(S.sid)).find((x) => x.id === S.b.id).status === 'stopped', '에이전트 멈춤')
     await until(async () => (await chatOf(S.sid)).items.some((x) => x.kind === 'assistant' && x.text === `멈춤 확인: ${S.b.taskId}`), '멈춘 뒤 봇이 한 번 답한다')

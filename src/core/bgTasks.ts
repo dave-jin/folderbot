@@ -186,6 +186,19 @@ export function closeRunningTasks(tasks: BgTask[], now: number, note: string): {
   return { tasks: changed.length ? capTasks(out) : tasks, changed }
 }
 
+/**
+ * BG · **턴 밖에서 아직 도는 일의 수** — 세션 정보의 `bg` 가 이 값이다(상황판 «진행 중» 띠 · 세션 창 «일하는 중» 탭 · 레일 점 · 절전 막기).
+ * 🔴 (2026-12-07 Dave: *«백그라운드에서 도는 작업만 있을때는 진행 중으로 표시가 안되네»*) — 종전에는 대화 속 `subagent` 카드만 세서
+ *    뒤에서 도는 **셸 명령**(`run_in_background` Bash)만 남으면 0 이었다. 그래서 띠에서 빠지고, 워커가 절전으로 내려가 명령째 죽을 수 있었다.
+ *    맡긴 일 목록(셸·에이전트 모두)을 정본으로 세고, 목록에 없는 옛 카드(목록이 생기기 전 기록)만 덧센다. 같은 에이전트를 두 번 세지 않는다.
+ */
+export function bgRunCount(tasks: readonly BgTask[] | undefined, items: readonly { kind: string; id: string; bg?: boolean; status?: string }[]): number {
+  const run = (tasks ?? []).filter((t) => t.status === 'run' && t.bg)
+  const known = new Set((tasks ?? []).flatMap((t) => [t.id, t.toolUseId].filter(Boolean) as string[]))
+  const old = items.filter((it) => it.kind === 'subagent' && it.bg && it.status === 'run' && !known.has(it.id.replace(/^t_/, ''))).length
+  return run.length + old
+}
+
 /** 화면의 두 묶음 — «도는 중» 은 시작한 순서대로, «끝남» 은 방금 끝난 것이 위로 */
 export function groupTasks(tasks: readonly BgTask[]): { running: BgTask[]; finished: BgTask[] } {
   const running = tasks.filter((t) => t.status === 'run').sort((a, b) => a.startedAt - b.startedAt)
