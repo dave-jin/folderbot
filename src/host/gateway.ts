@@ -24,6 +24,7 @@ import { bindAddresses, tailnetInfo, tailnetInfoCached } from './tailnet'
 import { StaticCache, pickEncoding } from './staticCache'
 import { chatVer } from '../core/chatVer'
 import { etagHit, ifRangeOk, parseRange, rawEtag } from './rawServe'
+import { withDocLinkScript } from '../core/docLink'
 import { pipeline } from 'node:stream'
 import { mark, routeLabel, slowSince } from './slow'
 import { saveConfig } from './paths'
@@ -1049,10 +1050,13 @@ export class Gateway {
       /** DA · 원본 — 판 표식으로 «그대로면 304» · 조각(Range)으로 큰 PDF 첫 쪽부터 (`rawServe.ts` 머리말) */
       if (sub === 'raw') {
         const abs = resolveNFDeep('/', guard(roots(bot), join(bot.abs, url.searchParams.get('rel') ?? '')).slice(1)); if (!exists(abs)) return json(404, { error: 'none' })
-        const st = statSync(abs); const tag = rawEtag(st.size, st.mtimeMs)
-        const ct = mime(abs)
-        const head: Record<string, string> = { 'content-type': ct, 'cache-control': 'private, no-cache', etag: tag, 'last-modified': new Date(st.mtimeMs).toUTCString(), 'accept-ranges': 'bytes', ...rawGuard(ct) }
+        const st = statSync(abs); const ct = mime(abs)
+        /** DL · 문서 칸 틀(`nav=1`)로 여는 html 에만 링크 스크립트를 끼운다 — 받기·«이 기기에서 열기» 주소는 원본 그대로 (`core/docLink.ts`) */
+        const nav = url.searchParams.get('nav') === '1' && /^text\/html\b/i.test(ct) && st.size <= 8 * 1024 * 1024
+        const tag = nav ? rawEtag(st.size, st.mtimeMs).replace(/"$/, '-n"') : rawEtag(st.size, st.mtimeMs)
+        const head: Record<string, string> = { 'content-type': ct, 'cache-control': 'private, no-cache', etag: tag, 'last-modified': new Date(st.mtimeMs).toUTCString(), ...(nav ? {} : { 'accept-ranges': 'bytes' }), ...rawGuard(ct) }
         if (etagHit(req.headers['if-none-match'], tag)) { res.writeHead(304, head); res.end(); return }
+        if (nav) { const b = Buffer.from(withDocLinkScript(readFileSync(abs, 'utf8')), 'utf8'); res.writeHead(200, { ...head, 'content-length': String(b.length) }); res.end(req.method === 'HEAD' ? undefined : b); return }
         const ir = req.headers['if-range']
         const rg = ifRangeOk(Array.isArray(ir) ? ir[0] : ir, tag, st.mtimeMs) ? parseRange(req.headers.range, st.size) : null   // 바뀐 파일이면 조각 대신 전체
         // ⚠ pipeline — 크롬 PDF 보기가 받다 끊으면 읽던 파일을 닫고, 그새 파일이 지워져도 호스트가 죽지 않는다

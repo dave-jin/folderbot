@@ -25,6 +25,7 @@ import { Md } from './Sheets'
 import { Float, anchorOf, type Anchor } from './Float'
 import { fmtTime, useStore } from './store'
 import { openOnThisDevice, useLocalSettings, vaultRelOf } from './localOpen'
+import { docLinkRel } from '../core/docLink'
 import { cacheWriter, dropDoc, readDoc, writeDoc, type DocRec } from './cache'
 import { openTab, replaceTab, type DocTab } from '../core/docTabs'
 import { errText } from './errText'
@@ -351,6 +352,26 @@ export function DocPane({ bot, docs, filesTick, onTalk, onHide, wide, onWide, on
   const isMd = /\.(md|markdown|txt)$/i.test(rel ?? '')
   const outside = !!rel && rel.startsWith('../')
   const vaultRel = rel ? vaultRelOf(bot.rel, rel) : ''
+  /**
+   * DL · 격리 틀 안 html 의 상대 링크 → 문서 칸 탭 (2026-12-08 Dave «바로 열리게 해줘» · `core/docLink.ts`).
+   * 틀이 보낸 말은 **이 틀에서 온 것**이고 **사람이 틀을 누른 뒤**(틀에 초점)일 때만 받는다 — 틀 속 스크립트가 혼자 탭을 열지 못하게.
+   * 경로는 `docLinkRel` 이 볼트 안으로만 푼다. 탭은 고정으로 연다 — 미리보기로 열면 대시보드 탭이 그 파일로 바뀌어 돌아갈 데가 없다.
+   */
+  const hRef = useRef<HTMLIFrameElement | null>(null)
+  const htmlRel = doc?.kind === 'html' && rel ? rel : null
+  useEffect(() => {
+    if (!htmlRel) return
+    const on = (e: MessageEvent) => {
+      const f = hRef.current
+      if (!f || e.source !== f.contentWindow || document.activeElement !== f) return
+      const d = e.data as { fb?: unknown; href?: unknown } | null
+      if (!d || d.fb !== 'open' || typeof d.href !== 'string') return
+      const to = docLinkRel(bot.rel, htmlRel, d.href)
+      if (to) docs.open(to, true); else say('이 링크는 볼트 밖이라 문서 칸에서 못 열어요')
+    }
+    window.addEventListener('message', on)
+    return () => window.removeEventListener('message', on)
+  }, [htmlRel, bot.rel, docs, say])
   /** 이 문서를 클립보드로 — 화면에 보이는 것을 준다(글은 고치던 `draft`, 잘렸으면 그렇다고 말한다) */
   const copyDoc = () => {
     if (!rel || !doc) return
@@ -442,7 +463,7 @@ export function DocPane({ bot, docs, filesTick, onTalk, onHide, wide, onWide, on
               그 안의 스크립트가 볼트를 읽거나 우리 화면을 만지지 못하게 가둔다.
               ⛔ `allow-same-origin` 을 주지 않는다 — 주는 순간 샌드박스가 사실상 없는 것과 같다. */}
           <div className="hbar"><span className="dots"><i /><i /><i /></span><span className="addr mono">{rel.split('/').pop()}</span></div>
-          <iframe className="hframe" sandbox="allow-scripts allow-popups" src={raw(rel)} title={rel} />
+          <iframe ref={hRef} key={rel} className="hframe" sandbox="allow-scripts allow-popups" src={`${raw(rel)}&nav=1`} title={rel} />
         </div>
       : doc.kind === 'pdf' ? <iframe className="dbody" style={{ padding: 0, border: 0, background: '#fff' }} src={raw(rel)} />
       /* 영상·음성 (2026-11-12) — 종전에는 «미리보기 없음» 이었다. 원본 응답이 조각(Range)을 주므로 넘겨 보기가 된다 · 폰은 `playsInline` 이 없으면 전체 화면으로 튄다 */

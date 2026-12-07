@@ -12,6 +12,8 @@
  *   O8 폰 — «폴더» 탭의 «한 장» → «문서» 탭에 한 줄기로 · [묻기] 32px · 줄 44px · [묻기] 는 «채팅» 탭으로 넘어가며 덩이가 붙는다
  *   O9 오케스트레이터에는 «한 장» 이 없다
  *   O10 명령 팔레트(⌘P)의 «이 폴더 개요 한 장» 으로도 열린다 · 다시 열어도 탭은 하나
+ *   O11 폴더 맨 위 index.html 이 있으면 개요 머리 [index.html] → 문서 칸 (IX)
+ *   O12 문서 칸 html 안 상대 링크 → 그 파일을 문서 칸 탭으로 · «← 볼트 홈» 도 (DL)
  *
  * 제 호스트를 따로 띄운다(임시 볼트 · 제 포트 · 인증 끔). 스모크가 불러 쓰고(`overviewPage`), 혼자서도 돈다(`node test/overview-page.mjs` · 먼저 `npm run build`).
  */
@@ -274,6 +276,65 @@ export async function overviewPage({ br, check, port = 7489, shots = '' }) {
         await ph.tap('.panel .ovw .oh .oboard'); await ph.waitForSelector('.col.doc iframe.hframe', { timeout: 6000 }); await wait(300)
         must((await ph.evaluate(() => document.querySelector('.tabbar .tb.on')?.dataset.tab)) === 'doc', '폰에서 «문서» 탭으로 안 넘어갔다')
         if (shots) await ph.screenshot({ path: join(shots, 'ov-11-index-html-phone.png') })
+        must(!errs.length, '화면 오류 ' + errs.join(' | '))
+      } finally { await ctx.close() }
+    })
+
+    // DL · 12/8 Dave «바로 열리게 해줘» — 대시보드 안 파일 링크 · «← 볼트 홈» 이 문서 칸에서 열린다(종전에는 `…/raw?rel=` 기준으로 풀려 죽어 있었다)
+    await check('O12 문서 칸 html 안 상대 링크 — 파일 링크(새 창 표시 포함)는 그 파일을 문서 칸 탭으로 · «← 볼트 홈»(../../index.html) 도 · 거기서 다시 폴더로 · 새 창 안 뜸 · 바깥 주소는 그대로 · 받기 주소엔 스크립트 없음 · 폰도', async () => {
+      const enc = (p) => p.split('/').map(encodeURIComponent).join('/')
+      writeFileSync(join(abs, 'index.html'), `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>대시보드</title></head><body><h1 id="b">폴더 대시보드 시험</h1><a id="f" href="${enc('01_기획/기획안.md')}" target="_blank">기획안</a> <a id="home" href="../../index.html">← 볼트 홈</a> <a id="ext" href="https://example.invalid/" target="_blank">바깥</a> <a id="auto" href="auto.html">저절로</a></body></html>`)
+      writeFileSync(join(abs, 'auto.html'), `<!doctype html><html><head><meta charset="utf-8"></head><body><h1 id="a">저절로 시험</h1><script>setTimeout(function(){parent.postMessage({fb:'open',href:'readme.md'},'*')},300)</script></body></html>`)
+      writeFileSync(join(root, 'index.html'), `<!doctype html><html><head><meta charset="utf-8"></head><body><h1 id="v">볼트 홈 시험</h1><a id="back" href="${enc(REL + '/index.html')}">강의 폴더</a></body></html>`)
+      const rawOf = (q) => fetch(`${base}/api/bots/${bot.id}/raw?rel=index.html${q}`).then((r) => r.text())
+      const [plain, nav] = await Promise.all([rawOf(''), rawOf('&nav=1')])
+      must(!/fb:'open'/.test(plain) && /fb:'open'/.test(nav) && nav.indexOf("fb:'open'") < nav.indexOf('<meta'), '받기 주소에 스크립트가 끼었거나 문서 칸 주소에 안 끼었다 ' + JSON.stringify({ plain: plain.length, nav: nav.length }))
+      const d = await br.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }); const derrs = []; d.on('pageerror', (e) => derrs.push(e.message))
+      const frameOf = () => d.frameLocator('.docwrap iframe.hframe')
+      const docState = () => d.evaluate(() => ({ title: document.querySelector('.docwrap iframe.hframe')?.getAttribute('title') ?? null, tab: document.querySelector('.docwrap .tabs .tab.on')?.getAttribute('data-rel') ?? null, tabs: [...document.querySelectorAll('.docwrap .tabs .tab')].map((t) => t.getAttribute('data-rel')), text: document.querySelector('.docwrap')?.textContent ?? '' }))
+      try {
+        await d.addInitScript(() => { if (window !== window.top) return; localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
+        await d.goto(`${base}/#bot=${bot.id}&s=${s1.id}`); await d.waitForSelector('.panel .ovw .oh .oboard', { timeout: 10000 }); await wait(200)
+        await d.click('.panel .ovw .oh .oboard'); await d.waitForSelector('.docwrap iframe.hframe', { timeout: 6000 })
+        must(/nav=1/.test(await d.getAttribute('.docwrap iframe.hframe', 'src')), '문서 칸 틀이 nav=1 주소를 안 쓴다')
+        await frameOf().locator('#b').waitFor({ timeout: 4000 })
+        const pages0 = d.context().pages().length
+        await frameOf().locator('#f').click()
+        await until(async () => (await docState()).tab === '01_기획/기획안.md', '파일 링크 → 기획안.md 탭')
+        await wait(300); must(d.context().pages().length === pages0, '파일 링크가 새 창을 띄웠다')
+        if (shots) await d.screenshot({ path: join(shots, 'ov-12-링크-파일-desktop.png') })
+        await d.click('.docwrap .tabs .tab[data-rel="index.html"]'); await frameOf().locator('#home').waitFor({ timeout: 4000 })
+        await frameOf().locator('#home').click()
+        await until(async () => (await docState()).title === '../../index.html', '«← 볼트 홈» → 볼트 맨 위 index.html')
+        must((await frameOf().locator('#v').textContent({ timeout: 4000 })) === '볼트 홈 시험', '볼트 홈 내용')
+        if (shots) await d.screenshot({ path: join(shots, 'ov-12-볼트-홈-desktop.png') })
+        await frameOf().locator('#back').click()
+        await until(async () => (await docState()).title === 'index.html', '볼트 홈 → 이 폴더 index.html(봇 기준 경로로)')
+        const st = await docState()
+        must(st.tabs.filter((t) => t === 'index.html').length === 1, '같은 대시보드 탭이 둘 ' + JSON.stringify(st.tabs))
+        // 바깥 주소는 가로채지 않는다 — 문서 칸 탭이 늘지 않는다
+        const n0 = st.tabs.length; await frameOf().locator('#ext').click({ modifiers: [] }).catch(() => {}); await wait(500)
+        must((await docState()).tabs.length === n0, '바깥 주소 링크가 문서 칸 탭을 열었다')
+        // 사람이 안 눌렀는데 틀 속 스크립트가 혼자 «열어 달라» 고 하면 받지 않는다(새로 연 html 은 초점이 없다)
+        await frameOf().locator('#auto').click()
+        await until(async () => (await docState()).title === 'auto.html', '«저절로» 링크 → auto.html')
+        await frameOf().locator('#a').waitFor({ timeout: 4000 }); await wait(900)
+        must(!(await docState()).tabs.includes('readme.md'), '틀 속 스크립트가 혼자 readme.md 탭을 열었다')
+        must(!derrs.length, '화면 오류 ' + derrs.join(' | '))
+      } finally { await d.close() }
+      const ctx = await br.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true })
+      const ph = await ctx.newPage(); const errs = []; ph.on('pageerror', (e) => errs.push(e.message))
+      try {
+        await ph.addInitScript(() => { if (window !== window.top) return; localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
+        await ph.goto(`${base}/#bot=${bot.id}&s=${s1.id}`); await ph.waitForSelector('.tabbar', { timeout: 10000 }); await wait(500)
+        await ph.click('.tabbar [data-tab="files"]'); await ph.waitForSelector('.panel .ovw .oh .oboard', { timeout: 6000 })
+        await ph.tap('.panel .ovw .oh .oboard'); await ph.waitForSelector('.col.doc iframe.hframe', { timeout: 6000 })
+        const pf = ph.frameLocator('.col.doc iframe.hframe'); await pf.locator('#f').waitFor({ timeout: 4000 })
+        await pf.locator('#f').tap()
+        await until(async () => (await ph.evaluate(() => document.querySelector('.col.doc .tabs .tab.on')?.getAttribute('data-rel'))) === '01_기획/기획안.md', '폰 — 파일 링크 → 기획안.md')
+        must((await ph.evaluate(() => document.querySelector('.tabbar .tb.on')?.dataset.tab)) === 'doc', '폰에서 «문서» 탭을 벗어났다')
+        await until(async () => /기획/.test(await ph.evaluate(() => document.querySelector('.col.doc .dbody')?.textContent ?? '')), '폰 — 기획안.md 내용')
+        if (shots) await ph.screenshot({ path: join(shots, 'ov-12-링크-파일-phone.png') })
         must(!errs.length, '화면 오류 ' + errs.join(' | '))
       } finally { await ctx.close() }
     })
