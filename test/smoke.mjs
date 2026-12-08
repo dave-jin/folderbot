@@ -2327,6 +2327,49 @@ try {
           const v = await mp.evaluate(() => { const c = document.querySelector('.composer .cin'); c.innerHTML = '정리:<div>• 하나</div><div>• 둘</div><span>셋<br>넷</span><ul><li>목록</li></ul>'; c.dispatchEvent(new Event('input', { bubbles: true })); return c.dataset.value })
           if (v !== '정리:\n• 하나\n• 둘\n셋\n넷\n- 목록') fail('🔴 BM-1: 입력창이 줄바꿈을 잃는다 ' + JSON.stringify(v))
           await mp.evaluate(() => { const c = document.querySelector('.composer .cin'); c.innerHTML = ''; c.dispatchEvent(new Event('input', { bubbles: true })) })
+          /**
+           * 🔴 **TP-1 · 폰 한글 입력 — 내가 친 글자가 돌아와도 입력칸을 다시 그리지 않는다** (2026-12-08 Dave: «모바일화면에서 채팅 입력시
+           *    타이핑 오류가 많이 나. 원치 않는 텍스트가 입력되거나 자모분리가 간헐적으로 일어나거나 입력 후 커서 위치가 어그러지는 등»).
+           *    iPhone 한국어 키보드는 조합 신호를 안 보내 «조합 중 보호» 가 안 켜진다(WebKit 274700). 그래서 입력마다 우리 그리기가
+           *    ① 끝 자리표 <br> 을 떼거나 ② 감싼 줄(<div>)을 보고 칸 전체를 갈아끼웠다 — 키보드가 쥔 음절이 끊긴다.
+           *    ③ 감싼 글 안의 커서를 그 요소 맨 앞으로 셌다 — 고르개·다음 그리기가 엉뚱한 자리를 쓴다.
+           *    고치기 전 판에서 셋 다 빨갛다(① BR 제거 1건 · ② div 사라짐 · ③ @ 고르개 안 뜸).
+           */
+          {
+            const r1 = await mp.evaluate(async () => {
+              const c = document.querySelector('.composer .cin'); c.focus()
+              document.execCommand('insertText', false, '가'); c.dispatchEvent(new Event('input', { bubbles: true }))
+              await new Promise((r) => setTimeout(r, 60))
+              // ⇧⏎ 과 같은 모양: 글 끝 줄바꿈 + 자리표 <br>
+              c.innerHTML = '가\n<br>'; const t = c.firstChild; const sel = getSelection(); const rg = document.createRange(); rg.setStart(t, 2); rg.collapse(true); sel.removeAllRanges(); sel.addRange(rg)
+              c.dispatchEvent(new Event('input', { bubbles: true })); await new Promise((r) => setTimeout(r, 60))
+              const removed = []; const mo = new MutationObserver((ms) => { for (const m of ms) for (const n of m.removedNodes) removed.push(n.nodeName) }); mo.observe(c, { childList: true, subtree: true })
+              document.execCommand('insertText', false, '나')   // iOS 처럼 조합 신호 없이 글자만 들어온다
+              await new Promise((r) => setTimeout(r, 80)); mo.disconnect()
+              return { removed, v: c.dataset.value }
+            })
+            if (r1.removed.length || r1.v !== '가\n나') fail('🔴 TP-1: 글자를 친 직후 우리 코드가 입력칸 노드를 뗐다(키보드 음절이 끊긴다) ' + JSON.stringify(r1))
+            const r2 = await mp.evaluate(async () => {
+              const c = document.querySelector('.composer .cin')
+              c.innerHTML = 'ab<div>cd</div>'; const t = c.querySelector('div').firstChild; const sel = getSelection(); const rg = document.createRange(); rg.setStart(t, 1); rg.collapse(true); sel.removeAllRanges(); sel.addRange(rg)
+              c.dispatchEvent(new Event('input', { bubbles: true })); await new Promise((r) => setTimeout(r, 80))
+              return { div: !!c.querySelector('div'), v: c.dataset.value }
+            })
+            if (!r2.div || r2.v !== 'ab\ncd') fail('🔴 TP-1: 키보드가 감싸 넣은 줄을 보고 입력칸을 통째로 다시 그렸다 ' + JSON.stringify(r2))
+            await mp.evaluate(async () => {
+              const c = document.querySelector('.composer .cin')
+              c.innerHTML = 'ab<span>cd</span>ef'; const t = c.querySelector('span').firstChild; const sel = getSelection(); const rg = document.createRange(); rg.setStart(t, 1); rg.collapse(true); sel.removeAllRanges(); sel.addRange(rg)
+              c.dispatchEvent(new Event('input', { bubbles: true })); await new Promise((r) => setTimeout(r, 60))
+              document.execCommand('insertText', false, ' @')
+            }); await wait(250)
+            const r3 = await mp.evaluate(() => ({ v: document.querySelector('.composer .cin').dataset.value, pop: !![...document.querySelectorAll('.cpop .h')].find((h) => /이 폴더/.test(h.textContent)) }))
+            if (r3.v !== 'abc @def' || !r3.pop) fail('🔴 TP-1: 감싼 글 안의 커서를 잘못 세서 @ 고르개가 안 뜬다 ' + JSON.stringify(r3))
+            const ac = await mp.$eval('.composer .cin', (e) => [e.getAttribute('autocorrect'), e.getAttribute('autocapitalize'), e.getAttribute('spellcheck')].join(','))
+            if (ac !== 'off,off,false') fail('TP-1: 입력칸 자동 수정이 켜져 있다 ' + ac)
+            await mp.keyboard.press('Escape')
+            await mp.evaluate(() => { const c = document.querySelector('.composer .cin'); c.innerHTML = ''; c.dispatchEvent(new Event('input', { bubbles: true })) }); await wait(100)
+            if (!r1.removed.length && r2.div && r3.pop) ok('TP-1 폰 한글 입력 — 친 글자가 돌아와도 입력칸 노드를 안 뗌 · 감싼 줄을 통째로 다시 그리지 않음 · 감싼 글 안 커서를 바르게 셈 · 자동 수정 끔')
+          }
           // BM-1·2 내 말 = 마크다운 · 링크 파비콘 · HTML 은 글자로 · ~ 하나는 글자 · @칩 제자리
           const fileAbs = join(root, '3. Area/제품_Rondo/CLAUDE.md')
           const msg = '확인: **굵게** 와 3~4일, 5~6명\n- 하나\n- 둘\n링크 https://example.com/a 끝\n<img src=x onerror="window.__xss=1"> @CLAUDE.md 보세요\n\n첨부 파일 (읽어서 참고해):\n- ' + fileAbs

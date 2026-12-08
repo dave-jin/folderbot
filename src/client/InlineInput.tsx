@@ -79,21 +79,26 @@ export function serialize(el: HTMLElement): string {
   return out
 }
 
-/** 캐럿의 글자열 자리 — 앞에 있는 노드들의 길이를 더한다 */
+/**
+ * 캐럿의 글자열 자리.
+ * 🔴 **TP-1 · `serialize` 와 같은 셈으로 센다** (2026-12-08 Dave: «입력 후 커서 위치가 어그러지는 등»).
+ *    종전에는 맨 위 노드만 훑어서 ① 캐럿이 `<span>`·`<div>` 로 감싼 글 안에 있으면 그 요소의 **맨 앞**으로 셌고
+ *    ② 칸 자체를 가리키는 오프셋 0(첫 칩 앞)은 **글 끝**으로 셌다. iPhone 키보드·받아쓰기·붙여넣기가 글을 감싸 넣으면
+ *    다음 그리기에서 커서가 엉뚱한 자리로 튀었다. 이제 칸 머리부터 캐럿까지를 떼어 `serialize` 로 센다 — 두 셈이 어긋날 수 없다.
+ *    끝의 `<br>` 은 serialize 가 자리표로 보고 빼므로, 뒤에 표지 한 자를 붙여 세고 뺀다.
+ */
 function caretOf(el: HTMLElement): number {
   const sel = window.getSelection()
   if (!sel || !sel.rangeCount) return serialize(el).length
   const r = sel.getRangeAt(0)
   if (!el.contains(r.startContainer)) return serialize(el).length
-  let pos = 0
-  for (const n of Array.from(el.childNodes)) {
-    if (n === r.startContainer) return pos + r.startOffset
-    if (n.contains(r.startContainer)) return pos + (n.nodeType === Node.TEXT_NODE ? r.startOffset : 0)
-    if (n.nodeType === Node.TEXT_NODE) pos += (n.textContent ?? '').length
-    else if (n instanceof HTMLElement) pos += n.dataset.chip !== undefined ? n.dataset.chip.length + 1 : n.tagName === 'BR' ? 1 : (n.textContent ?? '').length
-    if (r.startContainer === el && Array.from(el.childNodes).indexOf(n) === r.startOffset - 1) return pos
-  }
-  return pos
+  const head = document.createRange(); head.setStart(el, 0); head.setEnd(r.startContainer, r.startOffset)
+  const box = document.createElement('div'); box.appendChild(head.cloneContents())
+  // 표지는 가장 안쪽 마지막 요소 안에 둔다 — 블록 뒤에 두면 serialize 가 줄바꿈을 하나 더 센다
+  let host: Node = box
+  while (host.lastChild instanceof HTMLElement && host.lastChild.dataset.chip === undefined && host.lastChild.tagName !== 'BR') host = host.lastChild
+  host.appendChild(document.createTextNode('\u0001'))
+  return serialize(box).length - 1
 }
 
 /** 노드 길이 — 글자열에서 몇 자인가(칩은 `@이름`) */
@@ -199,6 +204,16 @@ const same = (a: { t: string; s: string }[], b: { t: string; s: string }[]) => a
 export const InlineInput = forwardRef<InlineInputHandle, Props>(function InlineInput({ value, chips, placeholder, className, onChange, onCaret, onKeyDown, onFocus, onChipClick, onAdopt }, ref) {
   const el = useRef<HTMLDivElement>(null)
   const composing = useRef(false)
+  /**
+   * 🔴 **TP-1 · 내가 방금 올려 보낸 값** (2026-12-08 Dave: «모바일에서 채팅 입력시 … 자모분리가 간헐적으로 일어나거나»).
+   *    iPhone(과 맥 Safari)의 한국어 키보드는 조합 신호(compositionstart/end)를 **보내지 않는다**(WebKit 274700) — 그래서
+   *    아래 `composing` 보호는 아이폰에서 한 번도 켜지지 않았고, 글자마다 `input → onChange → setText → render` 가 돌았다.
+   *    render 는 «구조가 같으면 손대지 않는다» 였지만 그 자리에서도 끝 자리표(`ensureTail`)를 떼고 붙였고, 키보드·받아쓰기가
+   *    글을 `<span>`·`<div>` 로 감싸 넣으면 구조가 «다르다» 로 보여 칸 전체를 다시 그렸다. 키보드가 쥐고 있던 음절이 끊겨
+   *    자모가 갈라지고, 글자가 두 번 들어가고, 커서가 튀었다. 이제 **돌아온 값이 내가 보낸 그대로면 DOM 을 건드리지 않는다.**
+   *    다시 그리기는 값이 바깥에서 바뀌었을 때(고르개·초안·보내고 비우기)만 한다.
+   */
+  const lastEmitted = useRef<string | null>(null)
   const roots = useRef<Map<HTMLElement, Root>>(new Map())
   const latest = useRef({ value, chips, onChange, onCaret, onChipClick, onAdopt }); latest.current = { value, chips, onChange, onCaret, onChipClick, onAdopt }
 
@@ -212,7 +227,15 @@ export const InlineInput = forwardRef<InlineInputHandle, Props>(function InlineI
   const render = () => {
     const e = el.current; if (!e || composing.current) return
     const want = tokens(latest.current.value, latest.current.chips)
-    const chipsChanged = Array.from(e.querySelectorAll<HTMLElement>('[data-chip]')).some((c) => { const info = latest.current.chips[c.dataset.chip ?? '']; return !info || c.dataset.busy !== (info.busy ? '1' : '') || (c.dataset.th ?? '') !== (info.thumb ?? '') })
+    const domChips = Array.from(e.querySelectorAll<HTMLElement>('[data-chip]'))
+    const chipsChanged = domChips.some((c) => { const info = latest.current.chips[c.dataset.chip ?? '']; return !info || c.dataset.busy !== (info.busy ? '1' : '') || (c.dataset.th ?? '') !== (info.thumb ?? '') })
+    // TP-1 · 내가 보낸 값이 그대로 돌아왔고 칩도 그대로면 끝 — 자리표도 떼지 않는다(지우기 다음 넣기 사이에 옆 노드가 바뀌면 키보드가 낡은 자리에 쓴다).
+    //   끝이 줄바꿈인데 자리표가 없을 때만 붙인다(그래야 빈 끝 줄이 보인다) — 붙이기는 커서 옆 노드를 바꾸지 않는다
+    if (!chipsChanged && latest.current.value === lastEmitted.current && domChips.length === want.filter((t) => t.t === 'chip').length) {
+      const last = e.lastChild
+      if (last && last.nodeType === Node.TEXT_NODE && (last.textContent ?? '').endsWith('\n')) e.appendChild(document.createElement('br'))
+      return
+    }
     if (!chipsChanged && same(structure(e), want)) { e.dataset.value = latest.current.value; ensureTail(e); return }
     const want2 = wantCaret.current; wantCaret.current = null
     const pos = want2 ?? (document.activeElement === e ? caretOf(e) : -1)
@@ -311,7 +334,7 @@ export const InlineInput = forwardRef<InlineInputHandle, Props>(function InlineI
     wantCaret.current = at.s
     latest.current.onChange(v.slice(0, at.s) + v.slice(at.e), at.s)
   }
-  const emit = () => { const e = el.current; if (!e) return; const t = serialize(e); e.dataset.value = t; latest.current.onChange(t, caretOf(e)) }
+  const emit = () => { const e = el.current; if (!e) return; const t = serialize(e); e.dataset.value = t; lastEmitted.current = t; latest.current.onChange(t, caretOf(e)) }
   const insertText = (s: string) => {
     const e = el.current; if (!e) return
     const sel = window.getSelection(); if (!sel || !sel.rangeCount || !e.contains(sel.getRangeAt(0).startContainer)) { e.focus(); placeCaret(e, serialize(e).length) }
@@ -333,7 +356,9 @@ export const InlineInput = forwardRef<InlineInputHandle, Props>(function InlineI
    */
   const nlAfterCompose = useRef(false)
 
-  return <div ref={el} className={`cin ${className ?? ''}`} contentEditable suppressContentEditableWarning role="textbox" aria-multiline="true" data-placeholder={placeholder ?? ''} data-value={value}
+  return <div ref={el} className={`cin ${className ?? ''}`} contentEditable suppressContentEditableWarning role="textbox" aria-multiline="true"
+    // TP-1 · iOS 자동 수정·첫 글자 대문자는 키보드가 쓴 글을 뒤늦게 바꿔 넣는다(insertReplacementText) — «원치 않는 글자» 의 한 갈래
+    autoCorrect="off" autoCapitalize="off" spellCheck={false} data-placeholder={placeholder ?? ''} data-value={value}
     onInput={emit}
     onDragOver={(ev) => {
       if (!ev.dataTransfer.types.includes(CHIP_MIME)) return
