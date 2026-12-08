@@ -35,6 +35,7 @@ contextBridge.exposeInMainWorld('folderbotDesktop', {
     pick: () => ipcRenderer.invoke('fb:local-pick'),
     // M · 복사 · 진행 있는 받기 · 캐시
     copyImage: (a) => ipcRenderer.invoke('fb:local-copy-image', a),
+    clipPeek: () => ipcRenderer.invoke('fb:clip-peek'),   /* TP-6 · 클립보드 흐린 칩 — 새로 복사한 글·그림(비밀 복사는 secret) */
     copyDiag: (p) => ipcRenderer.invoke('fb:copy-diag', p),   /* 복사 진단 — 어디서 죽는지 글로 (2026-09-21) */
     copyFiles: (paths) => ipcRenderer.invoke('fb:local-copy-files', paths),
     fetch: (id, url, hostName, rel) => ipcRenderer.invoke('fb:local-fetch', id, url, hostName, rel),

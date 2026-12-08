@@ -49,6 +49,13 @@ if (at('--output-format') === 'text') {
       setTimeout(() => { process.stdout.write('요약:\n- 검사 셋 모두 통과\n- 남은 일 없음 · 배포는 Dave 결정\n'); process.exit(0) }, 1500)
       return
     }
+    // TP-5 · 할 일 프롬프트(`todoPromptLLM.ts`) — 0.8초 뒤 «지시문:» 머리를 단 한 줄(화면이 «만드는 중» 을 보이는지 · 호스트가 머리를 걷는지)
+    if (inp.startsWith('[[folderbot:todo-prompt]]')) {
+      const t = /\[할 일\] (.*)/.exec(inp)?.[1] ?? ''
+      if (/프롬프트실패/.test(inp)) { process.stderr.write('boom\n'); process.exit(1) }
+      setTimeout(() => { process.stdout.write(`지시문: 스모크 지시문 — «${t}» 를 해 줘.\n`); process.exit(0) }, 800)
+      return
+    }
     const q =(/\[질문\] (.*)/.exec(inp)?.[1] ?? '').slice(0, 8)
     if (/제목실패/.test(inp)) { process.stderr.write('boom\n'); process.exit(1) }
     process.stdout.write(`제목: “요약 ${q}”\n`); process.exit(0)

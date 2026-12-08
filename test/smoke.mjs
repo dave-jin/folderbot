@@ -2344,8 +2344,12 @@ try {
               c.innerHTML = '가\n<br>'; const t = c.firstChild; const sel = getSelection(); const rg = document.createRange(); rg.setStart(t, 2); rg.collapse(true); sel.removeAllRanges(); sel.addRange(rg)
               c.dispatchEvent(new Event('input', { bubbles: true })); await new Promise((r) => setTimeout(r, 60))
               const removed = []; const mo = new MutationObserver((ms) => { for (const m of ms) for (const n of m.removedNodes) removed.push(n.nodeName) }); mo.observe(c, { childList: true, subtree: true })
-              document.execCommand('insertText', false, '나')   // iOS 처럼 조합 신호 없이 글자만 들어온다
-              await new Promise((r) => setTimeout(r, 80)); mo.disconnect()
+              /* iOS(WebKit) 처럼 — 조합 신호 없이 글자가 앞 글 노드에 붙고 끝 자리표 <br> 은 남는다. 그다음 input 만 온다.
+                 ⚠ execCommand('insertText') 를 쓰면 **Chromium 자신이** pre-wrap 칸의 끝 <br> 을 뗀다(우리 코드 없는 빈 칸에서도 · 12/8 실측) —
+                 그러면 우리 코드를 재는 게 아니라 브라우저를 잰다. 그래서 WebKit 이 하는 모양을 손으로 만든다. 옛 판은 여기서 친 «나» 를 잃는다(값 «가\n»). */
+              t.appendData('나'); { const s2 = getSelection(); const r2 = document.createRange(); r2.setStart(t, 3); r2.collapse(true); s2.removeAllRanges(); s2.addRange(r2) }
+              c.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: '나' }))
+              await new Promise((r) => setTimeout(r, 120)); mo.disconnect()
               return { removed, v: c.dataset.value }
             })
             if (r1.removed.length || r1.v !== '가\n나') fail('🔴 TP-1: 글자를 친 직후 우리 코드가 입력칸 노드를 뗐다(키보드 음절이 끊긴다) ' + JSON.stringify(r1))
@@ -2514,11 +2518,15 @@ try {
             if (!tg || !tg.a.grid || tg.a.tbl || tg.z.grid || !tg.z.tbl || tg.z.cells !== 3 || tg.z.head.length !== 4 || !/추천/.test(tg.z.head[1] ?? '') || tg.a.t === tg.z.t || !tg.back) fail('🔴 그림 블록: «표로 보기» 가 그림과 표를 오가지 않는다 ' + JSON.stringify(tg))
             // ③ 미니 창 — 눌러서 연다
             await mp.evaluate(() => document.querySelector('.mcard.mc-html')?.scrollIntoView({ block: 'center' })); await wait(200)
+            // 높이는 키보드가 닫힌 판에서 잰다 — 앞 단계가 입력칸에 초점을 남겼으면 `kb` 판(머리줄·탭 숨김)이라 대화 높이가 97px 다르다(2026-12-08 실측)
+            await mp.evaluate(() => document.activeElement?.blur?.()); await wait(800)
             const gap0 = await mp.evaluate(() => { const sc = document.querySelector('.chat-scroll'); return sc ? sc.scrollHeight : 0 })
+            // 🔴 TP · 키보드가 떠 있는 채(입력칸 초점) 누른다 — 누르는 순간 `kb` 가 풀려 머리줄이 돌아오면 대화가 44px 밀려 누름이 빗나갔다(고치기 전 판 재현 · 2026-12-08)
+            await mp.focus('.composer .cin'); await wait(300)
             await mp.click('.mcard.mc-html .mc-run')
             let mn = null
             for (let i = 0; i < 40; i++) { mn = await mp.evaluate(() => { const f = document.querySelector('.mcard.mc-html iframe'); if (!f || !window.__miniMsgs.length) return null; const sc = document.querySelector('.chat-scroll'); return { sandbox: f.getAttribute('sandbox'), src: f.getAttribute('src'), csp: /Content-Security-Policy/.test(f.srcdoc), early: f.srcdoc.indexOf('Content-Security-Policy') < f.srcdoc.indexOf('<script'), tok: /token=|Bearer/.test(f.srcdoc) || f.srcdoc.includes(localStorage.getItem('folderbot:token') || '\u0000'), ref: /name="referrer" content="no-referrer"/.test(f.srcdoc), shut: document.querySelector('.mcard.mc-html .mc-shut')?.hidden === false, msg: window.__miniMsgs[0], leak: window.__mini ?? 0, h: sc ? sc.scrollHeight : 0 } }); if (mn) break; await wait(150) }
-            if (!mn) fail('🔴 미니 창: 눌렀는데 틀이 안 열렸거나 틀 안 스크립트가 안 돌았다')
+            if (!mn) fail('🔴 미니 창: 눌렀는데 틀이 안 열렸거나 틀 안 스크립트가 안 돌았다 ' + JSON.stringify(await mp.evaluate(() => { const c = document.querySelector('.mcard.mc-html'); const f = c?.querySelector('iframe'); return { card: !!c, frame: !!f, sd: f ? f.srcdoc.length : -1, msgs: window.__miniMsgs?.length, viol: window.__fviol, busy: c?.querySelector('.mc-hbox')?.className, txt: c?.textContent?.slice(0, 120) } })))
             else {
               if (mn.sandbox !== 'allow-scripts' || mn.src) fail('🔴 미니 창: 틀의 울타리가 넓어졌다(`sandbox` 는 allow-scripts 하나 · `src` 없음) ' + JSON.stringify({ s: mn.sandbox, src: mn.src }))
               if (!mn.csp || !mn.early || mn.tok) fail('🔴 미니 창: 틀에 넣은 글에 정책이 없거나 스크립트보다 뒤에 있거나 토큰이 섞였다 ' + JSON.stringify({ c: mn.csp, e: mn.early, t: mn.tok }))
@@ -2528,6 +2536,7 @@ try {
               if (mn.msg.parent !== 'blocked' || mn.leak) fail('🔴 미니 창: 틀 안 스크립트가 부모 창을 만졌다 ' + JSON.stringify(mn.msg))
               if (mn.msg.store !== 'blocked') fail('🔴 미니 창: 틀 안 스크립트가 저장소를 쓴다(같은 출처로 열렸다)')
               if (mn.msg.net !== 'blocked' || !/connect-src|default-src/.test(mn.msg.csp ?? '')) fail('🔴 미니 창: 틀 안 스크립트가 호스트 API 를 불렀다(정책이 안 걸렸다)')
+              await wait(800); mn.h = await mp.evaluate(() => document.querySelector('.chat-scroll')?.scrollHeight ?? 0) // 누르며 입력칸이 풀린 뒤 키보드 판이 가라앉을 때까지(늦은 재기 50/300/700ms)
               if (Math.abs(mn.h - gap0) > 2) fail('미니 창: 열면서 대화 높이가 바뀌었다(' + gap0 + ' → ' + mn.h + ') — 덮개와 틀의 높이가 같아야 한다')
             }
             await mp.screenshot({ path: 'test/tmp/visual-mini-phone.png' })
@@ -6463,6 +6472,90 @@ try {
         /* ⚠ 펼친 줄의 «가운데» 는 설명(.dsc)이라 진짜 클릭을 그 자리에 놓으면 **편집이 열린다**(설명·제목은 눌러서
            고치는 자리다 — 의도된 동작). 여기서 재려는 것은 «두 번째 더블클릭이 접느냐» 하나이므로 줄에 직접 건다. */
         await pg.evaluate(() => document.querySelector('.todo.on')?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))); await wait(250); if (await pg.$('.todo .dsc')) fail('ui todo: second double-click should collapse ' + JSON.stringify(await pg.evaluate(() => [...document.querySelectorAll('.todo')].map((r) => ({ c: r.className, t: (r.textContent ?? '').slice(0, 18) })))))
+        // 🔴 TP-3 · 펼친 줄 = 사진 · 봇에게 맡길 프롬프트(세부 파일 todo.assets/notes/<id>.md) · Haiku 가 짓는 프롬프트
+        {
+          const rowT = await pg.$('.todo:has(.mk)'); const tTitle = (await rowT.$eval('.ttx', (e) => e.textContent.trim()))
+          await rowT.dblclick(); await wait(500)
+          if (!(await pg.$('.todo.on .textra .tx-prompt'))) fail('🔴 TP-3: 펼친 줄에 프롬프트 칸이 없다')
+          if (!(await pg.$('.todo.on .textra .tx-add'))) fail('🔴 TP-3: 펼친 줄에 사진 더하기가 없다')
+          await pg.fill('.todo.on .textra .tx-prompt', 'TP3 데스크톱 프롬프트'); await pg.evaluate(() => document.activeElement.blur()); await wait(900)
+          const b3 = (await api('/bots')).find((b) => b.rel === '3. Area/제품_Rondo')
+          const it3 = (await api(`/bots/${b3.id}/todo`)).find((x) => x.title === tTitle)
+          if (!it3?.note) fail('🔴 TP-3: 프롬프트를 적었는데 줄에 note 표식이 안 붙었다 ' + JSON.stringify(it3))
+          const n3 = await api(`/bots/${b3.id}/todo/note?line=${it3.line}&title=${encodeURIComponent(it3.title)}`)
+          if (n3.prompt !== 'TP3 데스크톱 프롬프트') fail('🔴 TP-3: 세부 파일 프롬프트가 다르다 ' + JSON.stringify(n3))
+          // 사진 — 1×1 png 를 올리면 todo.assets/<id>-1.png 로 저장되고 세부 파일 «## 사진» 에 걸린다 · 빼면 파일도 지운다
+          const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+          const n4 = await api(`/bots/${b3.id}/todo/image`, { line: it3.line, title: it3.title, name: '붙인 그림.png', data: png })
+          const im = n4.images?.[0]
+          if (!im || !existsSync(join(root, '3. Area/제품_Rondo', im.rel))) fail('🔴 TP-3: 사진이 todo.assets 에 안 들어갔다 ' + JSON.stringify(n4))
+          for (let i = 0; i < 30 && !(await pg.$('.todo.on .textra .tx-th img')); i++) await wait(200) // 화면은 파일 감시로 늦게 안다 — 맥미니 부하에서 0.5초를 넘긴 적이 있다(12/8)
+          if (!(await pg.$('.todo.on .textra .tx-th img'))) fail('🔴 TP-3: 올린 사진 썸네일이 펼친 줄에 안 보인다')
+          await pg.screenshot({ path: 'test/tmp/tp3-desktop-extras.png' })
+          await api(`/bots/${b3.id}/todo/image/delete`, { line: it3.line, title: it3.title, file: im.file })
+          if (existsSync(join(root, '3. Area/제품_Rondo', im.rel))) fail('🔴 TP-3: 사진을 뺐는데 파일이 남았다')
+          // 줄 번호가 어긋난 요청은 거절(다른 줄에 붙지 않는다)
+          const bad = await fetch(`${base}/api/bots/${b3.id}/todo/note`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ line: it3.line, title: '다른 제목', prompt: 'x' }) })
+          if (bad.status !== 409) fail('🔴 TP-3: 제목이 안 맞는 줄에 세부를 썼다 ' + bad.status)
+          // Haiku 프롬프트 — 저장된 게 있으면 그대로, 없으면 짓고 저장한다(스텁: «지시문:» 머리말은 걷힌다)
+          const p1 = await api(`/bots/${b3.id}/todo/prompt`, { line: it3.line, title: it3.title })
+          if (p1.generated || p1.prompt !== 'TP3 데스크톱 프롬프트') fail('🔴 TP-3: 저장된 프롬프트를 두고 새로 지었다 ' + JSON.stringify(p1))
+          await api(`/bots/${b3.id}/todo`, { title: 'TP3 프롬프트 없는 할 일', desc: '스모크' })
+          const it5 = (await api(`/bots/${b3.id}/todo`)).find((x) => x.title === 'TP3 프롬프트 없는 할 일')
+          const t0 = Date.now(); const p2 = await api(`/bots/${b3.id}/todo/prompt`, { line: it5.line, title: it5.title })
+          if (!p2.generated || !/^스모크 지시문/.test(p2.prompt) || !p2.prompt.includes('TP3 프롬프트 없는 할 일')) fail('🔴 TP-3: Haiku 로 프롬프트를 못 지었다 ' + JSON.stringify(p2))
+          const p3 = await api(`/bots/${b3.id}/todo/prompt`, { line: it5.line, title: it5.title })
+          if (p3.generated || p3.prompt !== p2.prompt) fail('🔴 TP-3: 지은 프롬프트가 저장 안 돼 또 지었다 ' + JSON.stringify(p3))
+          // 🔴 TP-5 · 맥 — 입력칸 `#` 고르개 → 고르면 «☐ 제목» 칩 + 프롬프트가 입력칸에(# 글자는 빠진다) · 펼친 줄 «봇에게 맡기기 ›» 도 같은 길
+          {
+            const SEL = `${process.platform === 'darwin' ? 'Meta' : 'Control'}+A`
+            const cinV = () => pg.$eval('.composer .cin', (e) => ({ chips: [...e.querySelectorAll('.nm')].map((x) => x.textContent), t: e.textContent ?? '' }))
+            const clear = async () => { await pg.click('.composer .cin'); await pg.keyboard.press(SEL); await pg.keyboard.press('Backspace'); await wait(300) }
+            await clear(); await pg.keyboard.type('#TP3'); await wait(400)
+            if (!(await pg.$('.cpop.tpop .prow2:has-text("TP3 프롬프트 없는 할 일")'))) fail('🔴 TP-5: 입력칸 # 에 할 일 고르개가 안 뜬다 ' + JSON.stringify(await pg.$$eval('.cpop', (r) => r.map((x) => x.className))))
+            await pg.screenshot({ path: 'test/tmp/tp5-hash-picker.png' })
+            await pg.click('.cpop.tpop .prow2:has-text("TP3 프롬프트 없는 할 일")'); await wait(1200)
+            const h5 = await cinV()
+            if (!h5.chips.includes('☐ TP3 프롬프트 없는 할 일') || !h5.t.includes(p2.prompt.slice(0, 24)) || h5.t.includes('#TP3')) fail('🔴 TP-5: # 로 고른 할 일이 칩·프롬프트로 안 들어왔다 ' + JSON.stringify(h5))
+            await pg.screenshot({ path: 'test/tmp/tp5-hash-loaded.png' })
+            await clear()
+            await pg.click('.todo.on .textra .tx-start'); await wait(1200)
+            const s5 = await cinV()
+            if (!s5.chips.includes(`☐ ${tTitle}`) || !s5.t.includes('TP3 데스크톱 프롬프트')) fail('🔴 TP-5: 펼친 줄 «봇에게 맡기기» 가 칩·프롬프트로 안 불러온다 ' + JSON.stringify(s5))
+            await clear()
+          }
+          await pg.evaluate(() => document.querySelector('.todo.on')?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))); await wait(250)
+          // 🔴 TP-6 · 클립보드 흐린 칩 — 맥 앱 다리(clipPeek)를 흉내 낸다: 앱을 켤 때 있던 복사는 안 띄움 · 새로 복사한 글·그림만 · 비밀 복사 숨김 · 넣으면 다시 안 뜸
+          {
+            const SEL = `${process.platform === 'darwin' ? 'Meta' : 'Control'}+A`
+            const clear = async () => { await pg.click('.composer .cin'); await pg.keyboard.press(SEL); await pg.keyboard.press('Backspace'); await wait(700) }
+            const setClip = (c) => pg.evaluate((c) => { window.__clip = c; window.dispatchEvent(new Event('fb:clipseen')) }, c)
+            await pg.evaluate(() => { window.__clip = { kind: 'text', text: '켤 때부터 있던 복사', cc: 100 }; window.folderbotDesktop = { local: { clipPeek: async () => window.__clip ?? null } }; localStorage.removeItem('fb:clipSeen') })
+            await pg.click('.composer .cin'); await pg.keyboard.type('x'); await wait(200); await clear()   // 칩이 다리를 다시 본다(active 가 바뀐다)
+            if (await pg.$('.composer .clipg')) fail('🔴 TP-6: 앱을 켤 때 들어 있던 옛 복사를 띄웠다')
+            await setClip({ kind: 'text', text: '방금 복사한 문장', cc: 101 }); await wait(600)
+            if (!(await pg.$('.composer .clipg[data-kind="text"]'))) fail('🔴 TP-6: 새로 복사한 글이 흐린 칩으로 안 뜬다')
+            const g6 = await pg.$eval('.composer .clipg', (e) => ({ op: getComputedStyle(e).opacity, tx: e.textContent }))
+            if (Number(g6.op) > 0.8 || !g6.tx.includes('방금 복사한 문장')) fail('🔴 TP-6: 칩이 흐리지 않거나 미리보기가 없다 ' + JSON.stringify(g6))
+            await pg.screenshot({ path: 'test/tmp/tp6-clip-text.png' })
+            await pg.click('.composer .clipg .clg-use'); await wait(400)
+            if (!((await pg.$eval('.composer .cin', (e) => e.textContent)) ?? '').includes('방금 복사한 문장')) fail('🔴 TP-6: 칩을 눌렀는데 글이 안 붙었다')
+            await clear()
+            if (await pg.$('.composer .clipg')) fail('🔴 TP-6: 한 번 넣은 복사가 다시 뜬다')
+            await setClip({ kind: 'secret', cc: 102 }); await wait(600)
+            if (await pg.$('.composer .clipg')) fail('🔴 TP-6: 비밀 복사(1Password 등)를 띄웠다')
+            await setClip({ kind: 'image', mime: 'image/png', data: 'data:image/png;base64,' + png, cc: 103 }); await wait(600)
+            if (!(await pg.$('.composer .clipg[data-kind="image"] img.clg-th'))) fail('🔴 TP-6: 새로 복사한 그림이 썸네일 칩으로 안 뜬다')
+            await pg.click('.composer .clipg .clg-use'); await wait(1800)
+            const im6 = await pg.$$eval('.composer .cin .nm', (r) => r.map((x) => x.textContent))
+            if (!im6.some((n) => /^클립보드_\d{4}\.png$/.test(n))) fail('🔴 TP-6: 그림 칩을 눌렀는데 첨부가 안 붙었다 ' + JSON.stringify(im6))
+            await clear()
+            await pg.evaluate(() => { delete window.folderbotDesktop; delete window.__clip })
+            ok('TP-6 맥 — 클립보드 흐린 칩: 켤 때 있던 복사 안 띄움 · 새 글·그림만 · 비밀 복사 숨김 · 누르면 붙고 다시 안 뜸')
+          }
+          ok(`TP-5 맥 — # 고르개 · 펼친 줄 «봇에게 맡기기» → «☐ 제목» 칩 + 프롬프트(없으면 Haiku) 가 입력칸에`)
+          ok(`TP-3 할 일 세부 — 펼친 줄 사진·프롬프트 · todo.assets/notes 세부 파일 · 사진 저장·빼기 · 어긋난 줄 409 · Haiku 프롬프트 ${Date.now() - t0}ms 짓고 저장`)
+        }
         // 편집 — 한 칸에 «제목: 설명»
         /* ⚠ 첫 줄이 무엇인지는 앞 검사들(완료 처리·이동·추가)에 따라 바뀐다 — **설명이 있는 줄**을 집는다.
            재려는 것은 «편집 상자에 «제목: 설명» 이 한 칸으로 들어오는가» 이므로 어느 줄이냐는 상관없다. */
@@ -6551,6 +6644,37 @@ try {
           if (!md.includes('- [ ] 제안검사 하나: 약 5분 · 첫 행동: 열기 <!-- bot -->') || md.includes('제안검사 둘') || md.includes('bot:proposed')) fail('🔴 CK-3: [넣기]·[버리기] 가 파일에 안 맞게 남았다\n' + md)
           if (await pg.$('.tprops')) fail('CK-3: 제안을 다 처리했는데 «제안» 칸이 남았다')
           ok('CK-3 제안 — todo_propose → «제안» 칸 · [넣기] 정식 봇 줄 · [버리기] 지움')
+        }
+        /**
+         * 🔴 **TP-7 · todo.md 정리** (2026-12-08 Dave «AI가 만든 할일은 맥락이 어렵고 todo.md 도 너무 내용이 지나치게 많아서» → 목업 «세부 파일 + 끝난 줄 접기»)
+         *    ① 봇 줄 설명은 120자 — 넘친 경위는 세부 파일(todo.assets/notes/<id>.md) «지난 경위» 로 · 끝의 «— 약 N분 · 첫 행동» 은 남는다
+         *    ② 끝난 줄 접기 — 첫 이전은 패널 단추(사람 승인)로 todo-past.md 에 옮긴다(지우지 않는다). 옛 코드는 단추·API 가 없어 빨개진다.
+         */
+        {
+          const todoF = join(root, '3. Area/제품_Rondo', 'todo.md')
+          const bmcp = async (name, args) => (await (await mcpFetch(base + `/mcp/${bot.id}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name, arguments: args } }) })).json())
+          const long = '첫 문장이다. ' + '경위가 길게 이어진다 '.repeat(20) + '— 약 30분 · 첫 행동: 파일 열기'
+          await bmcp('todo_propose', { title: 'TP7 긴 제안', desc: long }); await wait(700)
+          let md = readFileSync(todoF, 'utf8'); const ln = md.split('\n').find((l) => l.includes('TP7 긴 제안')) ?? ''
+          const nid = (ln.match(/<!-- note:([a-z0-9-]+) -->/) ?? [])[1]
+          if (!nid || ln.length > 260 || !ln.includes('— 약 30분 · 첫 행동: 파일 열기')) fail('🔴 TP-7: 봇이 남긴 긴 설명이 줄에 통째로 들어갔다(120자 + 세부 파일이어야) ' + JSON.stringify({ len: ln.length, ln: ln.slice(0, 300) }))
+          const nmd = readFileSync(join(root, '3. Area/제품_Rondo/todo.assets/notes', `${nid}.md`), 'utf8')
+          if (!nmd.includes('경위가 길게 이어진다')) fail('🔴 TP-7: 넘친 설명이 세부 파일 «지난 경위» 로 안 갔다 ' + JSON.stringify(nmd.slice(0, 300)))
+          await pg.click('.tprop:has-text("TP7 긴 제안") button.no'); await wait(600)
+          // 끝난 줄 접기 — 옛 날짜로 끝낸 줄을 써 두면 패널에 «옮기기» 단추가 뜬다 → 확인 → todo-past.md
+          md = readFileSync(todoF, 'utf8'); writeFileSync(todoF, md.replace(/\n*$/, '\n') + '- [x] TP7 옛 끝난 일: 옮겨질 줄 ✅ 2026-01-02\n'); await wait(1500)
+          const pk = await api(`/bots/${bot.id}/todo/fold`)
+          if (!(pk.dated >= 1) || pk.past) fail('🔴 TP-7: 접을 줄 수를 못 센다 ' + JSON.stringify(pk))
+          await pg.$eval('.tfold', (e) => e.scrollIntoView({ block: 'center' })).catch(() => {}); await wait(200)
+          if (!(await pg.$('.tfold'))) fail('🔴 TP-7: 패널에 «끝난 줄 옮기기» 단추가 없다')
+          await pg.screenshot({ path: 'test/tmp/tp7-fold-button.png' })
+          await pg.click('.tfold'); await wait(300)
+          if (!(await pg.$('.modal.conf'))) fail('🔴 TP-7: 첫 이전인데 확인(사람 승인) 없이 옮겼다')
+          await pg.click('.modal.conf button:has-text("옮기기")'); await wait(1200)
+          const after = readFileSync(todoF, 'utf8'); const pastF = join(root, '3. Area/제품_Rondo/todo-past.md')
+          if (after.includes('TP7 옛 끝난 일') || !existsSync(pastF) || !readFileSync(pastF, 'utf8').includes('- [x] TP7 옛 끝난 일: 옮겨질 줄 ✅ 2026-01-02')) fail('🔴 TP-7: 끝난 줄이 todo-past.md 로 안 옮겨졌다 ' + JSON.stringify({ still: after.includes('TP7 옛 끝난 일'), past: existsSync(pastF) }))
+          if (await pg.$('.tfold')) fail('TP-7: 다 옮겼는데 단추가 남았다')
+          ok('TP-7 todo.md 정리 — 봇 줄 120자 + 넘친 경위는 세부 파일 · 끝난 줄은 패널 단추(확인)로 todo-past.md 에 옮김')
         }
         /**
          * 🔴 **CK-3 · 지키게 하는 장치** — 사람이 시키지 않은 턴(봇이 보낸 말)이 todo.md 에 바로 쓴 줄은 «제안» 으로 돌린다. 사람 턴에 쓴 줄은 그대로.
@@ -7431,32 +7555,73 @@ try {
             if (JSON.stringify(before) === JSON.stringify(after)) fail('폰 할 일: 끌어 옮겼는데 순서가 그대로 ' + JSON.stringify({ before, after }))
             await pg.screenshot({ path: 'test/tmp/phone-todo-drag.png' })
           }
-          // 편집 시트 — 제목·상세·절이 한 화면, 저장하면 반영된다
+          // 🔴 TP-4 · 편집 = 전체 화면 편집기(.tfull) — 제목·설명·절·사진·프롬프트가 한 화면, 저장은 맨 위 오른쪽
           await pg.click('.panel .sech:has-text("할 일") .tools .ib >> nth=0'); await wait(600)
-          if (!(await pg.$('.tsheet.esheet .fld input'))) fail('폰 할 일: 편집 시트가 안 열린다')
-          const secs = await pg.$$eval('.tsheet.esheet .fsec .seg button', (b) => b.map((x) => x.textContent.trim()))
-          if (secs.length < 2) fail('폰 할 일: 시트에 절 고르기가 없다 ' + JSON.stringify(secs))
-          await pg.fill('.tsheet.esheet .fld input', '시트로 만든 할 일')
-          await pg.fill('.tsheet.esheet .fld textarea', '상세도 같이')
+          if (!(await pg.$('.tfull.esheet .tf-title'))) fail('🔴 TP-4: 폰 할 일 편집이 전체 화면 편집기로 안 열린다')
+          if (await pg.$('.tsheet.esheet')) fail('🔴 TP-4: 옛 바닥 시트가 아직 뜬다')
+          const secs = await pg.$$eval('.tfull .fsec .seg button', (b) => b.map((x) => x.textContent.trim()))
+          if (secs.length < 2) fail('폰 할 일: 편집기에 절 고르기가 없다 ' + JSON.stringify(secs))
+          if (!(await pg.$('.tfull .textra .tx-prompt')) || !(await pg.$('.tfull .textra .tx-add'))) fail('🔴 TP-4: 편집기에 사진·프롬프트 칸이 없다')
+          await pg.fill('.tfull .tf-title', '시트로 만든 할 일')
+          await pg.fill('.tfull .tf-desc', '상세도 같이')
+          await pg.fill('.tfull .tx-prompt', '스모크 프롬프트 — 새 할 일에 모아 둔 것')
           await pg.screenshot({ path: 'test/tmp/phone-todo-sheet.png' })
-          await pg.click('.tsheet.esheet .fbtn .ok'); await wait(1200)
+          await pg.click('.tfull .tf-ok'); await wait(1500)
           const made = await pg.$$eval('.panel .ptodo .tt', (e) => e.map((x) => x.textContent.trim()))
           /* ⚠ 화면의 `.tt` 는 **펼쳐진 절**만 보여 준다 — 새 항목이 접힌 절(요청 등)에 들어가면 안 보인다.
              「들어갔나」는 파일이 정본이므로 볼트에 대고 묻는다(AD · 2026-09-23). */
           const curBot = (await api('/bots')).find((b) => b.rel === '3. Area/제품_Rondo')
           const tdList = await api(`/bots/${curBot.id}/todo`)
-          if (!JSON.stringify(tdList).includes('시트로 만든 할 일')) fail('폰 할 일: 시트로 추가가 안 된다 · 화면 ' + JSON.stringify(made))
+          if (!JSON.stringify(tdList).includes('시트로 만든 할 일')) fail('폰 할 일: 편집기로 추가가 안 된다 · 화면 ' + JSON.stringify(made))
           const md = readFileSync(join(root, '3. Area/제품_Rondo/todo.md'), 'utf8')
           if (!/시트로 만든 할 일: 상세도 같이/.test(md)) fail('폰 할 일: todo.md 에 «제목: 상세» 로 안 적혔다')
-          // 🔴 편집 시트는 키보드 위에 앉는다 — 앞서 고친 --vvh 를 그대로 쓴다
+          // TP-3 · 새 할 일에 모아 둔 프롬프트가 세부 파일로 간다(줄 끝 <!-- note:ID -->)
+          const nl = md.split('\n').find((l) => l.includes('시트로 만든 할 일')) ?? ''
+          const nid = (nl.match(/<!-- note:([a-z0-9-]+) -->/) ?? [])[1]
+          if (!nid) fail('🔴 TP-3: 새 할 일 프롬프트가 세부 파일로 안 갔다(줄에 note 표식 없음) ' + JSON.stringify(nl))
+          const nmd = readFileSync(join(root, `3. Area/제품_Rondo/todo.assets/notes/${nid}.md`), 'utf8')
+          if (!nmd.includes('## 프롬프트') || !nmd.includes('스모크 프롬프트 — 새 할 일에 모아 둔 것')) fail('🔴 TP-3: 세부 파일에 프롬프트가 없다 ' + JSON.stringify(nmd.slice(0, 200)))
+          if (nl.length > 200) fail('🔴 TP-3: 프롬프트가 todo.md 줄로 새어 들었다 ' + nl.length)
+          // 🔴 키보드가 떠도 저장 단추·제목·도구줄이 다 보인다(시각 뷰포트 안)
           await pg.click('.panel .sech:has-text("할 일") .tools .ib >> nth=0'); await wait(600)
-          await pg.focus('.tsheet.esheet .fld input'); await pg.evaluate(() => window.__kb(336)); await wait(600)
-          const sk = await pg.evaluate(() => { const sh = document.querySelector('.tsheet.esheet').getBoundingClientRect(); const ok2 = document.querySelector('.tsheet.esheet .fbtn .ok').getBoundingClientRect(); const inp = document.querySelector('.tsheet.esheet .fld input').getBoundingClientRect(); return { sheetBottom: sh.bottom, okBottom: ok2.bottom, inpTop: inp.top, vh: visualViewport.height, top: visualViewport.offsetTop } })
-          if (sk.okBottom > sk.top + sk.vh + 1) fail('폰 편집 시트: 저장 버튼이 키보드 밑에 묻힌다 ' + JSON.stringify(sk))
-          if (sk.inpTop < sk.top - 1) fail('폰 편집 시트: 제목 칸이 화면 위로 잘린다 ' + JSON.stringify(sk))
+          await pg.focus('.tfull .tf-title'); await pg.evaluate(() => window.__kb(336)); await wait(600)
+          const sk = await pg.evaluate(() => { const q = (s) => document.querySelector(s).getBoundingClientRect(); return { ok: q('.tfull .tf-ok').bottom, okTop: q('.tfull .tf-ok').top, title: q('.tfull .tf-title').top, bar: q('.tfull .tf-bar').bottom, barTop: q('.tfull .tf-bar').top, vh: visualViewport.height, top: visualViewport.offsetTop } })
+          if (sk.okTop < sk.top - 1 || sk.ok > sk.top + sk.vh + 1) fail('🔴 TP-4: 키보드가 뜨면 저장 단추가 화면 밖 ' + JSON.stringify(sk))
+          if (sk.title < sk.top - 1) fail('🔴 TP-4: 제목 칸이 화면 위로 잘린다 ' + JSON.stringify(sk))
+          if (sk.bar > sk.top + sk.vh + 1 || sk.barTop < sk.top + sk.vh - 80) fail('🔴 TP-4: 도구줄이 키보드 바로 위에 안 붙는다 ' + JSON.stringify(sk))
           await pg.screenshot({ path: 'test/tmp/phone-todo-sheet-kb.png' })
+          // 도구줄 «마감» → 빠른 날 고르기가 펼쳐진다(초점은 그대로 — 키보드가 안 내려간다)
+          await pg.click('.tfull .tf-bar button:has-text("마감")'); await wait(300)
+          if (!(await pg.$('.tfull .fdue .seg button'))) fail('🔴 TP-4: 도구줄 «마감» 이 날짜 고르기를 안 연다')
+          const stillFocus = await pg.evaluate(() => document.activeElement?.classList.contains('tf-title'))
+          if (!stillFocus) fail('🔴 TP-4: 도구줄 단추가 입력칸 초점을 뺏는다(키보드가 내려간다)')
           await pg.evaluate(() => window.__kb(0)); await pg.evaluate(() => document.activeElement.blur()); await wait(300)
-          await pg.click('.tsheet.esheet .fbtn .cancel'); await wait(400)
+          await pg.click('.tfull .tf-x'); await wait(400)
+          if (await pg.$('.tfull')) fail('🔴 TP-4: 취소해도 편집기가 안 닫힌다')
+          // 🔴 TP-5 · 폰 — + 메뉴 «할 일 불러오기» → 고르면 «☐ 제목» 칩(글 위 칩 줄)과 프롬프트가 입력칸에
+          {
+            await pg.click('.tabbar [data-tab="chat"]'); await wait(700)
+            await pg.click('.composer.ph .cleft .plusb'); await wait(300)
+            if (!(await pg.$('.cpop.plus [data-act="todo"]'))) fail('🔴 TP-5: 폰 + 메뉴에 «할 일 불러오기» 가 없다')
+            await pg.click('.cpop.plus [data-act="todo"]'); await wait(400)
+            if (!(await pg.$('.cpop.tpop .prow2:has-text("시트로 만든 할 일")'))) fail('🔴 TP-5: 폰 할 일 목록에 열린 할 일이 없다 ' + JSON.stringify(await pg.$$eval('.cpop .prow2 b', (r) => r.map((x) => x.textContent))))
+            await pg.screenshot({ path: 'test/tmp/tp5-phone-list.png' })
+            await pg.click('.cpop.tpop .prow2:has-text("시트로 만든 할 일")'); await wait(1200)
+            const p5 = await pg.evaluate(() => ({ chips: [...document.querySelectorAll('.achips .achip .nm')].map((x) => x.textContent), t: document.querySelector('.composer .cin')?.textContent ?? '' }))
+            if (!p5.chips.some((c) => c.includes('☐ 시트로 만든 할 일')) || !p5.t.includes('스모크 프롬프트 — 새 할 일에 모아 둔 것')) fail('🔴 TP-5: 폰에서 고른 할 일이 칩·프롬프트로 안 들어왔다 ' + JSON.stringify(p5))
+            await pg.screenshot({ path: 'test/tmp/tp5-phone-loaded.png' })
+            /* TP-6 · 폰 — 다리가 없으니 «클립보드에서 붙이기» 흐린 단추만(누르면 iOS 붙여넣기 말풍선) · 글이 있으면 숨는다 */
+            if (await pg.$('.composer .clipg')) fail('🔴 TP-6: 입력칸에 글이 있는데 클립보드 단추가 떠 있다')
+            await pg.evaluate(() => { for (const b of document.querySelectorAll('.achips .achip .x')) b.click() })
+            await pg.click('.composer .cin'); await pg.keyboard.press(`${process.platform === 'darwin' ? 'Meta' : 'Control'}+A`); await pg.keyboard.press('Backspace'); await wait(300)
+            if (!(await pg.$('.composer .clipg.tap'))) fail('🔴 TP-6: 폰 입력칸이 비었는데 «클립보드에서 붙이기» 단추가 없다')
+            await pg.screenshot({ path: 'test/tmp/tp6-phone-tap.png' })
+            // 입력칸을 떠나면(키보드가 내려가면) 단추도 숨는다 — 늘 서 있으면 대화 끝 카드를 가린다
+            await pg.evaluate(() => document.activeElement?.blur()); await wait(500)
+            if (await pg.$('.composer .clipg.tap')) fail('🔴 TP-6: 폰 입력칸에서 나왔는데 «클립보드에서 붙이기» 단추가 남아 대화 끝을 가린다')
+            await pg.click('.tabbar [data-tab="todo"]'); await wait(500)
+            ok('TP-5 폰 — + 메뉴 «할 일 불러오기» → «☐ 제목» 칩 + 프롬프트가 입력칸에')
+          }
           // 라이트 테마에서도 행·시트가 읽힌다
           await pg.evaluate(() => { localStorage.setItem('fb:theme', 'light'); document.documentElement.dataset.theme = 'light' }); await wait(400)
           const lt = await pg.evaluate(() => { const r = document.querySelector('.panel .ptodo'); const c = getComputedStyle(r.querySelector('.tt')).color; const b = getComputedStyle(r).backgroundColor; const ring = getComputedStyle(r.querySelector('.ring')).borderTopColor; return { c, b, ring } })

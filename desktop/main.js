@@ -385,6 +385,30 @@ async function clipTypes() {
   }
   return []
 }
+/**
+ * 🔴 TP-6 · 클립보드 흐린 칩 — 화면(ClipGhost)이 4초마다·창이 앞으로 올 때 묻는다.
+ *    «새로 복사한 것» 은 화면이 지문(cc)으로 가른다. 비밀 복사(nspasteboard.org 표시)는 내용을 읽지도 않는다.
+ *    그림은 12MB 를 넘으면 띄우지 않는다(데이터 URL 로 넘기기엔 크다 — ⌘V 로 붙이면 된다).
+ */
+ipcMain.handle('fb:clip-peek', async () => {
+  try {
+    const items = await clipboard.read()
+    const types = items.flatMap((x) => x.types)
+    const kind = clipCore.peekKind(types)
+    if (kind === 'secret' || kind === 'empty') return { kind, cc: clipCore.sig([kind, ...types]) }
+    if (kind === 'image') {
+      const it = items.find((x) => x.types.includes('image/png'))
+      const buf = Buffer.from(await (await it.getType('image/png')).arrayBuffer())
+      const cc = clipCore.sig(['image', String(buf.length), buf.toString('base64')])
+      if (buf.length > 12 * 1024 * 1024) return { kind: 'empty', cc }
+      return { kind: 'image', mime: 'image/png', data: 'data:image/png;base64,' + buf.toString('base64'), cc }
+    }
+    const it = items.find((x) => x.types.includes('text/plain'))
+    const text = await (await it.getType('text/plain')).text()
+    if (!text.trim()) return { kind: 'empty', cc: clipCore.sig(['empty-text']) }
+    return { kind: 'text', text: text.slice(0, 20000), cc: clipCore.sig(['text', text]) }
+  } catch { return null }
+})
 ipcMain.handle('fb:local-copy-image', async (_e, a) => {
   const mac = process.platform === 'darwin'
   try {

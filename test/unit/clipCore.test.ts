@@ -29,4 +29,17 @@ describe('clip-core — Electron 44 클립보드 판정', () => {
     expect(cc.hasImage(FILE_TYPES)).toBe(false)
     expect(cc.hasImage(TEXT_TYPES)).toBe(false)
   })
+  it('TP-6 · peekKind: 비밀 복사는 secret · 파일은 empty · 그림 · 글', () => {
+    expect(cc.peekKind([...TEXT_TYPES, 'electron application/osclipboard;format="org.nspasteboard.ConcealedType"'])).toBe('secret')
+    expect(cc.peekKind(['text/plain', 'electron application/osclipboard;format="org.nspasteboard.TransientType"'])).toBe('secret')
+    expect(cc.peekKind(FILE_TYPES)).toBe('empty')
+    expect(cc.peekKind(IMAGE_TYPES)).toBe('image')
+    expect(cc.peekKind(TEXT_TYPES)).toBe('text')
+    expect(cc.peekKind([])).toBe('empty')
+  })
+  it('TP-6 · sig: 같은 내용은 같은 수, 다르면 다른 수', () => {
+    expect(cc.sig(['a', 'b'])).toBe(cc.sig(['a', 'b']))
+    expect(cc.sig(['a', 'b'])).not.toBe(cc.sig(['ab']))
+    expect(Number.isInteger(cc.sig(['x']))).toBe(true)
+  })
 })

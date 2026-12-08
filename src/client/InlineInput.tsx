@@ -35,6 +35,7 @@ interface Props {
   onCaret: (caret: number) => void
   onKeyDown?: (e: React.KeyboardEvent<HTMLDivElement>) => void
   onFocus?: () => void
+  onBlur?: () => void
   onChipClick?: (name: string) => void
   /** DY · 붙여 넣은 칩 중 이 칸이 모르는 것 — 첨부로 들인다(잘라낸 뒤·다른 세션·다른 봇에서 온 칩) */
   onAdopt?: (chips: ClipChip[]) => void
@@ -201,7 +202,7 @@ export function ensureTail(el: HTMLElement): void {
 }
 const same = (a: { t: string; s: string }[], b: { t: string; s: string }[]) => a.length === b.length && a.every((x, i) => x.t === b[i].t && x.s === b[i].s)
 
-export const InlineInput = forwardRef<InlineInputHandle, Props>(function InlineInput({ value, chips, placeholder, className, onChange, onCaret, onKeyDown, onFocus, onChipClick, onAdopt }, ref) {
+export const InlineInput = forwardRef<InlineInputHandle, Props>(function InlineInput({ value, chips, placeholder, className, onChange, onCaret, onKeyDown, onFocus, onBlur, onChipClick, onAdopt }, ref) {
   const el = useRef<HTMLDivElement>(null)
   const composing = useRef(false)
   /**
@@ -386,6 +387,7 @@ export const InlineInput = forwardRef<InlineInputHandle, Props>(function InlineI
     onKeyUp={() => { const e = el.current; if (e) latest.current.onCaret(caretOf(e)) }}
     onClick={() => { const e = el.current; if (e) latest.current.onCaret(caretOf(e)) }}
     onFocus={onFocus}
+    onBlur={onBlur}
     onKeyDown={(e) => {
       onKeyDown?.(e)
       // 조합 중의 ⇧⏎ — IME 가 키를 먹고 조합만 확정한다. 줄은 compositionend 에서 우리가 넣는다(브라우저 기본 삽입은 막는다 — 두 번 들어간다)

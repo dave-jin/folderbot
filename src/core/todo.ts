@@ -10,21 +10,31 @@ const BOT_MARK = /\s*<!--\s*bot\s*-->\s*$/
  * 줄 끝 표식 — 보이는 마감(`📅 날짜` · CK-1)과 보이지 않는 주석들(`<!-- ak:ID -->` 짝 · `<!-- bot -->`/`<!-- bot:proposed -->` 주인).
  * 쓰는 차례는 늘 `본문 📅 날짜 <!-- ak:ID --> <!-- bot -->` 이고, 읽을 때는 주석 차례를 따지지 않는다(사람이 옵시디언에서 옮겨 적어도 읽힌다).
  */
-export interface LineMeta { by: TodoItem['by']; due?: string; ak?: string; proposed?: boolean; /** 제안한 날(`<!-- bot:proposed YYYY-MM-DD -->`) — 7일 지난 제안을 접는다 */ proposedAt?: string }
+export interface LineMeta {
+  by: TodoItem['by']; due?: string; ak?: string; proposed?: boolean; /** 제안한 날(`<!-- bot:proposed YYYY-MM-DD -->`) — 7일 지난 제안을 접는다 */ proposedAt?: string
+  /** TP-3 · 세부 파일 id — `<!-- note:ID -->` → `todo.assets/notes/ID.md`(사진·프롬프트·지난 경위) */
+  note?: string
+  /** TP-7 · 끝낸 날 — `✅ YYYY-MM-DD`(옵시디언 Tasks 표기). 끝난 지 30일 넘은 줄을 todo-past.md 로 접는 근거 */
+  doneAt?: string
+}
 const TAIL_NOTE = /\s*<!--\s*([^>]*?)\s*-->\s*$/
 const TAIL_DUE = /\s*📅\s*(\d{4}-\d{2}-\d{2})\s*$/
+const TAIL_DONE = /\s*✅\s*(\d{4}-\d{2}-\d{2})\s*$/
 export function splitMeta(body: string): { text: string; meta: LineMeta } {
   const meta: LineMeta = { by: 'me' }
   let t = body
   // ⚠ 📅 가 표식 뒤에 와도 읽는다 — 옵시디언 Tasks 는 줄 맨 끝에 📅 를 붙인다(리뷰 10/16: 그때 짝 표식을 잃고 Akiflow 에 두 벌이 생겼다)
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 7; i++) {
     const d = !meta.due ? TAIL_DUE.exec(t) : null
     if (d) { meta.due = d[1]; t = t.slice(0, d.index); continue }
+    const dn = !meta.doneAt ? TAIL_DONE.exec(t) : null
+    if (dn) { meta.doneAt = dn[1]; t = t.slice(0, dn.index); continue }
     const m = TAIL_NOTE.exec(t); if (!m) break
     const v = m[1].trim()
     if (v === 'bot') meta.by = 'bot'
     else if (/^bot:proposed(\s+\d{4}-\d{2}-\d{2})?$/.test(v)) { meta.by = 'bot'; meta.proposed = true; const d = v.slice(12).trim(); if (d) meta.proposedAt = d }
     else if (/^ak:\S+$/.test(v)) meta.ak = v.slice(3)
+    else if (/^note:[a-z0-9-]+$/i.test(v)) meta.note = v.slice(5)
     else break                                   // 모르는 주석은 본문으로 둔다
     t = t.slice(0, m.index)
   }
@@ -51,7 +61,7 @@ function stampProposed<T extends Partial<LineMeta>>(m: T, was?: boolean): T {
   return m.proposedAt || was ? m : { ...m, proposedAt: ymd(new Date()) }
 }
 export function metaTail(meta: Partial<LineMeta>): string {
-  return `${meta.due ? ` 📅 ${meta.due}` : ''}${meta.ak ? ` <!-- ak:${meta.ak} -->` : ''}${meta.by === 'bot' ? (meta.proposed ? ` <!-- bot:proposed${meta.proposedAt ? ` ${meta.proposedAt}` : ''} -->` : ' <!-- bot -->') : ''}`
+  return `${meta.due ? ` 📅 ${meta.due}` : ''}${meta.doneAt ? ` ✅ ${meta.doneAt}` : ''}${meta.ak ? ` <!-- ak:${meta.ak} -->` : ''}${meta.note ? ` <!-- note:${meta.note} -->` : ''}${meta.by === 'bot' ? (meta.proposed ? ` <!-- bot:proposed${meta.proposedAt ? ` ${meta.proposedAt}` : ''} -->` : ' <!-- bot -->') : ''}`
 }
 
 /** `- [ ] 제목: 설명 <!-- bot -->` 줄들을 읽는다. 중첩은 평평하게. 각 줄에 위쪽 `## 제목`(절)을 붙인다. */
@@ -68,7 +78,7 @@ export function parseTodo(md: string): TodoItem[] {
     const c = body.indexOf(':')
     const title = c > 0 ? body.slice(0, c).trim() : body
     const desc = c > 0 ? body.slice(c + 1).trim() : ''
-    out.push({ line: i, done: m[2] !== ' ', title, desc, by: meta.by, section, ...(meta.due ? { due: meta.due } : {}), ...(meta.ak ? { ak: meta.ak } : {}), ...(meta.proposed ? { proposed: true, ...(meta.proposedAt ? { proposedAt: meta.proposedAt } : {}) } : {}) })
+    out.push({ line: i, done: m[2] !== ' ', title, desc, by: meta.by, section, ...(meta.due ? { due: meta.due } : {}), ...(meta.ak ? { ak: meta.ak } : {}), ...(meta.proposed ? { proposed: true, ...(meta.proposedAt ? { proposedAt: meta.proposedAt } : {}) } : {}), ...(meta.note ? { note: meta.note } : {}), ...(meta.doneAt ? { doneAt: meta.doneAt } : {}) })
   })
   return out
 }
@@ -79,13 +89,19 @@ export function formatLine(title: string, desc: string, by: TodoItem['by'], done
   return `- [${done ? 'x' : ' '}] ${body}${metaTail({ ...meta, by })}`
 }
 
-/** 체크 토글 — 그 줄만 바꾼다(바이트 보존: 다른 줄·개행은 그대로) */
-export function toggleLine(md: string, line: number, done: boolean): string {
+/**
+ * 체크 토글 — 그 줄만 바꾼다(바이트 보존: 다른 줄·개행은 그대로).
+ * TP-7 · `stamp`(YYYY-MM-DD)를 주면 끝낸 날을 `✅ 날짜` 로 단다. 체크를 풀면 붙어 있던 끝낸 날을 뗀다.
+ */
+export function toggleLine(md: string, line: number, done: boolean, stamp?: string): string {
   const nl = md.includes('\r\n') ? '\r\n' : '\n'
   const lines = md.split(/\r?\n/)
   const m = LINE.exec(lines[line] ?? '')
   if (!m) return md
-  lines[line] = `${m[1]}- [${done ? 'x' : ' '}] ${m[3]}`
+  const sm = splitMeta(m[3])
+  const want = done ? (stamp && /^\d{4}-\d{2}-\d{2}$/.test(stamp) ? stamp : sm.meta.doneAt) : undefined
+  const body = want !== sm.meta.doneAt ? `${sm.text}${metaTail({ ...sm.meta, doneAt: want })}` : m[3]
+  lines[line] = `${m[1]}- [${done ? 'x' : ' '}] ${body}`
   return lines.join(nl)
 }
 
@@ -189,8 +205,8 @@ export function moveLine(md: string, from: number, before: number | null): strin
  * 체크 — `[x]` 로 바꾸고 «완료» 절이 있으면 그 절 끝으로 내린다 (V15).
  * 체크를 풀 때는 제자리에서 `[ ]` 로만 바꾼다 — 원래 어느 절이었는지는 파일에 없으니 지어내지 않는다.
  */
-export function toggleAndMove(md: string, line: number, done: boolean): string {
-  const next = toggleLine(md, line, done)
+export function toggleAndMove(md: string, line: number, done: boolean, stamp?: string): string {
+  const next = toggleLine(md, line, done, stamp)
   if (!done || next === md) return next
   const lines = next.split(/\r?\n/)
   let secStart = -1
@@ -246,3 +262,38 @@ export function peekDone<T extends { done: boolean }>(list: T[], peek = DONE_PEE
   if (all || done.length <= peek) return { rows: done, hidden: 0 }
   return { rows: done.slice(done.length - peek), hidden: done.length - peek }
 }
+
+/* ───────── TP-7 · 끝난 줄 접기 — todo.md 에서 todo-past.md 로 ───────── */
+
+/**
+ * 🔴 **TP-7 · 끝난 지 오래된 줄은 todo-past.md 로 옮긴다** (2026-12-08 Dave «todo.md 도 너무 내용이 지나치게 많아서 … 더 깔끔하게
+ *    정리할 방법도 고민해줘» → 목업 «세부 파일 + 끝난 줄 접기» 확정).
+ *    지우지 않고 옮긴다 — «무엇을 요청했고 어떻게 처리됐나» 대조는 todo-past.md 에서 그대로 된다(볼트 규칙).
+ *    · 대상: 끝낸 날(`✅ YYYY-MM-DD`)이 `days` 일 넘은 줄. `undated` 면 날짜 없는 끝난 줄도(TP-7 전에 끝낸 줄 — 첫 이전 때만, 사람이 누른다).
+ *    · 줄 밑의 들여 쓴 줄(→ 처방 등)도 같이 간다. 절 제목은 옮긴 쪽에 «원래 절» 로 남긴다.
+ */
+export const FOLD_DAYS = 30
+export const PAST_FILE = 'todo-past.md'
+export function foldDone(md: string, today: Date, opts: { days?: number; undated?: boolean } = {}): { md: string; moved: { section: string; lines: string[] }[]; count: number } {
+  const days = opts.days ?? FOLD_DAYS
+  const cutoff = new Date(today.getFullYear(), today.getMonth(), today.getDate() - days)
+  const old = (d?: string): boolean => { if (!d) return !!opts.undated; const [y, m, dd] = d.split('-').map(Number); return new Date(y, m - 1, dd) < cutoff }
+  const lines = md.split(/\r?\n/)
+  const take = new Set<number>()
+  const bySec = new Map<string, string[]>()
+  for (const it of parseTodo(md)) {
+    if (!it.done || !old(it.doneAt)) continue
+    const grab = [lines[it.line]]; take.add(it.line)
+    for (let j = it.line + 1; j < lines.length && /^\s+\S/.test(lines[j]) && !LINE.test(lines[j]); j++) { grab.push(lines[j]); take.add(j) }
+    const k = it.section ?? ''; bySec.set(k, [...(bySec.get(k) ?? []), ...grab])
+  }
+  if (!take.size) return { md, moved: [], count: 0 }
+  const kept = lines.filter((_, i) => !take.has(i))
+  const moved = [...bySec].map(([section, ls]) => ({ section, lines: ls }))
+  return { md: kept.join('\n'), moved, count: moved.reduce((n, s) => n + s.lines.filter((l) => LINE.test(l)).length, 0) }
+}
+/** todo-past.md 에 덧붙일 덩이 — 날짜 머리 + 원래 절마다 */
+export function pastBlock(moved: { section: string; lines: string[] }[], stamp: string): string {
+  return `\n## ${stamp} 옮김\n` + moved.map((s) => `${s.section ? `\n### ${s.section}\n` : '\n'}${s.lines.join('\n')}`).join('\n') + '\n'
+}
+export const PAST_HEAD = '# 지난 할 일\n\n> todo.md 에서 끝난 지 30일 넘은 줄을 옮겨 둔 곳이다. 지우지 않는다 — 무엇을 요청했고 어떻게 처리됐는지는 여기서 대조한다.\n'

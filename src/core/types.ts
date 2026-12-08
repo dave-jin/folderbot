@@ -285,6 +285,10 @@ export interface TodoItem {
   proposed?: boolean
   /** 제안한 날 — 7일 지나면 제안 칸에서 접는다 */
   proposedAt?: string
+  /** TP-3 · 세부 파일 id(`<!-- note:ID -->`) — 사진·프롬프트·지난 경위가 `todo.assets/notes/ID.md` 에 있다 */
+  note?: string
+  /** TP-7 · 끝낸 날(`✅ YYYY-MM-DD`) */
+  doneAt?: string
 }
 
 export interface AuthState {

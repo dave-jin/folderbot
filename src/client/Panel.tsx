@@ -1,5 +1,7 @@
 import { pickColor } from './ColorPick'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { TodoExtras, emptyPending, fileB64, flushPending, type Pending } from './TodoExtras'
 import { useEsc } from './esc'
 import type { AgentDef, Bot, HarnessDetail, HarnessItem, SessionInfo, TodoItem } from '../core/types'
 import { copyImageWhy, copySay } from './clip'
@@ -43,7 +45,7 @@ const TODO_CAP = 0.45
  *    이제 할 일 칸은 내용만큼, 최대 패널의 45% 까지 쓰고 잘리면 «＋N 더» 로 말한다. 파일 칸이 남는 높이를 쓴다.
  * 🔴 **드물게 쓰는 것은 아래 도구 막대로** — 종전의 «명령 · 스킬» 절 · «루틴» 절 · 발의 «이 봇» 줄. 누르면 그 내용이 뜬다.
  */
-export function Panel({ bot, sessions, sessionId, go, onOverview, onOpenFile, onTalk, onAttach, onMention, onStartAt, onNewFolderAt, touched, filesTick, onCollapse, say, refresh, activeDoc, focusSec, phone, onBack, only }: { bot: Bot; sessions: SessionInfo[]; sessionId?: string; go: (b: string, sid?: string) => void; /** 폴더 개요 한 장을 문서 칸에 연다 */ onOverview?: () => void; onOpenFile: (rel: string, pin?: boolean) => void; onTalk: (t: string) => void; onAttach: (rel: string, dir?: boolean) => void; onMention: (rel: string) => void; onStartAt: (vaultRel: string, botId?: string) => void; onNewFolderAt: (vaultRel: string) => void; phone?: boolean; onBack?: () => void;
+export function Panel({ bot, sessions, sessionId, go, onOverview, onOpenFile, onTalk, onTodo, onAttach, onMention, onStartAt, onNewFolderAt, touched, filesTick, onCollapse, say, refresh, activeDoc, focusSec, phone, onBack, only }: { bot: Bot; sessions: SessionInfo[]; sessionId?: string; go: (b: string, sid?: string) => void; /** 폴더 개요 한 장을 문서 칸에 연다 */ onOverview?: () => void; onOpenFile: (rel: string, pin?: boolean) => void; onTalk: (t: string) => void; /** TP-5 · 할 일을 채팅 칸으로 불러온다(칩·사진·프롬프트) — 없으면 예전처럼 글로 */ onTodo?: (t: TodoItem) => void; onAttach: (rel: string, dir?: boolean) => void; onMention: (rel: string) => void; onStartAt: (vaultRel: string, botId?: string) => void; onNewFolderAt: (vaultRel: string) => void; phone?: boolean; onBack?: () => void;
   /**
    * AD · **폰의 「할 일」 탭과 「폴더」 탭은 다른 화면이다** (2026-09-23 Dave: *«투두랑 폴더를 클릭했을 때 사실상
    * 똑같은 메뉴가 나오는데 그러면 의미가 없잖아»*). `only` 를 주면 그 화면만 보인다 —
@@ -76,7 +78,7 @@ export function Panel({ bot, sessions, sessionId, go, onOverview, onOpenFile, on
     {bot.orchestrator && !only ? <div className="sec orchsec"><GoCtx.Provider value={go}><OrchTasks fromSid={sessionId} extra={<OrchTopics bot={bot} sessions={sessions} sessionId={sessionId} go={go} say={say} />} /></GoCtx.Provider></div> : null}
     {/* 할 일 / Inbox — `only='todo'` 면 이 절 하나가 화면을 다 쓴다. 그 밖에는 내용만큼(최대 45%) · 잘리면 «＋N 더» */}
     {only === 'files' ? null : <ClampSec clamp={!only && secOn('todo')} all={!!open.todoAll} setAll={(v) => setOpen((o) => ({ ...o, todoAll: v }))} grow={only === 'todo'}>
-      {bot.orchestrator ? <InboxSec open={secOn('todo')} tog={() => tog('todo')} onSend={onTalk} /> : <TodoSec bot={bot} items={todos} loading={!s.todos[bot.id]} open={secOn('todo')} tog={() => tog('todo')} onDelegate={(t) => onTalk(`${t.title}${t.desc ? ` — ${t.desc}` : ''}`)} onOpenFile={onOpenFile} reload={() => loadTodo(bot.id)} phone={phone} />}
+      {bot.orchestrator ? <InboxSec open={secOn('todo')} tog={() => tog('todo')} onSend={onTalk} /> : <TodoSec bot={bot} items={todos} loading={!s.todos[bot.id]} open={secOn('todo')} tog={() => tog('todo')} onDelegate={(t) => (onTodo ? onTodo(t) : onTalk(`${t.title}${t.desc ? ` — ${t.desc}` : ''}`))} onOpenFile={onOpenFile} reload={() => loadTodo(bot.id)} phone={phone} />}
     </ClampSec>}
     {only ? null : <div className="divy" />}
     {/* 파일 — 남는 높이를 다 쓴다 */}
@@ -259,6 +261,16 @@ export function Elapsed({ from }: { from?: number }) {
  * · 「todo.md」 버튼으로 원문을 열어 자유롭게 고칠 수 있다 — 저장하면 이 패널이 따라온다(파일 감시).
  */
 function TodoSec({ bot, items, loading = false, open, tog, onDelegate, onOpenFile, reload, phone }: { bot: Bot; items: TodoItem[]; /** CF ③ · 아직 못 받았다 — «없다» 와 «아직 모른다» 를 가른다 */ loading?: boolean; open: boolean; tog: () => void; onDelegate: (t: TodoItem) => void; onOpenFile: (rel: string) => void; reload: () => Promise<void>; phone?: boolean }) {
+  /** TP-7 · 접을 수 있는 끝난 줄 수 — 목록이 바뀔 때마다 다시 센다 */
+  const [fold, setFold] = useState<{ dated: number; all: number; past: boolean } | null>(null)
+  const doneKey = items.filter((t) => t.done).map((t) => `${t.line}${t.doneAt ?? ''}`).join(',')
+  useEffect(() => { let alive = true; void api<{ dated: number; all: number; past: boolean }>(`/bots/${bot.id}/todo/fold`).then((r) => { if (alive) setFold(r) }).catch(() => {}); return () => { alive = false } }, [bot.id, doneKey])
+  const foldNow = async () => {
+    if (!fold) return
+    const first = !fold.past
+    if (!(await askConfirm({ title: `끝난 줄 ${fold.all}개를 todo-past.md 로 옮길까요?`, body: first ? '지우지 않고 같은 폴더 todo-past.md 끝에 옮겨 둬요. 이번이 첫 이전이라, 다음부터는 끝낸 지 30일이 지난 줄을 저절로 옮겨요.' : '지우지 않고 todo-past.md 끝에 옮겨 둬요.', ok: '옮기기' }))) return
+    try { const r = await api<{ moved: number; past: { dated: number; all: number; past: boolean } }>(`/bots/${bot.id}/todo/fold`, { body: { undated: true } }); setFold(r.past); await reload() } catch { /* 목록이 그대로면 단추도 그대로다 */ }
+  }
   const [adding, setAdding] = useState<string | null>(null); const [line, setLine] = useState('')
   const [edit, setEdit] = useState<number | null>(null); const [draft, setDraft] = useState('')
   const [openRows, setOpenRows] = useState<Set<number>>(() => new Set())
@@ -273,6 +285,32 @@ function TodoSec({ bot, items, loading = false, open, tog, onDelegate, onOpenFil
   /** 폰 편집 시트 — 제목·상세·절을 한 화면에서. `line < 0` 이면 «새 할 일» */
   const [esheet, setESheet] = useState<{ line: number; title: string; desc: string; section: string; due?: string | null } | null>(null)
   useEsc(() => setESheet(null), !!esheet)
+  /** TP-4 · 새 할 일에 모아 둔 사진·프롬프트(줄이 생긴 뒤 붙인다) · 마감 칸 펼침 · 세부 칸 다시 읽기 */
+  const [pend, setPend] = useState<Pending>(emptyPending)
+  const [dueOpen, setDueOpen] = useState(false)
+  const [xtick, setXtick] = useState(0)
+  const barFile = useRef<HTMLInputElement>(null)
+  const promptBox = useRef<HTMLDivElement>(null)
+  useEffect(() => { if (!esheet) { setPend(emptyPending()); setDueOpen(false) } }, [!!esheet]) // eslint-disable-line react-hooks/exhaustive-deps
+  /** 도구줄 📷 · 📋 — 이미 있는 할 일이면 바로 올리고, 새 할 일이면 모아 둔다 */
+  const barImages = async (files: File[]) => {
+    const e = esheet; if (!e || !files.length) return
+    if (e.line < 0) { setPend((p) => ({ ...p, files: [...p.files, ...files] })); return }
+    const t = items.find((x) => x.line === e.line); if (!t) return
+    for (const f of files) await api(`/bots/${bot.id}/todo/image`, { body: { line: t.line, title: t.title, name: f.name || 'image.png', data: await fileB64(f) } }).catch(() => {})
+    setXtick((n) => n + 1)
+  }
+  const barPaste = () => {
+    // ⚠ 누른 그 자리에서 부른다 — 사이에 await 를 두면 iOS Safari 가 제스처가 끊겼다며 거절한다
+    if (!navigator.clipboard || !('read' in navigator.clipboard)) return
+    navigator.clipboard.read().then(async (list) => {
+      for (const it of list) {
+        const img = it.types.find((x) => x.startsWith('image/'))
+        if (img) { const b = await it.getType(img); await barImages([new File([b], `클립보드.${img.split('/')[1] ?? 'png'}`, { type: img })]); return }
+        if (it.types.includes('text/plain')) { const tx = await (await it.getType('text/plain')).text(); if (tx) { setESheet((cur) => (cur ? { ...cur, desc: cur.desc ? `${cur.desc}\n${tx}` : tx } : cur)); return } }
+      }
+    }).catch(() => {})
+  }
   /** 폰 «길게 눌러 끌어 옮기기» — 집힌 줄, 손가락 위치, 놓일 자리 */
   const [dr, setDr] = useState<{ line: number; dy: number; at: number } | null>(null)
   const drRef = useRef<{ line: number; y0: number; x0: number; held: boolean; timer: number; centers: number[]; lines: number[]; idx: number } | null>(null)
@@ -341,7 +379,7 @@ function TodoSec({ bot, items, loading = false, open, tog, onDelegate, onOpenFil
     if (from === null || from === before) return
     await api(`/bots/${bot.id}/todo/move`, { body: { line: from, before } }); setOpenRows(new Set()); await reload()
   }
-  const toggleRow = (t: TodoItem) => { if (!t.desc) return; setOpenRows((o) => { const n = new Set(o); if (n.has(t.line)) n.delete(t.line); else n.add(t.line); return n }) }
+  const toggleRow = (t: TodoItem) => { if (phone && !t.desc && !t.note) return; setOpenRows((o) => { const n = new Set(o); if (n.has(t.line)) n.delete(t.line); else n.add(t.line); return n }) }
 
   /** 절을 바꾼다 — «완료» 경계를 넘으면 체크가 함께 바뀌고, 그 밖은 자리 이동만으로 절이 바뀐다 */
   const moveToSection = async (t: TodoItem, to: string) => {
@@ -359,7 +397,12 @@ function TodoSec({ bot, items, loading = false, open, tog, onDelegate, onOpenFil
     const origT = e.line >= 0 ? items.find((x) => x.line === e.line)?.title ?? '' : ''
     const sp = e.line >= 0 && splitDue(origT).due ? { text: e.title.trim(), due: undefined } : splitDue(e.title.trim()); const title = sp.text; if (!title) { setESheet(null); return }
     const due = e.due === undefined ? sp.due : e.due   // 시트에서 고른 마감이 먼저, 없으면 제목 끝의 «내일» 같은 말
-    if (e.line < 0) { await api(`/bots/${bot.id}/todo`, { body: { title, desc: e.desc.trim(), section: e.section, ...(due ? { due } : {}) } }); setESheet(null); await reload(); return }
+    if (e.line < 0) {
+      const list = await api<TodoItem[]>(`/bots/${bot.id}/todo`, { body: { title, desc: e.desc.trim(), section: e.section, ...(due ? { due } : {}) } })
+      // TP-3 · 새 할 일에 모아 둔 사진·프롬프트 — 방금 생긴 줄(같은 제목 · 안 끝남 · 가장 아래)에 붙인다
+      if (pend.files.length || pend.prompt.trim()) { const made = list.filter((x) => x.title === title && !x.done).pop(); if (made) await flushPending(bot, made, pend).catch(() => {}) }
+      setESheet(null); setPend(emptyPending()); await reload(); return
+    }
     await api(`/bots/${bot.id}/todo/edit`, { body: { line: e.line, title, desc: e.desc.trim(), ...(due !== undefined ? { due } : {}) } })
     setESheet(null); await reload()
     const t = items.find((x) => x.line === e.line)
@@ -515,8 +558,10 @@ function TodoSec({ bot, items, loading = false, open, tog, onDelegate, onOpenFil
         {/* CK-1 · 마감 칩은 제목 바로 옆 — 오른쪽 끝은 손을 올리면 도구 줄이 덮는 자리라 칩을 누를 수 없다(스모크가 잡았다) */}
         <div className="tt dueln" onClick={(e) => { if (isOpen) { e.stopPropagation(); startEdit(t) } }} title={phone ? '누르면 펼치기' : '더블클릭하면 펼치기'}><span className="ttx">{t.title}</span>{t.by === 'bot' ? <span className="byb" title="봇이 적음"><Icon n="sub" size={10} /></span> : null}{dueBadge(t, false)}{t.ak && !phone ? <span className="akb" title="Akiflow 와 짝 — 제목·설명·완료·마감이 같이 움직여요">Akiflow</span> : null}</div>
         {isOpen && t.desc ? <div className="dsc" onClick={(e) => { e.stopPropagation(); startEdit(t) }}>{t.desc}</div> : null}
+        {/* TP-3 · 펼친 줄 = 사진 · 봇에게 맡길 프롬프트 */}
+        {isOpen ? <TodoExtras bot={bot} item={t} onStart={onDelegate} /> : null}
       </div>
-      {t.desc ? <span className="mk"><Icon n={isOpen ? 'chevd' : 'chev'} size={9} /></span> : null}
+      {t.desc || t.note ? <span className="mk"><Icon n={isOpen ? 'chevd' : 'chev'} size={9} /></span> : null}
       <span className="tools" onClick={(e) => e.stopPropagation()}>
         {!t.done ? <button title={t.due ? `마감 ${dueText(t.due)} — 바꾸기` : '마감 정하기'} onClick={(e) => setDueMenu({ t, at: anchorOf(e.currentTarget as HTMLElement, { gap: 4 }) })}><Icon n="cal" size={12} /></button> : null}
         <button title="고치기" onClick={() => startEdit(t)}><Icon n="edit" size={12} /></button>
@@ -564,6 +609,8 @@ function TodoSec({ bot, items, loading = false, open, tog, onDelegate, onOpenFil
         </> : null}
       </div>)}
       {undo ? <div className="kv" style={{ color: 'var(--t3)' }}><span className="n">지웠어요</span><button style={{ color: 'var(--t2)' }} onClick={() => void undoRemove()}>되돌리기</button></div> : null}
+      {/* TP-7 · 끝난 지 30일 넘은 줄(첫 이전 땐 날짜 없는 끝난 줄도)을 todo-past.md 로 — 지우지 않고 옮긴다. 첫 이전은 사람이 이 단추로 승인한다 */}
+      {fold && fold.all > 0 ? <button className="todo addbtn more tfold" onClick={() => void foldNow()}><span className="bx ghost" /><span>끝난 줄 {fold.all}개 todo-past.md 로 옮기기</span></button> : null}
     </div> : null}
     {dueMenu ? <Float at={dueMenu.at} onClose={() => setDueMenu(null)} className="menu duem">
       <div className="h">{dueMenu.t.due ? `${dueText(dueMenu.t.due)} 마감` : '마감 정하기'}</div>
@@ -576,23 +623,44 @@ function TodoSec({ bot, items, loading = false, open, tog, onDelegate, onOpenFil
       <div className="ti">{sheet.title}</div>
       {([['edit', '고치기'], ['delegate', '봇에게 맡기기'], ['done', sheet.done ? '되돌리기' : '완료로'], ['delete', '지우기']] as [SwipeAct, string][]).map(([a2, l]) => <button key={a2} onClick={() => { const t = sheet; setSheet(null); void run(t, a2) }}><Icon n={ACT_ICON[a2] as 'edit'} size={16} />{l}</button>)}
     </div></> : null}
-    {esheet ? <><div className="backdrop" onClick={() => setESheet(null)} /><div className="tsheet esheet">
-      <div className="grip" />
-      <div className="eh2"><b>{esheet.line < 0 ? '새 할 일' : '할 일 고치기'}</b>{esheet.line >= 0 ? <button className="del" onClick={() => { const t = items.find((x) => x.line === esheet.line); setESheet(null); if (t) void remove(t) }}>지우기</button> : null}</div>
-      <label className="fld"><span>제목</span><input autoFocus value={esheet.title} placeholder="무엇을 할까요" onChange={(e) => setESheet({ ...esheet, title: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') void saveSheet() }} /></label>
-      <label className="fld"><span>상세</span><textarea rows={3} value={esheet.desc} placeholder="없어도 돼요" onChange={(e) => setESheet({ ...esheet, desc: e.target.value })} /></label>
-      {/* CK-1 · 마감 — 바깥에서 정해진 날만. 제목 끝에 «내일» 이라고 써도 된다 */}
-      {(() => { const cur = esheet.due === undefined ? (esheet.line >= 0 ? items.find((x) => x.line === esheet.line)?.due : undefined) ?? splitDue(esheet.title).due ?? null : esheet.due; return <div className="fsec fdue"><span>마감</span><span className="seg">
-        {quickDues().map((q) => <button key={q.label} className={cur === q.date ? 'on' : ''} onMouseDown={(e) => e.preventDefault()} onClick={() => setESheet({ ...esheet, due: q.date })}>{q.label}</button>)}
-        <label className="dpick"><input type="date" value={cur ?? ''} onChange={(e) => setESheet({ ...esheet, due: e.target.value || null })} /><span>{cur && !quickDues().some((q) => q.date === cur) ? dueText(cur) : '날짜'}</span></label>
-        {cur ? <button className="clr" onMouseDown={(e) => e.preventDefault()} onClick={() => setESheet({ ...esheet, due: null })}>지우기</button> : null}
-      </span>{cur ? <small className="dueread">{dueText(cur)} 마감</small> : null}</div> })()}
-      <div className="fsec"><span>절</span><span className="seg">{secs.map(([n2]) => <button key={n2 || '_'} className={esheet.section === n2 ? 'on' : ''} onClick={() => setESheet({ ...esheet, section: n2 })}>{n2 || '할 일'}</button>)}</span></div>
-      {/* 🔴 **시트 단추는 초점을 뺏지 않는다** (AD · 2026-09-23 실측 — 보내기 단추와 같은 고장).
-          누르는 순간 입력칸에서 초점이 빠지면 키보드가 내려가고 **하단 탭이 올라오며 시트가 움직여**,
-          mousedown 과 mouseup 사이에 단추가 자리를 옮겨 `click` 이 아예 안 난다. */}
-      <div className="fbtn"><button className="cancel" onMouseDown={(e) => e.preventDefault()} onClick={() => setESheet(null)}>취소</button><button className="ok" onMouseDown={(e) => e.preventDefault()} onClick={() => void saveSheet()}>{esheet.line < 0 ? '추가' : '저장'}</button></div>
-    </div></> : null}
+    {/*
+      🔴 **TP-4 · 폰 할 일 편집 = 전체 화면 + 키보드 위 도구줄** (2026-12-08 Dave: «모바일 화면에서 할일 입력시 키보드가 올라오면 화면이
+         제대로 안보이는 화면이 너무 많아. 키보드 사용 화면을 고려해서 전면 개편해줘» → 목업 «전체 화면 편집기» 확정).
+         바닥 시트는 키보드가 뜨면 남는 높이(iPhone SE 가로 약 200px)에 제목·상세·마감·절·단추를 다 넣어야 했고, 패널 화면에서는
+         하단 탭 높이까지 겹쳐 시트가 떠 있었다. 이제 ① 저장은 **맨 위 오른쪽**이라 키보드에 안 가리고 ② 칸들은 그 사이에서 스크롤되고
+         ③ 마감·사진·붙이기·프롬프트는 **키보드 바로 위 도구줄**에 붙는다. 높이는 시각 뷰포트(--vvh · --vvt)를 그대로 쓴다.
+      ⚠ body 로 띄운다(포털) — 패널은 transform 을 쓰는 서랍 안이라 그 안의 fixed 는 서랍 기준이 된다.
+      ⚠ 단추는 초점을 뺏지 않는다(onMouseDown preventDefault) — 초점이 빠지면 키보드가 내려가며 단추가 움직여 click 이 사라진다(AD · 9/23).
+    */}
+    {esheet ? createPortal(<div className="tfull esheet" role="dialog" aria-label={esheet.line < 0 ? '새 할 일' : '할 일 고치기'}>
+      <div className="tf-top">
+        <button className="tf-x" onMouseDown={(e) => e.preventDefault()} onClick={() => setESheet(null)}>취소</button>
+        <b>{esheet.line < 0 ? '새 할 일' : '할 일'}</b>
+        <button className="tf-ok" onMouseDown={(e) => e.preventDefault()} onClick={() => void saveSheet()}>{esheet.line < 0 ? '추가' : '저장'}</button>
+      </div>
+      <div className="tf-body">
+        <input className="tf-title" autoFocus value={esheet.title} placeholder="무엇을 할까요" enterKeyHint="next" onChange={(e) => setESheet({ ...esheet, title: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); (e.currentTarget.parentElement?.querySelector('.tf-desc') as HTMLTextAreaElement | null)?.focus() } }} />
+        <textarea className="tf-desc" rows={3} value={esheet.desc} placeholder="설명 (없어도 돼요)" onChange={(e) => setESheet({ ...esheet, desc: e.target.value })} />
+        {(() => { const cur = esheet.due === undefined ? (esheet.line >= 0 ? items.find((x) => x.line === esheet.line)?.due : undefined) ?? splitDue(esheet.title).due ?? null : esheet.due; return <>
+          {cur && !dueOpen ? <button className="tf-due" onMouseDown={(e) => e.preventDefault()} onClick={() => setDueOpen(true)}><Icon n="cal" size={13} />{dueText(cur)} 마감</button> : null}
+          {dueOpen ? <div className="fsec fdue"><span>마감</span><span className="seg">
+            {quickDues().map((q) => <button key={q.label} className={cur === q.date ? 'on' : ''} onMouseDown={(e) => e.preventDefault()} onClick={() => setESheet({ ...esheet, due: q.date })}>{q.label}</button>)}
+            <label className="dpick"><input type="date" value={cur ?? ''} onChange={(e) => setESheet({ ...esheet, due: e.target.value || null })} /><span>{cur && !quickDues().some((q) => q.date === cur) ? dueText(cur) : '날짜'}</span></label>
+            {cur ? <button className="clr" onMouseDown={(e) => e.preventDefault()} onClick={() => setESheet({ ...esheet, due: null })}>지우기</button> : null}
+          </span></div> : null}
+        </> })()}
+        <div className="fsec"><span>절</span><span className="seg">{secs.map(([n2]) => <button key={n2 || '_'} className={esheet.section === n2 ? 'on' : ''} onMouseDown={(e) => e.preventDefault()} onClick={() => setESheet({ ...esheet, section: n2 })}>{n2 || '할 일'}</button>)}</span></div>
+        <div ref={promptBox}><TodoExtras key={xtick} bot={bot} phone item={esheet.line >= 0 ? items.find((x) => x.line === esheet.line) ?? null : null} pending={pend} onPending={setPend} onStart={(t) => { setESheet(null); onDelegate(t) }} /></div>
+        {esheet.line >= 0 ? <button className="tf-del" onClick={() => { const t = items.find((x) => x.line === esheet.line); setESheet(null); if (t) void remove(t) }}>이 할 일 지우기</button> : null}
+      </div>
+      <div className="tf-bar">
+        <button onMouseDown={(e) => e.preventDefault()} onClick={() => setDueOpen(!dueOpen)} className={dueOpen ? 'on' : ''}><Icon n="cal" size={15} />마감</button>
+        <button onMouseDown={(e) => e.preventDefault()} onClick={() => barFile.current?.click()}>📷 사진</button>
+        {navigator.clipboard && 'read' in navigator.clipboard ? <button onMouseDown={(e) => e.preventDefault()} onClick={barPaste}>📋 붙이기</button> : null}
+        <button onMouseDown={(e) => e.preventDefault()} onClick={() => { const ta = promptBox.current?.querySelector('textarea'); ta?.scrollIntoView({ block: 'center' }); ta?.focus() }}>✨ 프롬프트</button>
+        <input ref={barFile} type="file" accept="image/*" multiple hidden onChange={(e) => { const fs = Array.from(e.target.files ?? []); e.target.value = ''; void barImages(fs) }} />
+      </div>
+    </div>, document.body) : null}
   </>
 }
 

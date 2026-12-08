@@ -207,7 +207,9 @@ export async function overviewPage({ br, check, port = 7489, shots = '' }) {
         must(!(await ph.$('.col.doc .dfoot')), '폰 한 장 위에 문서용 발 단추가 떠 있다')
         if (shots) await ph.screenshot({ path: join(shots, 'ov-8-한-장-phone.png') })
         await ph.tap('.ovc[data-chunk="progress"] .ovc-ask')
-        await ph.waitForFunction(() => document.querySelector('.tabbar .tb.on')?.dataset.tab === 'chat', null, { timeout: 4000 }); await wait(400)
+        // ⚠ 탭 막대로 재지 않는다 (2026-12-08 · TP) — [묻기] 는 입력칸에 초점을 주고, 폰은 입력 중이면 탭 막대를 숨긴다(`kb && view==='chat'`).
+        //    main 판도 끝 상태는 같다(채팅 · 초점 · 탭 없음) — 초점이 들기 전 한 순간의 «채팅» 탭을 잡아 통과했을 뿐이다. 그래서 화면 자체(data-view)를 잰다.
+        await ph.waitForFunction(() => document.querySelector('.app')?.dataset.view === 'chat', null, { timeout: 4000 }); await wait(400)
         const c = await ph.evaluate(() => { const r = document.querySelector('.composer .oref'); if (!r) return null; const b = r.getBoundingClientRect(); const x = r.querySelector('.x').getBoundingClientRect(); const comp = document.querySelector('.composer').getBoundingClientRect(); const cin = document.querySelector('.composer .cin').getBoundingClientRect(); return { t: r.querySelector('b')?.textContent, h: Math.round(b.height), xw: Math.round(x.width), xh: Math.round(x.height), inComp: b.left >= comp.left - 1 && b.right <= comp.right + 1, above: b.bottom <= cin.top + 1, sw: document.documentElement.scrollWidth, vw: innerWidth } })
         must(c && c.t === '어디까지 왔나' && c.h >= 32 && c.xw >= 32 && c.xh >= 32 && c.inComp && c.above && c.sw <= c.vw, '폰 입력칸의 덩이 ' + JSON.stringify(c))
         if (shots) await ph.screenshot({ path: join(shots, 'ov-8-묻기-뒤-채팅-phone.png') })

@@ -25,7 +25,7 @@ const css = readFileSync(join(CLIENT, 'styles.css'), 'utf8')
 const tsx = readdirSync(CLIENT).filter((f) => /\.tsx?$/.test(f)).map((f) => ({ f, s: readFileSync(join(CLIENT, f), 'utf8') }))
 
 /** 폰에서만 그려지는 부품 — 선택자에 `.phone` 이 없어도 폰 문맥으로 본다. */
-const PHONE_ONLY = /\.phone|\.tsheet|\.bgsheet|\.esheet|\.colsheet|\.mhome|\.setp(?![\w])|\.setp-|\.ptodo|\.sec-row/
+const PHONE_ONLY = /\.phone|\.tfull|\.textra\.ph|\.tsheet|\.bgsheet|\.esheet|\.colsheet|\.mhome|\.setp(?![\w])|\.setp-|\.ptodo|\.sec-row/
 /** 눈금 밖이어야 하는 글자 크기 — [선택자 조각, px, 이유] */
 const EXCEPT: [string, number, string][] = [
   ['.mtitle', 30, '폰 홈의 큰 제목 «Folder Bot» — iOS 큰 제목 자리라 22 로 줄이면 화면 인상이 바뀐다'],
