@@ -1903,6 +1903,24 @@ try {
           // png → img
           await pg.click('.amsg code.code-path[data-rel="files/그림.png"]'); await wait(900)
           if (!(await pg.$('.docwrap .dbody img'))) fail('G: 이미지 칩을 눌렀는데 img 가 없다')
+          /**
+           * 🔴 RF · 봇이 **다 쓰기 전에** 연 그림·PDF 가 흰 판으로 남던 것 (2026-12-09 Dave 맥북 원격 · «봇이 방금 만든 파일»).
+           *    peek 이 PDF·그림에는 판을 안 줘서 파일 감시가 늘 건너뛰었고, 원본 주소도 늘 같아 다시 받지 않았다.
+           *    ⇒ 연 뒤에 파일이 바뀌면 문서 창의 주소(판)가 바뀌어 새로 받아야 한다.
+           */
+          {
+            const srcOf = (sel) => pg.getAttribute(sel, 'src').catch(() => '')
+            const img0 = await srcOf('.docwrap .dbody img')
+            await wait(1100); writeFileSync(join(fdir, '그림.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFklEQVR42mNk+M9QzwAEjDAGNzYAAB2wAgP0zcGhAAAAAElFTkSuQmCC', 'base64'))
+            let img1 = img0; for (let i = 0; i < 40 && img1 === img0; i++) { await wait(250); img1 = await srcOf('.docwrap .dbody img') }
+            if (!img1 || img1 === img0) fail('RF: 연 그림이 바뀌었는데 문서 창이 새로 받지 않았다 · ' + img0)
+            await pg.click('.amsg code.code-path[data-rel="files/설명서.pdf"]'); await wait(900)
+            const pdf0 = await srcOf('.docwrap iframe')
+            await wait(1100); writeFileSync(join(fdir, '설명서.pdf'), readFileSync(join(fdir, '설명서.pdf'), 'utf8') + '\n% 다 씀\n')
+            let pdf1 = pdf0; for (let i = 0; i < 40 && pdf1 === pdf0; i++) { await wait(250); pdf1 = await srcOf('.docwrap iframe') }
+            if (!pdf1 || pdf1 === pdf0) fail('RF: 연 PDF 가 바뀌었는데 문서 창이 새로 받지 않았다 · ' + pdf0)
+            ok('RF · 연 뒤 바뀐 그림·PDF 는 문서 창이 새 판으로 다시 받는다')
+          }
           // docx → 미리보기 없음 + 외부에서 열기 ↗
           await pg.click('.amsg code.code-path[data-rel="files/보고서.docx"]'); await wait(900)
           const np = (await pg.textContent('.docwrap .nopv').catch(() => '')) ?? ''; if (!/미리보기 없음/.test(np)) fail('G: docx 는 「미리보기 없음」 이어야 한다 · ' + np)

@@ -858,7 +858,8 @@ export class Gateway {
         const st = statSync(abs)
         // ⚠ `mtime` 도 함께 준다 — 열려 있는 문서가 «바뀌었나 · 사라졌나» 를 **404 없이** 물어보는 길이다
         const meta = { kind, mtime: st.mtimeMs, size: st.size }
-        if (kind !== 'text' && kind !== 'canvas') return json(200, meta)
+        // RF · 그림·PDF 도 판(크기+수정 시각)으로 «바뀌었나» 를 답한다 — 없으면 문서 창이 늘 건너뛰어 덜 쓰인 판이 흰 판으로 남았다
+        if (kind !== 'text' && kind !== 'canvas') return json(200, { ...meta, ver: rawEtag(st.size, st.mtimeMs) })
         const r = readText(abs)
         return json(200, { ...meta, ver: fileVer(abs), text: r.text.slice(0, 4096) })
       }
@@ -870,7 +871,8 @@ export class Gateway {
         // ⚠ 캔버스도 **글로 내려보낸다** — 화면이 JSON 을 읽어 노드를 그린다(원문으로 그리지는 않는다)
         // DA · 화면이 든 판(`v`)과 같으면 글은 안 보낸다 — 한 번 받은 문서는 «그대로» 한 줄로 끝난다(충돌 사본 목록은 늘 새로)
         if (kind === 'text' || kind === 'canvas') { const q = url.searchParams.get('rel') ?? ''; const ver = fileVer(abs); const clashes = h.clashes.of(bot.id, q).map((c) => c.copy); if (url.searchParams.get('v') === ver) return json(200, { same: true, kind, rel: q, ver, clashes }); const r = readText(abs); return json(200, { kind, rel: q, text: r.text, truncated: r.truncated, size: statSync(abs).size, mtime: statSync(abs).mtimeMs, ver, clashes }) }
-        return json(200, { kind, rel: url.searchParams.get('rel'), size: statSync(abs).size, mtime: statSync(abs).mtimeMs })
+        // RF · 그림·PDF 에도 판을 준다(원본 판 표식과 같은 값) — 화면이 원본 주소에 붙여, 파일이 바뀌면 새로 받는다
+        { const st = statSync(abs); return json(200, { kind, rel: url.searchParams.get('rel'), size: st.size, mtime: st.mtimeMs, ver: rawEtag(st.size, st.mtimeMs) }) }
       }
       /**
        * 저장 (BF) — 문서 창은 연 판(`base`)을 함께 보낸다. 디스크가 그새 바뀌었으면 원본은 그대로 두고 내 글을 «충돌 사본» 으로

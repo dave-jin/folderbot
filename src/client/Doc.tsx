@@ -162,6 +162,8 @@ export function DocPane({ bot, docs, filesTick, onTalk, onHide, wide, onWide, on
   const bases = useRef(new Map<string, string>()); const lastText = useRef(new Map<string, string>())
   const chain = useRef(new Map<string, Promise<void>>()); const blocked = useRef(new Set<string>())
   const raw = (r: string) => `/api/bots/${bot.id}/raw?rel=${encodeURIComponent(r)}&token=${encodeURIComponent(localStorage.getItem('folderbot:token') ?? '')}`
+  /** RF · 연 문서의 원본 주소에 판(크기+수정 시각)을 붙인다 — 봇이 다 쓰기 전에 연 그림·PDF 가 파일이 바뀌어도 같은 주소라 흰 판으로 남던 것 (2026-12-09 Dave 원격) */
+  const rawV = (r: string) => (doc?.ver && doc.rel === r ? `${raw(r)}&v=${encodeURIComponent(doc.ver)}` : raw(r))
   /**
    * DA · 한 번 받은 문서는 먼저 보인다 (2026-10-17 Dave: *«한번 다운로드 받은건 더 빠르게 가져 올 수 있을것 같아»*).
    *   원격 데스크톱이면 받은 문서를 메모리·디스크(`cache.ts`)에 두고, 다시 열 때 그것부터 그린 뒤 판(`v`)만 내밀어 «그대로» 인지 묻는다.
@@ -457,15 +459,15 @@ export function DocPane({ bot, docs, filesTick, onTalk, onHide, wide, onWide, on
             <Canvas key={keyOf(doc)} text={doc.text ?? ''} onCommit={(t) => { setDraft(t); void saveTo({ botId: doc.botId, rel: doc.rel }, t) }} onOpenFile={(f) => docs.open(f)} raw={(f) => raw(f.replace(/^\.\//, ''))} readOnly={!!doc.truncated} />
           </Suspense>
         </div>
-      : doc.kind === 'image' ? <div className="dbody imgbody"><ImageView src={raw(rel)} alt={name} onCopy={() => void copyImageWhy(raw(rel), main ? `${bot.abs}/${rel}` : undefined).then((r) => say(r.ok ? '이미지를 복사했어요 — 메모·슬랙에 ⌘V' : r.why ?? '이 환경에서는 이미지 복사를 못 해요 — «이 기기에서 열기» 로 여세요'))} /></div>
+      : doc.kind === 'image' ? <div className="dbody imgbody"><ImageView src={rawV(rel)} alt={name} onCopy={() => void copyImageWhy(raw(rel), main ? `${bot.abs}/${rel}` : undefined).then((r) => say(r.ok ? '이미지를 복사했어요 — 메모·슬랙에 ⌘V' : r.why ?? '이 환경에서는 이미지 복사를 못 해요 — «이 기기에서 열기» 로 여세요'))} /></div>
       : doc.kind === 'html' ? <div className="dbody htmlv">
           {/* 🔴 **샌드박스 안에서 그린다.** 에이전트가 만든 리포트를 앱 안에서 그대로 보되,
               그 안의 스크립트가 볼트를 읽거나 우리 화면을 만지지 못하게 가둔다.
               ⛔ `allow-same-origin` 을 주지 않는다 — 주는 순간 샌드박스가 사실상 없는 것과 같다. */}
           <div className="hbar"><span className="dots"><i /><i /><i /></span><span className="addr mono">{rel.split('/').pop()}</span></div>
-          <iframe ref={hRef} key={rel} className="hframe" sandbox="allow-scripts allow-popups" src={`${raw(rel)}&nav=1`} title={rel} />
+          <iframe ref={hRef} key={rel} className="hframe" sandbox="allow-scripts allow-popups" src={`${rawV(rel)}&nav=1`} title={rel} />
         </div>
-      : doc.kind === 'pdf' ? <iframe className="dbody" style={{ padding: 0, border: 0, background: '#fff' }} src={raw(rel)} />
+      : doc.kind === 'pdf' ? <iframe className="dbody" style={{ padding: 0, border: 0, background: '#fff' }} src={rawV(rel)} />
       /* 영상·음성 (2026-11-12) — 종전에는 «미리보기 없음» 이었다. 원본 응답이 조각(Range)을 주므로 넘겨 보기가 된다 · 폰은 `playsInline` 이 없으면 전체 화면으로 튄다 */
       : doc.kind === 'video' ? <div className="dbody mediabody"><video key={raw(rel)} className="dvideo" src={raw(rel)} controls playsInline preload="metadata" /></div>
       : doc.kind === 'audio' ? <div className="dbody mediabody"><div className="daudio"><span className="nm">{name}</span><audio key={raw(rel)} src={raw(rel)} controls preload="metadata" /></div></div>
