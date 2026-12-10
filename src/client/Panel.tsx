@@ -95,7 +95,8 @@ export function Panel({ bot, sessions, sessionId, go, onOverview, onOpenFile, on
       <button className={`tb rt ${pop?.k === 'rt' ? 'on' : ''}`} title="이 폴더의 루틴" {...tb('rt')}>루틴 <b className={rtBad ? 'bad' : ''}>{bot.routines.length}</b></button>
       {!bot.orchestrator && !only ? <button className={`tb cmd ${pop?.k === 'cmd' ? 'on' : ''}`} title="이 폴더에서 쓸 수 있는 명령 · 에이전트 · 스킬 · 커넥터" {...tb('cmd')}>명령 · 스킬</button> : null}
       <span className="sp" />
-      <button className={`tb more ${pop?.k === 'more' ? 'on' : ''}`} title={bot.orchestrator ? '이 봇 — 모두 읽음 · 현황 묻기' : '이 봇 — 모두 읽음 · 색 · 빼기 · 은퇴'} aria-label="이 봇" {...tb('more', true)}><Icon n="more" size={14} /></button>
+      {/* MA · 오케스트레이터의 ⋯ 에는 «모두 읽음» 하나뿐이라 안 읽은 것이 없으면 단추도 없다 */}
+      {bot.orchestrator && !unreadAny ? null : <button className={`tb more ${pop?.k === 'more' ? 'on' : ''}`} title={bot.orchestrator ? '이 봇 — 모두 읽음' : '이 봇 — 모두 읽음 · 색 · 빼기 · 은퇴'} aria-label="이 봇" {...tb('more', true)}><Icon n="more" size={14} /></button>}
     </div>}
     {pop?.k === 'rt' ? <Float at={pop.at} onClose={() => setPop(null)} className="spop rtpop" width={260}><div onClick={() => setPop(null)} style={{ display: 'contents' }}>
       {/* CF-4 · 줄을 누르면 그 루틴이 골라진 채 열린다 · cron 원문 대신 사람 말 */}
@@ -106,10 +107,10 @@ export function Panel({ bot, sessions, sessionId, go, onOverview, onOpenFile, on
     {pop?.k === 'cmd' ? <Float at={pop.at} onClose={() => setPop(null)} className="spop cmdpop" width={300}><HarnessList bot={bot} onOpenFile={(rel) => { setPop(null); onOpenFile(rel) }} say={say} filesTick={filesTick} close={() => setPop(null)} /></Float> : null}
     {pop?.k === 'more' ? <Float at={pop.at} onClose={() => setPop(null)}><div onClick={() => setPop(null)} style={{ display: 'contents' }}>
       {unreadAny ? <button onClick={() => void readAll()}><Icon n="check" size={13} /><span>모두 읽음</span></button> : null}
-      {bot.orchestrator ? <button onClick={() => onTalk('지금 뭐 돌고 있어? 봇별로 한 줄씩.')}><Icon n="sub" size={13} /><span>현황 물어보기</span></button> : <>
+      {bot.orchestrator ? null : <>
         <button onClick={() => pickColor(bot)}><span className="csdot" style={{ background: bot.color }} /><span style={{ flex: 1 }}>색 바꾸기</span></button>
         <button onClick={async () => { await api(`/bots/${bot.id}/stop`, { body: {} }); say(`${bot.name} 을 목록에서 뺐어요`); await refresh(); go('orch') }}><Icon n="x" size={13} /><span style={{ flex: 1 }}>목록에서 빼기</span><span className="k">폴더 유지</span></button>
-        <button className="warn" onClick={async () => { if (!(await askConfirm({ title: `${bot.name} 봇을 은퇴시킬까요?`, body: '폴더를 Archive 로 옮기고 봇을 쉬게 해요. 세션 기록은 보관돼요.', ok: '은퇴', danger: true }))) return; try { await api(`/bots/${bot.id}/retire`, { body: {} }); say('옮기고 은퇴했어요'); await refresh(); go('orch') } catch (e) { say(errText('못 은퇴시켰어요', e)) } }}><Icon n="archive" size={13} /><span style={{ flex: 1 }}>Archive 로 이동 (은퇴)</span></button>
+        <button className="warn" onClick={async () => { if (!(await askConfirm({ title: `${bot.name} 봇을 은퇴시킬까요?`, body: '폴더를 Archive 로 옮기고 봇을 쉬게 해요. 세션 기록은 보관돼요.', ok: '은퇴', danger: true }))) return; try { await api(`/bots/${bot.id}/retire`, { body: {} }); say('옮기고 은퇴했어요'); await refresh(); go('orch') } catch (e) { say(errText('못 은퇴시켰어요', e)) } }}><Icon n="archive" size={13} /><span style={{ flex: 1 }}>은퇴 (Archive 로)</span></button>
       </>}
     </div></Float> : null}
     {routines ? <RoutineSheet bot={bot} pick={typeof routines === 'string' ? routines : undefined} onClose={() => setRoutines(false)} /> : null}
@@ -571,10 +572,14 @@ function TodoSec({ bot, items, loading = false, open, tog, onDelegate, onOpenFil
     </div>
   }
 
+  /** «새 할 일» 줄 — 누르면 데스크톱은 그 자리 입력칸, 폰은 편집기 */
+  const addRow = (name: string) => adding === name ? <div className="todo add"><span className="bx ghost" /><div className="tdb"><input autoFocus className="ein" placeholder="제목: 설명 (⏎) · 끝에 «내일»·«10/20» 이면 마감" value={line} onChange={(e) => setLine(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void add(name); if (e.key === 'Escape') { setAdding(null); setLine('') } }} onBlur={() => { if (!line.trim()) setAdding(null) }} />{(() => { const d = splitDue(line).due; if (d) return <div className="duehint"><Icon n="cal" size={10} />{dueText(d)} 마감</div>; const n = bareDayAsk(line); return n ? <div className="duehint ask"><Icon n="cal" size={10} />«{n}» 은 마감으로 안 읽어요 — {n}일 마감이면 «{n}일» 로 써 주세요</div> : null })()}</div></div>
+    : !isDoneSection(name) ? <button className={`todo addbtn ${phone ? 'ph' : ''}`} onClick={() => (phone ? setESheet({ line: -1, title: '', desc: '', section: name }) : setAdding(name))}><span className="bx ghost dash" /><span>새 할 일</span></button> : null
   return <>
     <button className="sech" onClick={tog}><Icon n={open ? 'chevd' : 'chev'} size={9} /><span>할 일</span><span className="c">{loading ? '' : left}{doneN ? ` · 완료 ${doneN}` : ''}</span>
       <span className="tools">
-        <span className="ib" title="새 할 일" onClick={(e) => { e.stopPropagation(); const sec0 = secs.find(([n2]) => !isDoneSection(n2))?.[0] ?? secs[0]?.[0] ?? ''; if (phone) setESheet({ line: -1, title: '', desc: '', section: sec0 }); else setAdding(sec0) }}><Icon n="plus" size={12} /></span>
+        {/* MA · 폰은 목록의 «새 할 일» 줄 하나 — 이 단추는 올리기(hover)로만 보여 폰에서는 투명한데 눌렸다 */}
+        {phone ? null : <span className="ib" title="새 할 일" onClick={(e) => { e.stopPropagation(); const sec0 = secs.find(([n2]) => !isDoneSection(n2))?.[0] ?? ''; setAdding(sec0) }}><Icon n="plus" size={12} /></span>}
         <span className={`ib flt ${q !== null ? 'on' : ''}`} title="이름으로 거르기" aria-label="할 일 거르기" onClick={(e) => { e.stopPropagation(); setQ(q === null ? '' : null); if (!open) tog() }}><Icon n="search" size={12} /></span>
         <span className="ib mdb" title="todo.md 를 열어 원문 고치기" onClick={(e) => { e.stopPropagation(); onOpenFile('todo.md') }}><Icon n="doc" size={11} /><span>todo.md</span></span>
       </span>
@@ -583,7 +588,7 @@ function TodoSec({ bot, items, loading = false, open, tog, onDelegate, onOpenFil
     {open ? <div className="secb" style={{ padding: '0 0 6px' }} onDragOver={(e) => { if (drag !== null) e.preventDefault() }} onDrop={(e) => { e.preventDefault(); void drop(null) }}>
       {/* 🔴 CF ③ (2026-10-19 Dave · 목업 «할 일 칸») — 받는 중에 «할 일이 없어요» 는 틀린 말이다. 받는 중이면 회색 줄 둘, 받았는데 비었을 때만 «없어요» */}
       {qn && items.length && !props.length && !secs.length ? <div className="kv tnohit" style={{ color: 'var(--t3)' }}>«{q?.trim()}» 이 든 할 일이 없어요</div> : null}
-      {!items.length ? (loading ? <div className="tskel" role="status" aria-label="할 일을 읽는 중"><div className="skel" style={{ width: '80%' }} /><div className="skel" style={{ width: '64%' }} /></div> : <div className="kv" style={{ color: 'var(--t3)' }}>할 일이 없어요 — + 로 적거나 todo.md 를 여세요</div>) : null}
+      {!items.length ? (loading ? <div className="tskel" role="status" aria-label="할 일을 읽는 중"><div className="skel" style={{ width: '80%' }} /><div className="skel" style={{ width: '64%' }} /></div> : <div className="kv" style={{ color: 'var(--t3)' }}>할 일이 없어요</div>) : null}
       {/* 🔴 CK-3 · 봇의 제안 — [넣기] 한 것만 정식 할 일이 되고 Akiflow 로 간다. [버리기] 는 그 줄을 지운다 */}
       {props.length ? <div className="tprops">
         <div className="tsec ph"><Icon n="sub" size={10} /><span>제안</span><span className="c">{props.length}</span><span className="sp" /><span className="why">봇이 올림 · 넣어야 할 일이 돼요</span></div>
@@ -604,10 +609,11 @@ function TodoSec({ bot, items, loading = false, open, tog, onDelegate, onOpenFil
             {hidden ? <button className="todo addbtn more" onClick={() => setAllDone({ ...allDone, [name]: true })}><span className="bx ghost" /><span>끝난 일 {hidden}개 더보기</span></button>
               : allDone[name] && !qn && rows.length > DONE_PEEK ? <button className="todo addbtn more" onClick={() => setAllDone({ ...allDone, [name]: false })}><span className="bx ghost" /><span>끝난 일 접기</span></button> : null}
           </> })()}
-          {adding === name ? <div className="todo add"><span className="bx ghost" /><div className="tdb"><input autoFocus className="ein" placeholder="제목: 설명 (⏎) · 끝에 «내일»·«10/20» 이면 마감" value={line} onChange={(e) => setLine(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void add(name); if (e.key === 'Escape') { setAdding(null); setLine('') } }} onBlur={() => { if (!line.trim()) setAdding(null) }} />{(() => { const d = splitDue(line).due; if (d) return <div className="duehint"><Icon n="cal" size={10} />{dueText(d)} 마감</div>; const n = bareDayAsk(line); return n ? <div className="duehint ask"><Icon n="cal" size={10} />«{n}» 은 마감으로 안 읽어요 — {n}일 마감이면 «{n}일» 로 써 주세요</div> : null })()}</div></div>
-            : !isDoneSection(name) ? <button className={`todo addbtn ${phone ? 'ph' : ''}`} onClick={() => (phone ? setESheet({ line: -1, title: '', desc: '', section: name }) : setAdding(name))}><span className="bx ghost dash" /><span>새 할 일</span></button> : null}
+          {addRow(name)}
         </> : null}
       </div>)}
+      {/* MA · 할 일이 없거나 «완료» 절만 남은 폴더에도 적을 줄이 있어야 한다 */}
+      {!loading && !qn && !secs.some(([n2]) => !isDoneSection(n2)) ? addRow('') : null}
       {undo ? <div className="kv" style={{ color: 'var(--t3)' }}><span className="n">지웠어요</span><button style={{ color: 'var(--t2)' }} onClick={() => void undoRemove()}>되돌리기</button></div> : null}
       {/* TP-7 · 끝난 지 30일 넘은 줄(첫 이전 땐 날짜 없는 끝난 줄도)을 todo-past.md 로 — 지우지 않고 옮긴다. 첫 이전은 사람이 이 단추로 승인한다 */}
       {fold && fold.all > 0 ? <button className="todo addbtn more tfold" onClick={() => void foldNow()}><span className="bx ghost" /><span>끝난 줄 {fold.all}개 todo-past.md 로 옮기기</span></button> : null}
@@ -697,7 +703,7 @@ function Tree({ bot, phone, open, tog, onOpen, onAttach, onStartAt, touched, tic
   const [filter, setFilter] = useState<string | null>(null)
   const [flash, setFlash] = useState<Set<string>>(new Set())
   const [ctx, setCtx] = useState<{ x: number; y: number; n: Node } | null>(null)
-  const [sortMenu, setSortMenu] = useState(false)
+  const [sortMenu, setSortMenu] = useState<Anchor | null>(null); const sortDown = useRef(false)
   /**
    * 여러 개 고르기 (Rondo 이식 A6) — ⌘/⌃ 는 하나씩 더하고, ⇧ 는 **보이는 줄** 기준으로 사이를 채운다.
    * 🔴 «보이는 줄» 이 기준인 이유: 접힌 폴더 속까지 고르면 사람이 **안 본 것을 지우게** 된다.
@@ -985,10 +991,10 @@ function Tree({ bot, phone, open, tog, onOpen, onAttach, onStartAt, touched, tic
       onDragLeave={(e) => { if (e.currentTarget.contains(e.relatedTarget as globalThis.Node | null)) return; setDropOn((x) => (x === '' ? null : x)) }}
       onDrop={(e) => { setDropOn(null); const raw = e.dataTransfer.getData('text/x-fb-rels'); if (!raw) return; e.preventDefault(); try { void moveTo(JSON.parse(raw) as string[], '') } catch { /* */ } }}><Icon n={open ? 'chevd' : 'chev'} size={9} /><span>파일</span>{dropOn === '' ? <span className="dhint">여기 놓으면 맨 위로</span> : null}
       <span className={`tools ${sort !== 'name' || filter !== null ? 'on' : ''}`} onClick={(e) => e.stopPropagation()}>
-        <span style={{ position: 'relative' }}><span className={`ib ${sort !== 'name' ? 'on' : ''}`} title="정렬" onClick={() => setSortMenu(!sortMenu)}><Icon n="sort" size={12} /></span>{sortMenu ? <div className="menu" style={{ right: 0, top: 26 }} onClick={() => setSortMenu(false)}><div className="h">정렬</div><button className={sort === 'name' ? 'on' : ''} onClick={() => setSort('name')}><span style={{ flex: 1 }}>이름 (폴더 먼저)</span>{sort === 'name' ? <Icon n="check" size={11} /> : null}</button><button className={sort === 'mtime' ? 'on' : ''} onClick={() => setSort('mtime')}><span style={{ flex: 1 }}>고친 순 — 최근에 고친 것</span>{sort === 'mtime' ? <Icon n="check" size={11} /> : null}</button><hr /><button className={hidden ? 'on' : ''} onClick={() => setHidden(!hidden)}><span style={{ flex: 1 }}>숨김 파일 보기</span>{hidden ? <Icon n="check" size={11} /> : null}</button></div> : null}</span>
+        {/* MA · 2026-12-10 — 제자리에 그리면 머리줄(`.sech` overflow:hidden)에 잘려 고를 수 없었다. 다른 메뉴처럼 맨 위에 띄운다 */}
+        <span className={`ib srt ${sort !== 'name' ? 'on' : ''}`} title="정렬" onMouseDown={() => { sortDown.current = !!sortMenu }} onClick={(e) => setSortMenu(sortDown.current ? null : anchorOf(e.currentTarget, { right: true }))}><Icon n="sort" size={12} /></span>{sortMenu ? <Float at={sortMenu} onClose={() => setSortMenu(null)}><div style={{ display: 'contents' }} onClick={() => setSortMenu(null)}><div className="h">정렬</div><button className={sort === 'name' ? 'on' : ''} onClick={() => setSort('name')}><span style={{ flex: 1 }}>이름 (폴더 먼저)</span>{sort === 'name' ? <Icon n="check" size={11} /> : null}</button><button className={sort === 'mtime' ? 'on' : ''} onClick={() => setSort('mtime')}><span style={{ flex: 1 }}>고친 순 — 최근에 고친 것</span>{sort === 'mtime' ? <Icon n="check" size={11} /> : null}</button><hr /><button className={hidden ? 'on' : ''} onClick={() => setHidden(!hidden)}><span style={{ flex: 1 }}>숨김 파일 보기</span>{hidden ? <Icon n="check" size={11} /> : null}</button></div></Float> : null}
         <span className={`ib flt ${filter !== null ? 'on' : ''}`} title="이름으로 거르기 (⌘F)" onClick={() => setFilter(filter === null ? '' : null)}><Icon n="search" size={12} /></span>
         <span className="ib clps" title="모두 접기" onClick={() => setExp(new Set(['']))}><Icon n="collapse" size={12} style={{ transform: 'rotate(90deg)' }} /></span>
-        {bot.rel ? <span className="ib" title="참조 폴더 더하기 — 이 봇이 읽기만 하는 폴더" onClick={() => setPicking(true)}><Icon n="fplus" size={12} /></span> : null}
       </span></button>
     {open ? <>
       {filter !== null ? <div className="tfilter"><Icon n="search" size={12} /><input autoFocus placeholder="이름으로 거르기…" value={filter} onChange={(e) => setFilter(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setFilter(null) }} /><span onClick={() => setFilter(null)} style={{ cursor: 'pointer' }}><Icon n="x" size={11} /></span></div> : null}

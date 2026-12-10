@@ -2112,7 +2112,7 @@ try {
           await pg.keyboard.press('Meta+9'); await wait(120)
           const pinch = await pg.evaluate(() => { const box = document.querySelector('.docwrap .imgv'); const r = box.getBoundingClientRect(); const ev = (t, id, x, y) => box.dispatchEvent(new PointerEvent(t, { pointerId: id, pointerType: 'touch', clientX: r.left + x, clientY: r.top + y, bubbles: true, isPrimary: id === 1 })); const pct = () => document.querySelector('.docwrap .zbar .pct').textContent; const a = pct(); ev('pointerdown', 1, 100, 100); ev('pointerdown', 2, 140, 100); ev('pointermove', 1, 60, 100); ev('pointermove', 2, 180, 100); return new Promise((res) => setTimeout(() => { const b = pct(); ev('pointerup', 1, 60, 100); ev('pointerup', 2, 180, 100); setTimeout(() => { ev('pointerdown', 1, 120, 100); ev('pointerup', 1, 120, 100); ev('pointerdown', 1, 121, 101); ev('pointerup', 1, 121, 101); setTimeout(() => res({ a, b, c: pct(), consume: !!document.querySelector('.docwrap .imgv[data-consume-x]') }), 150) }, 30) }, 100)) })
           if (!(parseInt(pinch.b) > parseInt(pinch.a)) || pinch.c !== pinch.a || pinch.consume) fail('M-1: 터치 핀치·더블탭 ' + JSON.stringify(pinch))
-          if (!(await pg.$('.docwrap .zbar .cp'))) fail('M-2: 뷰어에 [복사] 가 없다')
+          if (!(await pg.$('.docwrap .dtb .copyb')) || (await pg.$('.docwrap .zbar .cp'))) fail('M-2: 그림의 [복사] 는 위쪽 도구줄에 하나여야 한다(MA)')
           await pg.screenshot({ path: 'test/tmp/m1-zoom.png' })
           await closeDoc(pg); await pg.evaluate((h) => { location.hash = h }, hashBefore); await wait(400)
           // ── 가짜 셸 브리지 페이지 둘: 호스트(main) · 원격(x-fb-as) ──
@@ -2139,7 +2139,7 @@ try {
           const hp = await mkBridge(false); await expandFiles(hp)
           await ctxOn(hp, '설명서.pdf', '파일 복사')
           let c = await calls(hp); if (!c.some((x) => x[0] === 'copyFiles' && x[1][0] === `${bot.abs}/files/설명서.pdf`)) fail('M-3 호스트: 파일 경로 그대로 copyFiles 여야 한다 ' + JSON.stringify(c))
-          await clickRow(hp, '그림.png'); await hp.waitForSelector('.docwrap .zbar .cp', { timeout: 5000 }); await hp.click('.docwrap .zbar .cp'); await wait(300)
+          await clickRow(hp, '그림.png'); await hp.waitForSelector('.docwrap .imgv img', { timeout: 5000 }); await wait(300); await hp.click('.docwrap .dtb .copyb'); await wait(300)
           c = await calls(hp); if (!c.some((x) => x[0] === 'copyImage' && x[1].path === `${bot.abs}/files/그림.png` && /raw\?rel=/.test(x[1].url))) fail('M-2 호스트: copyImage 에 파일 경로 + raw url ' + JSON.stringify(c.filter((x) => x[0] === 'copyImage')))
           // ⌘C — 트리 줄에 초점이 있으면 파일 복사, ⌥⌘C 는 경로 복사
           await hp.focus('.panel .trow:has-text("설명서.pdf")'); await hp.keyboard.press('ControlOrMeta+C'); await wait(300)
@@ -7582,7 +7582,9 @@ try {
             await pg.screenshot({ path: 'test/tmp/phone-todo-drag.png' })
           }
           // 🔴 TP-4 · 편집 = 전체 화면 편집기(.tfull) — 제목·설명·절·사진·프롬프트가 한 화면, 저장은 맨 위 오른쪽
-          await pg.click('.panel .sech:has-text("할 일") .tools .ib >> nth=0'); await wait(600)
+          // MA · 폰은 머리의 + 가 없다 — 목록의 «새 할 일» 줄이 편집기를 연다
+          if (await pg.$('.panel .sech:has-text("할 일") .tools .ib[title="새 할 일"]')) fail('MA: 폰 할 일 머리에 투명한 + 가 남아 있다')
+          await pg.click('.panel .todo.addbtn.ph >> nth=0'); await wait(600)
           if (!(await pg.$('.tfull.esheet .tf-title'))) fail('🔴 TP-4: 폰 할 일 편집이 전체 화면 편집기로 안 열린다')
           if (await pg.$('.tsheet.esheet')) fail('🔴 TP-4: 옛 바닥 시트가 아직 뜬다')
           const secs = await pg.$$eval('.tfull .fsec .seg button', (b) => b.map((x) => x.textContent.trim()))
@@ -7609,7 +7611,7 @@ try {
           if (!nmd.includes('## 프롬프트') || !nmd.includes('스모크 프롬프트 — 새 할 일에 모아 둔 것')) fail('🔴 TP-3: 세부 파일에 프롬프트가 없다 ' + JSON.stringify(nmd.slice(0, 200)))
           if (nl.length > 200) fail('🔴 TP-3: 프롬프트가 todo.md 줄로 새어 들었다 ' + nl.length)
           // 🔴 키보드가 떠도 저장 단추·제목·도구줄이 다 보인다(시각 뷰포트 안)
-          await pg.click('.panel .sech:has-text("할 일") .tools .ib >> nth=0'); await wait(600)
+          await pg.click('.panel .todo.addbtn.ph >> nth=0'); await wait(600)
           await pg.focus('.tfull .tf-title'); await pg.evaluate(() => window.__kb(336)); await wait(600)
           const sk = await pg.evaluate(() => { const q = (s) => document.querySelector(s).getBoundingClientRect(); return { ok: q('.tfull .tf-ok').bottom, okTop: q('.tfull .tf-ok').top, title: q('.tfull .tf-title').top, bar: q('.tfull .tf-bar').bottom, barTop: q('.tfull .tf-bar').top, vh: visualViewport.height, top: visualViewport.offsetTop } })
           if (sk.okTop < sk.top - 1 || sk.ok > sk.top + sk.vh + 1) fail('🔴 TP-4: 키보드가 뜨면 저장 단추가 화면 밖 ' + JSON.stringify(sk))

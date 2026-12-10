@@ -55,9 +55,9 @@ try {
   const withBand = await dragAt(pg)
   await pg.evaluate(() => document.getElementById('fd-band').remove())
   const plain = await dragAt(pg)
-  await pg.locator('.menu button', { hasText: '취소' }).click()
+  await pg.mouse.click(700, 500); await until(async () => !(await pg.locator('.menu').count()), 1500)   // MA · «취소» 는 뺐다 — 바깥을 누르면 닫힌다
   // 머리줄 빈자리는 여전히 창을 끈다 · 메뉴 위 가장자리(머리줄과 겹친다)와 항목은 끌기가 아니다
-  out.drag = { withBand, plain, ok: withBand.items.length === 3 && withBand.items.every(([, d]) => !d) && plain.header === true && plain.edge === false }
+  out.drag = { withBand, plain, ok: withBand.items.length === 2 && withBand.items.every(([, d]) => !d) && plain.header === true && plain.edge === false }
   out.desk = [await pick(pg, '[data-new-topic]', 'Claude Code', 'claude'), await pick(pg, '[data-new-topic]', 'Codex', 'codex')]
   out.deskErrs = errs; await pg.close()
   // ── 폰 (390) ──

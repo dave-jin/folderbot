@@ -76,7 +76,7 @@ export function useSessionOps(bot: Bot, sessions: SessionInfo[], sessionId: stri
       await deleteSession(x, say, () => { const left = sessions.filter((y) => y.id !== x.id && sessArea(y) === 'chat'); if (wasCur) go(bot.id, left[0]?.id) }, () => { if (wasCur) go(bot.id, x.id) })
     } catch (e) { say(errText('세션을 못 지웠어요', e)) }
   }
-  const pickEl = pick ? <Float at={pick} onClose={() => setPick(null)}>{provs.map((pv) => <button key={pv.id} onClick={() => newSession(pv.id)}><Mark id={pv.id} size={14} /><span>{PROVIDER_LABEL[pv.id]}</span></button>)}<hr /><button onClick={() => setPick(null)}><span>취소</span></button></Float> : null
+  const pickEl = pick ? <Float at={pick} onClose={() => setPick(null)}>{provs.map((pv) => <button key={pv.id} onClick={() => newSession(pv.id)}><Mark id={pv.id} size={14} /><span>{PROVIDER_LABEL[pv.id]}</span></button>)}</Float> : null
   return { provs, lifted, chat, auto, askHl, askNow, newSession, askNew, ren, setRen, saveRen, del, pickEl }
 }
 type Ops = ReturnType<typeof useSessionOps>

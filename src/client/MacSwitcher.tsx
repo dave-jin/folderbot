@@ -67,8 +67,7 @@ export function MacSwitcher({ hostName, online }: { hostName: string; online: bo
         <span className="rt">{m.waiting && !m.active ? <span className="mbadge">내 답 기다림 {m.waiting}</span> : null}{m.shortcut ? <kbd>⌃⌘{m.shortcut}</kbd> : null}</span>
       </button>)}
       <hr />
-      <button className="mact" role="menuitem" onClick={() => { setAt(null); M.manage() }}>＋ 맥 추가<span className="rt"><kbd>페어링 코드</kbd></span></button>
-      <button className="mact" role="menuitem" onClick={() => { setAt(null); M.manage() }}>맥 관리…</button>
+      <button className="mact" role="menuitem" onClick={() => { setAt(null); M.manage() }}>맥 추가 · 관리…</button>
     </Float> : null}
   </>
 }

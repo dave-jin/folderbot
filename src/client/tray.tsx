@@ -46,6 +46,8 @@ function Panel() {
   useLayoutEffect(() => { const h = box.current?.offsetHeight; if (h) fbTray?.size(h) })
   const up = st?.update
   const host = st?.mode === 'host'
+  /** 살아 있는 코드가 있을 때만 «새 페어링 코드» 를 둔다 — 없으면 «페어링 코드 만들기» 와 같은 일이다 (MA · 2026-12-10) */
+  const live = st?.pairing && Date.now() < st.pairing.expiresAt ? st.pairing : null
   return <div className="traypanel" ref={box}>
     <div className="th">{st?.waiting ? `내 답 기다림 ${st.waiting}` : MOOD[st?.mood ?? 'idle'] ?? '쉼'}{(st?.macs?.length ?? 0) > 1 && st?.hostLabel ? ` · ${st.hostLabel}` : ''}</div>
     {u && u.tools.length ? <div className="tu"><UsageCard u={u} compact /></div> : null}
@@ -55,8 +57,8 @@ function Panel() {
     <hr />
     {host ? <>
       <Row label={`이 맥이 메인 · ${st?.root ?? ''}`} />
-      <Row id="pairing" label={st?.pairing && Date.now() < st.pairing.expiresAt ? `페어링 코드 ${st.pairing.code} (클릭해 복사)` : '페어링 코드 만들기'} />
-      <Row id="pairing-new" label="새 페어링 코드" />
+      <Row id="pairing" label={live ? `페어링 코드 ${live.code} (클릭해 복사)` : '페어링 코드 만들기'} />
+      {live ? <Row id="pairing-new" label="새 페어링 코드" /> : null}
       <Row id="copy-addr" label="폰에서 열 주소 복사" />
       <Row id="change-root" label="루트 폴더 바꾸기…" />
     </> : null}

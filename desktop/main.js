@@ -608,8 +608,7 @@ function appMenu() {
     { label: '맥', submenu: [
       ...macsView().map((m) => ({ label: m.waiting ? `${m.name} · 내 답 기다림 ${m.waiting}` : m.name, type: 'radio', checked: m.active, accelerator: m.shortcut ? `Ctrl+Cmd+${m.shortcut}` : undefined, click: () => switchTo(m.id) })),
       ...(macList().length ? [{ type: 'separator' }] : []),
-      { label: '맥 추가…', click: () => { showWin(); openConnect() } },
-      { label: '맥 관리…', click: () => { showWin(); openConnect() } }
+      { label: '맥 추가 · 관리…', click: () => { showWin(); openConnect() } }
     ] },
     { label: '파일', submenu: [
       { label: '새 세션', accelerator: 'CmdOrCtrl+N', click: cmd('new-session') },
@@ -739,7 +738,7 @@ function trayMenu() {
     ...(settings.mode === 'host' ? [
       { label: `이 맥이 메인 · ${settings.root}`, enabled: false },
       { label: pairing && Date.now() < pairing.expiresAt ? `페어링 코드 ${pairing.code} (클릭해 복사)` : '페어링 코드 만들기', click: () => { const p = pairing && Date.now() < pairing.expiresAt ? pairing : newPairing(); if (p) { clipboard.writeText(p.code); new Notification({ title: 'Folder Bot 페어링 코드', body: `${p.code} · 2분 안에 폰·맥북에서 입력` }).show() } } },
-      { label: '새 페어링 코드', click: () => { const p = newPairing(); if (p) { clipboard.writeText(p.code); new Notification({ title: 'Folder Bot 페어링 코드', body: `${p.code} · 복사됨` }).show() } } },
+      ...(pairing && Date.now() < pairing.expiresAt ? [{ label: '새 페어링 코드', click: () => { const p = newPairing(); if (p) { clipboard.writeText(p.code); new Notification({ title: 'Folder Bot 페어링 코드', body: `${p.code} · 복사됨` }).show() } } }] : []),
       { label: '폰에서 열 주소 복사', click: () => { const urls = hostRun ? hostRun.urls.filter((u) => !u.includes('127.0.0.1')) : []; clipboard.writeText(urls[0] || macUrl(activeMac())); new Notification({ title: 'Folder Bot', body: urls[0] ? `${urls[0]} 복사됨 (같은 Tailscale)` : 'Tailscale 주소가 아직 없어요 — Tailscale 을 켜세요' }).show() } },
       { label: '루트 폴더 바꾸기…', click: () => { void chooseRootAndStart() } }
     ] : [

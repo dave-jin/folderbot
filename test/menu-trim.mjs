@@ -68,7 +68,7 @@ try {
   same('폰 메뉴가 화면 안 · 줄 44 이상', fit, true); await ph.screenshot({ path: 'test/tmp/menu-trim-phone.png' }).catch(() => {}); await ph.mouse.click(5, 5); await wait(300)
   await ph.locator('.panel .trow[data-rel="가.md"]').tap(); await ph.waitForSelector('.docwrap .dtb .ib[title="더 보기"]', { timeout: 8000 }); await wait(600)
   await ph.locator('.docwrap .dtb .ib[title="더 보기"]').tap(); await ph.waitForSelector('.menu'); await wait(150)
-  same('폰 문서 ⋯', await names(ph), ['목차', '첨부로 보내기', '바깥으로 열기…', '탭 고정', '내용 복사', 'PDF 로 저장', '글줄 넓게'])
+  same('폰 문서 ⋯', await names(ph), ['목차', '첨부로 보내기', '바깥으로 열기…', '탭 고정', '내용 복사', 'PDF 로 저장'])
   await ctx.close()
   console.log(JSON.stringify({ ok, ...out }, null, 1))
 } catch (e) { console.error('ERR', e, JSON.stringify(out)); ok = false } finally { await br.close(); host.kill(); for (const d of [root, data, fbHome, claudeCfg]) { try { rmSync(d, { recursive: true, force: true }) } catch { /* 호스트가 막 닫히는 중 */ } } }

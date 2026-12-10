@@ -425,8 +425,9 @@ export function DocPane({ bot, docs, filesTick, onHide, wide, onWide, onAttach, 
               {doc?.kind === 'text' ? <button onClick={() => setPrintHtml(renderMarkdown(draft || doc.text || ''))}><Icon n="file" size={13} /><span>PDF 로 저장</span></button> : null}
               {/* 🔴 **읽기 편한 크기는 사람의 성질이다** (B9) — 문서마다 따로 두지 않고 이 기기에 남긴다.
                   ⚠ 폭은 «넓게»(문서 열을 키우는 것)와 다른 일이다 — 이건 **글줄 길이**다. */}
-              <hr /><div className="mrow"><span>글자 크기</span><button className="mb" onClick={(e) => { e.stopPropagation(); setFs((v) => Math.max(11, +(v - 0.5).toFixed(1))) }}>−</button><b className="mono">{fs}</b><button className="mb" onClick={(e) => { e.stopPropagation(); setFs((v) => Math.min(22, +(v + 0.5).toFixed(1))) }}>＋</button></div>
-              <button onClick={() => setWideText(!wideText)}><Icon n="expand" size={13} /><span>글줄 넓게</span>{wideText ? <Icon n="check" size={11} /> : null}</button></div></Float> : null}</span>
+              {/* MA · 2026-12-10 — 크기와 폭은 글 편집기만 읽는다. 그림 · 웹페이지 · PDF · 코드 원문에서는 눌러도 바뀌는 것이 없어 안 보인다. 폰은 화면이 글줄보다 좁아 «넓게» 가 없다 */}
+              {doc?.kind === 'text' && isMd && !doc.truncated && !outside ? <><hr /><div className="mrow"><span>글자 크기</span><button className="mb" onClick={(e) => { e.stopPropagation(); setFs((v) => Math.max(11, +(v - 0.5).toFixed(1))) }}>−</button><b className="mono">{fs}</b><button className="mb" onClick={(e) => { e.stopPropagation(); setFs((v) => Math.min(22, +(v + 0.5).toFixed(1))) }}>＋</button></div>
+                {phone ? null : <button onClick={() => setWideText(!wideText)}><Icon n="expand" size={13} /><span>글줄 넓게</span>{wideText ? <Icon n="check" size={11} /> : null}</button>}</> : null}</div></Float> : null}</span>
       </span></div> : null}
     {outside && rel ? <div className="outband"><Icon n="folder" size={12} /><span className="p">폴더 외 문서 · <span className="mono">{vaultRel}</span> · 읽기만</span><span className="sp" />{bot.repo ? <span className="h">참조 폴더는 하나뿐이에요 (지금: {bot.repo.split('/').pop()})</span> : <button className="btn" onClick={() => void addRepo()}>이 Folderbot 에 참조 폴더로 추가</button>}{repoMsg ? <span className="h">{repoMsg}</span> : null}</div> : null}
     {printHtml ? createPortal(<div className="printdoc md" dangerouslySetInnerHTML={{ __html: printHtml }} />, document.body) : null}
@@ -464,7 +465,7 @@ export function DocPane({ bot, docs, filesTick, onHide, wide, onWide, onAttach, 
             <Canvas key={keyOf(doc)} text={doc.text ?? ''} onCommit={(t) => { setDraft(t); void saveTo({ botId: doc.botId, rel: doc.rel }, t) }} onOpenFile={(f) => docs.open(f)} raw={(f) => raw(f.replace(/^\.\//, ''))} readOnly={!!doc.truncated} />
           </Suspense>
         </div>
-      : doc.kind === 'image' ? <div className="dbody imgbody"><ImageView src={rawV(rel)} alt={name} onCopy={() => void copyImageWhy(raw(rel), main ? `${bot.abs}/${rel}` : undefined).then((r) => say(r.ok ? '이미지를 복사했어요 — 메모·슬랙에 ⌘V' : r.why ?? '이 환경에서는 이미지 복사를 못 해요 — «이 기기에서 열기» 로 여세요'))} /></div>
+      : doc.kind === 'image' ? <div className="dbody imgbody"><ImageView src={rawV(rel)} alt={name} onCopy={phone ? copyDoc : undefined} /></div>
       : doc.kind === 'html' ? <div className="dbody htmlv">
           {/* 🔴 **샌드박스 안에서 그린다.** 에이전트가 만든 리포트를 앱 안에서 그대로 보되,
               그 안의 스크립트가 볼트를 읽거나 우리 화면을 만지지 못하게 가둔다.

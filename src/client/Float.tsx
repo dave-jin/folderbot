@@ -40,11 +40,14 @@ export function Float({ at, onClose, children, className = 'menu', width = 200 }
     window.addEventListener('scroll', off, true)
     window.addEventListener('resize', off)
     // 바깥을 누르면 닫힌다. ⚠ 여는 클릭이 그대로 이어져 바로 닫히지 않게 다음 틀에서 붙인다
-    const t = window.setTimeout(() => window.addEventListener('mousedown', off), 0)
+    // 🔴 손가락은 따로 본다 (MA · 2026-12-10) — iPhone 은 누를 것이 없는 빈 곳을 만지면 mousedown 을 안 만들 수 있다. «취소» 줄을 뺐으니 빈 곳 누르기가 닫는 길이다.
+    //    단추 위는 종전대로 mousedown 이 맡는다 — 여기서 먼저 닫으면 메뉴를 연 단추를 다시 눌렀을 때 닫혔다가 또 열린다.
+    const offTouch = (e: PointerEvent) => { const t = e.target as Element | null; if (e.pointerType !== 'touch' || (t && box.current?.contains(t)) || t?.closest?.('button, a, input, textarea, select, label, [role="button"]')) return; onClose() }
+    const t = window.setTimeout(() => { window.addEventListener('mousedown', off); window.addEventListener('pointerdown', offTouch) }, 0)
     return () => {
       window.clearTimeout(t)
       window.removeEventListener('scroll', off, true); window.removeEventListener('resize', off)
-      offEsc(); window.removeEventListener('mousedown', off)
+      offEsc(); window.removeEventListener('mousedown', off); window.removeEventListener('pointerdown', offTouch)
     }
   }, [onClose])
   // 🔴 **긴 메뉴는 위로 밀어 올린다** (M-3 · 2026-09-19 — 트리 메뉴에 «파일 복사» 가 붙자 아래로 잘렸다). 그린 뒤 높이를 재서
