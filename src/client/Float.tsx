@@ -53,7 +53,10 @@ export function Float({ at, onClose, children, className = 'menu', width = 200 }
   // ⚠ useEffect 라야 한다 — 포털 그릇은 위의 useEffect 가 body 에 붙이므로, layout effect 시점엔 아직 문서 밖이라 크기가 0 이다
   useEffect(() => { setLift(0); const b = box.current; if (!b) return; const r = b.getBoundingClientRect(); const over = r.bottom - (window.innerHeight - 8); if (over > 0) setLift(Math.min(over, Math.max(0, r.top - 8))) }, [at.x, at.y, at.up])
   if (!el) return null
-  const style: React.CSSProperties = { position: 'fixed', zIndex: 'var(--z-menu)', minWidth: width, maxWidth: 'min(320px, 92vw)', maxHeight: 'calc(100vh - 16px)', overflowY: 'auto' }
+  // 🔴 **메뉴 자리는 창 끌기 영역에서 뺀다** (FD · 2026-12-10 Dave 맥북: «새 주제» 의 Claude·Codex 가 안 눌리고, 누른 채 끌면 창이 움직였다).
+  //    맥 앱은 끌기 영역을 쌓임 순서(z-index)와 상관없이 자리로만 셈한다 — 위에 떠 있어도 no-drag 가 없으면 macOS 가 클릭을 먼저 가져간다.
+  //    머리줄 단추의 no-drag(`.app.desktop .hdr button`)는 body 에 그리는 이 메뉴에 안 닿는다. 검사 `test/float-drag.mjs`
+  const style: React.CSSProperties & { WebkitAppRegion?: 'no-drag' } = { WebkitAppRegion: 'no-drag', position: 'fixed', zIndex: 'var(--z-menu)', minWidth: width, maxWidth: 'min(320px, 92vw)', maxHeight: 'calc(100vh - 16px)', overflowY: 'auto' }
   if (at.right) style.right = Math.max(8, window.innerWidth - at.x)
   else style.left = Math.min(at.x, Math.max(8, window.innerWidth - width - 8))
   if (at.up) style.bottom = Math.max(8, window.innerHeight - at.y)
