@@ -984,6 +984,36 @@ function Tree({ bot, phone, open, tog, onOpen, onAttach, onStartAt, touched, tic
   const vaultRel = (rel: string) => (bot.rel ? `${bot.rel}/${rel}` : rel)
   const toggleDir = (rel: string) => setExp((e) => { const n = new Set(e); if (n.has(rel)) n.delete(rel); else n.add(rel); return n })
   const rename = async (n: Node) => { const name = await askName(`${n.dir ? '폴더' : '파일'} 이름 바꾸기`, n.name); if (!name || name === n.name) return; try { const r = await api<{ rel: string }>(`/bots/${bot.id}/rename`, { body: { rel: n.rel, name } }); say(`→ ${r.rel}`); const parent = n.rel.includes('/') ? n.rel.slice(0, n.rel.lastIndexOf('/')) : ''; void loadDir(parent) } catch (e) { say(errText('이름을 못 바꿨어요', e)) } }
+  useEsc(() => setCtx(null), !!ctx && !!phone)   // 데스크톱은 Float 가 스스로 선다
+  const ctxItems = (ctx: { n: Node }) => <>
+      {/**
+        * 🔴 MT · 메뉴 줄이기 (2026-12-10 Dave «쓸데없는 메뉴가 너무 많아» → 목업 `03_디자인/2026-12-10_메뉴-줄이기-목업` «이대로 좋다»).
+        *    다른 길과 겹치는 것을 뺐다 — 열기(누르기 · 더블클릭), @ 언급(첨부와 같은 파일), 경로 복사 둘(⌥⌘C 는 남는다), 펼치기(누르기), 모두 접기(머리 단추), 새 폴더 만들기 → 시작.
+        * ⚠ 여럿을 고른 채 우클릭했으면 **몇 개를 다루는지** 를 먼저 말하고, 고른 것 전부에 듣는 두 가지만 둔다 — 한 파일에만 듣는 항목이 섞이면 «세 개를 복제했다» 고 믿게 된다.
+        * ⚠ «Finder에서 열기» 는 원격 맥에서도 보인다(2026-09-14 Dave: «폴더에서 우클릭 메뉴에 finder에서 보기가 없네»). 폰에만 없다 — 거기서는 «공유…» 가 그 일을 한다.
+        */}
+      {many ? <div className="h">{sel.size}개 고름</div> : null}
+      {!many && ctx.n.dir ? <>{ctx.n.botId
+        ? <button className="on" onClick={() => onStartAt(vaultRel(ctx.n.rel), ctx.n.botId)}><Icon n="sub" size={13} /><span>봇 열기</span></button>
+        : <button className="on" onClick={() => onStartAt(vaultRel(ctx.n.rel))}><Icon n="sub" size={13} /><span>{bot.orchestrator ? '여기서 봇 시작' : '이 하위 폴더로 새 봇 시작'}</span></button>}<hr /></> : null}
+      {many ? null : <button onClick={() => onAttach(ctx.n.rel, ctx.n.dir || undefined)}><Icon n="plus" size={13} /><span>{ctx.n.dir ? '폴더째 첨부' : '첨부로 보내기'}</span></button>}
+      {many || (phone && !main && !localBridge()) ? null : <button onClick={() => void reveal(ctx.n)}><Icon n="folder" size={13} /><span>Finder에서 열기</span>{main || localBridge() ? null : <span className="k">내려받기</span>}</button>}
+      {many ? null : <hr />}
+      {/* M-3 · 파일 자체를 복사 — Finder ⌘V·카톡 첨부. 원격은 캐시로 받은 사본(진행·취소), 폰은 공유 시트 */}
+      <button onClick={() => void copyFiles(bot, targets(ctx.n), { main, hostName, phone: !!phone, say })}><Icon n={phone ? 'up' : 'copy'} size={13} /><span>{phone ? '공유…' : `${ctx.n.dir && !many ? '폴더' : '파일'} 복사${many ? ` (${sel.size}개)` : ''}`}</span>{phone ? null : <span className="k">⌘C</span>}</button>
+      {many ? null : <>
+        {/* 이미지는 **그림 그대로** 클립보드에 — 붙여넣기로 슬랙·문서에 바로 들어간다 */}
+        {!ctx.n.dir && IMG_RE.test(ctx.n.rel) ? <button onClick={() => void copyImage(ctx.n.rel)}><Icon n="copy" size={13} /><span>이미지 복사</span></button> : null}
+        <button onClick={() => rename(ctx.n)}><Icon n="edit" size={13} /><span>이름 바꾸기</span></button>
+        <button onClick={() => void dup(ctx.n)}><Icon n="file" size={13} /><span>복제</span></button>
+        <hr />
+        <button onClick={() => void makeNew(ctx.n, 'note')}><Icon n="doc" size={13} /><span>새 노트</span></button>
+        <button onClick={() => void makeNew(ctx.n, 'folder')}><Icon n="fplus" size={13} /><span>새 폴더</span></button>
+      </>}
+      <hr />
+      {/* 🔴 **지우지 않고 옮긴다** — 볼트 안 `.folderbot/trash/` 로. ⌘Z 로 돌아온다. ⚠ 트리에는 ⌫ 단축키가 없다 — 종전 메뉴의 «⌫» 표시는 없는 기능을 적은 것이라 뺐다 */}
+      <button className="warn" onClick={() => void toTrash(ctx.n)}><Icon n="trash" size={13} /><span>휴지통으로{many ? ` (${sel.size}개)` : ''}</span></button>
+  </>
   return <>
     {/* 🔴 «파일» 제목 줄 = 맨 위(봇 폴더)로 옮길 자리 (10/18 Dave: 트리 밑의 «여기로 끌면 맨 위로» 띠는 트리를 펼치면 닿지 않았다) */}
     <button className={`sech ${dropOn === '' ? 'dover' : ''}`} onClick={tog}
@@ -1036,6 +1066,8 @@ function Tree({ bot, phone, open, tog, onOpen, onAttach, onStartAt, touched, tic
             try { void moveTo(JSON.parse(raw) as string[], dropDir(n)) } catch { /* */ }
           }}>
           <span className="cv">{n.dir ? <Icon n={exp.has(n.rel) ? 'chevd' : 'chev'} size={9} /> : null}</span><Icon n={n.dir ? 'folder' : 'doc'} size={12} color={n.dir && exp.has(n.rel) ? 'var(--wait)' : 'var(--t3)'} /><span className="n"><Mid s={n.name} /></span>{n.botId ? <span className="dot run" title="봇 있음" style={{ width: 5, height: 5 }} /> : null}<time>{flash.has(n.rel) ? '방금' : fmtTime(n.mtime)}</time>
+          {/* PF · 폰은 길게 누르면 끌기라 우클릭 메뉴가 안 뜬다 — 줄 끝 ⋯ 가 그 길이다. ⚠ stopPropagation 이 줄의 «열기» 와 아래 window click(메뉴 닫기)을 함께 막는다 */}
+          {phone ? <span className="frowmore" role="button" aria-label={`${n.name} 메뉴`} onClick={(e) => { e.stopPropagation(); setSel(new Set()); setCtx({ x: 0, y: 0, n }) }}><Icon n="more" size={16} /></span> : null}
         </button>)}
         {!rows.length ? <div className="kv" style={{ color: 'var(--t3)' }}>{dirs[''] ? '비어 있어요' : <><div className="skel" style={{ width: '70%' }} /></>}</div> : null}
         {bot.rel ? <>
@@ -1064,35 +1096,10 @@ function Tree({ bot, phone, open, tog, onOpen, onAttach, onStartAt, touched, tic
     </Float> : null}
     {picking ? <FolderPicker onClose={() => setPicking(false)} onStarted={() => setPicking(false)}
       pick={{ title: '참조 폴더로 더할 폴더를 고르세요', sub: `이 봇이 읽기만 하는 폴더예요 — 작업 폴더는 그대로 · 최대 5개 · 지금 ${refRoots.length}개`, go: '참조 폴더로 더하기', onPick: addRef }} /> : null}
-    {ctx ? <Float at={{ x: ctx.x, y: ctx.y }} onClose={() => setCtx(null)} className="menu ctx">
-      {/**
-        * 🔴 MT · 메뉴 줄이기 (2026-12-10 Dave «쓸데없는 메뉴가 너무 많아» → 목업 `03_디자인/2026-12-10_메뉴-줄이기-목업` «이대로 좋다»).
-        *    다른 길과 겹치는 것을 뺐다 — 열기(누르기 · 더블클릭), @ 언급(첨부와 같은 파일), 경로 복사 둘(⌥⌘C 는 남는다), 펼치기(누르기), 모두 접기(머리 단추), 새 폴더 만들기 → 시작.
-        * ⚠ 여럿을 고른 채 우클릭했으면 **몇 개를 다루는지** 를 먼저 말하고, 고른 것 전부에 듣는 두 가지만 둔다 — 한 파일에만 듣는 항목이 섞이면 «세 개를 복제했다» 고 믿게 된다.
-        * ⚠ «Finder에서 열기» 는 원격 맥에서도 보인다(2026-09-14 Dave: «폴더에서 우클릭 메뉴에 finder에서 보기가 없네»). 폰에만 없다 — 거기서는 «공유…» 가 그 일을 한다.
-        */}
-      {many ? <div className="h">{sel.size}개 고름</div> : null}
-      {!many && ctx.n.dir ? <>{ctx.n.botId
-        ? <button className="on" onClick={() => onStartAt(vaultRel(ctx.n.rel), ctx.n.botId)}><Icon n="sub" size={13} /><span>봇 열기</span></button>
-        : <button className="on" onClick={() => onStartAt(vaultRel(ctx.n.rel))}><Icon n="sub" size={13} /><span>{bot.orchestrator ? '여기서 봇 시작' : '이 하위 폴더로 새 봇 시작'}</span></button>}<hr /></> : null}
-      {many ? null : <button onClick={() => onAttach(ctx.n.rel, ctx.n.dir || undefined)}><Icon n="plus" size={13} /><span>{ctx.n.dir ? '폴더째 첨부' : '첨부로 보내기'}</span></button>}
-      {many || (phone && !main && !localBridge()) ? null : <button onClick={() => void reveal(ctx.n)}><Icon n="folder" size={13} /><span>Finder에서 열기</span>{main || localBridge() ? null : <span className="k">내려받기</span>}</button>}
-      {many ? null : <hr />}
-      {/* M-3 · 파일 자체를 복사 — Finder ⌘V·카톡 첨부. 원격은 캐시로 받은 사본(진행·취소), 폰은 공유 시트 */}
-      <button onClick={() => void copyFiles(bot, targets(ctx.n), { main, hostName, phone: !!phone, say })}><Icon n={phone ? 'up' : 'copy'} size={13} /><span>{phone ? '공유…' : `${ctx.n.dir && !many ? '폴더' : '파일'} 복사${many ? ` (${sel.size}개)` : ''}`}</span>{phone ? null : <span className="k">⌘C</span>}</button>
-      {many ? null : <>
-        {/* 이미지는 **그림 그대로** 클립보드에 — 붙여넣기로 슬랙·문서에 바로 들어간다 */}
-        {!ctx.n.dir && IMG_RE.test(ctx.n.rel) ? <button onClick={() => void copyImage(ctx.n.rel)}><Icon n="copy" size={13} /><span>이미지 복사</span></button> : null}
-        <button onClick={() => rename(ctx.n)}><Icon n="edit" size={13} /><span>이름 바꾸기</span></button>
-        <button onClick={() => void dup(ctx.n)}><Icon n="file" size={13} /><span>복제</span></button>
-        <hr />
-        <button onClick={() => void makeNew(ctx.n, 'note')}><Icon n="doc" size={13} /><span>새 노트</span></button>
-        <button onClick={() => void makeNew(ctx.n, 'folder')}><Icon n="fplus" size={13} /><span>새 폴더</span></button>
-      </>}
-      <hr />
-      {/* 🔴 **지우지 않고 옮긴다** — 볼트 안 `.folderbot/trash/` 로. ⌘Z 로 돌아온다. ⚠ 트리에는 ⌫ 단축키가 없다 — 종전 메뉴의 «⌫» 표시는 없는 기능을 적은 것이라 뺐다 */}
-      <button className="warn" onClick={() => void toTrash(ctx.n)}><Icon n="trash" size={13} /><span>휴지통으로{many ? ` (${sel.size}개)` : ''}</span></button>
-    </Float> : null}
+    {/* PF · 폰은 할 일 줄과 같은 바닥 시트, 데스크톱은 떠 있는 메뉴 — 항목은 `ctxItems` 하나다. ⚠ 시트는 body 로 띄운다(패널은 transform 을 쓰는 서랍 안이라 fixed 가 서랍 기준이 되고 하단 탭이 위에 남는다) */}
+    {!ctx ? null : phone
+      ? createPortal(<><div className="backdrop" onClick={() => setCtx(null)} /><div className="tsheet fmenu" role="dialog" aria-label={`${ctx.n.name} 메뉴`}><div className="grip" /><div className="ti">{ctx.n.name}</div>{ctxItems(ctx)}</div></>, document.body)
+      : <Float at={{ x: ctx.x, y: ctx.y }} onClose={() => setCtx(null)} className="menu ctx">{ctxItems(ctx)}</Float>}
   </>
 }
 

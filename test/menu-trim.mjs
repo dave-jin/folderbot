@@ -36,7 +36,6 @@ const ctxMenu = async (pg, rel) => {
 }
 const FILE = ['첨부로 보내기', 'Finder에서 열기', '파일 복사', '이름 바꾸기', '복제', '새 노트', '새 폴더', '휴지통으로']
 const DIR = ['이 하위 폴더로 새 봇 시작', '폴더째 첨부', 'Finder에서 열기', '폴더 복사', '이름 바꾸기', '복제', '새 노트', '새 폴더', '휴지통으로']
-const onPhone = (l) => l.filter((x) => x !== 'Finder에서 열기').map((x) => (/^(파일|폴더) 복사$/.test(x) ? '공유…' : x))
 try {
   // ── 데스크톱 ──
   const pg = await br.newPage({ viewport: { width: 1500, height: 900 } }); const errs = []; pg.on('pageerror', (e) => errs.push(e.message))
@@ -61,11 +60,7 @@ try {
   await ph.goto(base + `/#bot=${bot.id}`); await ph.waitForSelector('.composer', { timeout: 15000 }); await wait(700)
   await ph.locator('[data-tab="files"]').tap({ timeout: 5000 }); await ph.waitForSelector('.panel .trow[data-rel="가.md"]', { timeout: 8000 }); await wait(400)
   same('폰 «모두 접기» 단추가 보인다', await ph.$eval('.panel .sech .ib[title="모두 접기"]', (e) => { const r = e.getBoundingClientRect(); return getComputedStyle(e).opacity === '1' && r.width >= 36 && r.right <= innerWidth }), true)
-  same('폰 파일', await ctxMenu(ph, '가.md'), onPhone(FILE))
-  same('폰 폴더', await ctxMenu(ph, '자료'), onPhone(DIR))
-  await ph.locator('.panel .trow[data-rel="자료"]').dispatchEvent('contextmenu', { clientX: 200, clientY: 200, bubbles: true }); await ph.waitForSelector('.menu.ctx'); await wait(200)
-  const fit = await ph.evaluate(() => { const r = document.querySelector('.menu.ctx').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && [...document.querySelectorAll('.menu.ctx button')].every((b) => b.getBoundingClientRect().height >= 44) })
-  same('폰 메뉴가 화면 안 · 줄 44 이상', fit, true); await ph.screenshot({ path: 'test/tmp/menu-trim-phone.png' }).catch(() => {}); await ph.mouse.click(5, 5); await wait(300)
+  // 폰의 파일 · 폴더 메뉴는 줄 끝 ⋯ 시트로 옮겼다(PF) — `test/phone-file-menu.mjs` 가 잰다
   await ph.locator('.panel .trow[data-rel="가.md"]').tap(); await ph.waitForSelector('.docwrap .dtb .ib[title="더 보기"]', { timeout: 8000 }); await wait(600)
   await ph.locator('.docwrap .dtb .ib[title="더 보기"]').tap(); await ph.waitForSelector('.menu'); await wait(150)
   same('폰 문서 ⋯', await names(ph), ['목차', '첨부로 보내기', '바깥으로 열기…', '탭 고정', '내용 복사', 'PDF 로 저장'])

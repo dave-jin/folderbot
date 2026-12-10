@@ -2133,7 +2133,8 @@ try {
             return p
           }
           const calls = (p) => p.evaluate(() => window.__local.calls)
-          const ctxOn = async (p, name, label) => { const hit = await p.evaluate((n) => { const b = [...document.querySelectorAll('.panel .trow')].find((x) => (x.querySelector('.n')?.textContent ?? x.textContent ?? '').trim() === n); if (b) b.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 700, clientY: 300 })); return !!b }, name); if (!hit) fail(`M-3: 트리에 ${name} 이 없다`); await wait(250); const btn = await p.$(`.menu button:has-text("${label}")`); if (!btn) fail(`M-3: 메뉴에 «${label}» 이 없다`); await btn.click(); await wait(300) }
+          // 폰은 줄 끝 ⋯ 로 연다(PF) — 데스크톱은 우클릭
+          const ctxOn = async (p, name, label) => { const hit = await p.evaluate((n) => { const b = [...document.querySelectorAll('.panel .trow')].find((x) => (x.querySelector('.n')?.textContent ?? x.textContent ?? '').trim() === n); const more = b?.querySelector('.frowmore'); if (more) more.dispatchEvent(new MouseEvent('click', { bubbles: true })); else if (b) b.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 700, clientY: 300 })); return !!b }, name); if (!hit) fail(`M-3: 트리에 ${name} 이 없다`); await wait(250); const btn = await p.$(`.menu button:has-text("${label}"), .tsheet.fmenu button:has-text("${label}")`); if (!btn) fail(`M-3: 메뉴에 «${label}» 이 없다`); await btn.click(); await wait(300) }
           const expandFiles = async (p) => { if (!(await p.$('.panel .trow:has-text("설명서.pdf")'))) await clickRow(p, 'files') }
           // 호스트 맥 앱 — 경로 그대로 · 뷰어 [복사] 는 파일 경로로 nativeImage
           const hp = await mkBridge(false); await expandFiles(hp)

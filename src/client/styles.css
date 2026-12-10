@@ -530,6 +530,8 @@ b,strong { color:var(--w); font-weight:600 }
 .tsheet .grip { width:36px; height:4px; border-radius:2px; background:var(--line2); margin:0 auto 10px }
 .tsheet .ti { font-size:13px; color:var(--t3); padding:0 14px 6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 .tsheet button { display:flex; align-items:center; gap:14px; height:50px; padding:0 14px; font-size:16px; color:var(--w) } .tsheet button:active { background:var(--sel) }
+/* PF · 폰 파일 메뉴 — 할 일 줄 시트에 구분선과 «휴지통» 색만 더한다. 작은 폰에서는 안에서 스크롤한다 */
+.tsheet.fmenu { max-height:calc(100% - var(--sat) - 24px); overflow-y:auto; overscroll-behavior:contain } .tsheet.fmenu > * { flex:none } .tsheet.fmenu button { height:46px; border-radius:8px; text-align:left } .tsheet.fmenu button svg { width:17px; height:17px; color:var(--t2) } .tsheet.fmenu button.warn, .tsheet.fmenu button.warn svg { color:var(--err) } .tsheet.fmenu hr { width:auto; border:0; border-top:1px solid var(--line); margin:4px 14px }
 /* ── 사용량 카드 (V23) — 남은 양. 막대는 두껍게 가로를 전부 쓰고 줄어든다 ── */
 .kv.agent { gap:10px } .kv.agent svg { flex:none }
 .kv input.bud { width:88px; background:var(--box); border:1px solid var(--line2); border-radius:8px; color:var(--w); font-size:13px; padding:5px 9px; font-family:var(--mono); text-align:right }
@@ -794,6 +796,7 @@ b,strong { color:var(--w); font-weight:600 }
   .rpwrap .hdr .ib.on, .docwrap .hdr .ib { display:none }
   .sech { font-size:13px; padding:12px 18px 6px; min-height:36px } .sech .tools { opacity:1 } .sech .tools .ib.mdb { width:auto; padding:0 10px; height:34px } .sech .tools .ib.mdb span { display:inline }
   .trow { min-height:46px; font-size:16px; gap:12px; padding-left:calc(var(--pad,14px) + 6px) } .trefmore { opacity:1; width:32px; height:32px } .trow time { visibility:visible; font-size:13px } .trow .cv { width:13px }
+  .trow:has(> .frowmore) { padding-right:2px; padding-top:0; padding-bottom:0; gap:9px } .frowmore { display:inline-flex; width:44px; height:44px; align-items:center; justify-content:center; border-radius:8px; color:var(--t2); flex:none; margin-left:-6px } .frowmore:active { background:var(--sel); color:var(--w) }   /* PF · 폰 파일 줄 끝 ⋯ */
   .srow { min-height:44px; font-size:15px; margin:0 10px } .srow .del, .srow .ren { opacity:1; width:30px; height:30px } .srow.edit .rin { height:30px; font-size:15px } .kv { font-size:14px; min-height:36px }
   .pfoot { padding:10px 18px calc(var(--sab) + 12px); font-size:14px }
   .doc .tabs { display:none } .dtb { padding:0 18px; height:38px; font-size:13px }
