@@ -16,7 +16,7 @@ export function preloadEditor(): void { void loadMdEditor().catch(() => {}) }
 /** ⚠ 캔버스도 지연 로드 — `.canvas` 를 한 번도 안 연 사람이 이 코드를 받을 이유가 없다 */
 const Canvas = lazy(() => import('./Canvas'))
 import type { Bot } from '../core/types'
-import { copySay, copyText } from './clip'
+import { copyText } from './clip'
 import { copyFiles } from './fileCopy'
 import { api, ApiError, uploadFile } from './api'
 import { normalizeDepth, outline } from '../core/outline'
@@ -24,7 +24,7 @@ import { Icon, Mid } from './FolderBot'
 import { Md } from './Sheets'
 import { Float, anchorOf, type Anchor } from './Float'
 import { fmtTime, useStore } from './store'
-import { openOnThisDevice, useLocalSettings, vaultRelOf } from './localOpen'
+import { localBridge, openOnThisDevice, useLocalSettings, vaultRelOf } from './localOpen'
 import { docLinkRel } from '../core/docLink'
 import { cacheWriter, dropDoc, readDoc, writeDoc, type DocRec } from './cache'
 import { openTab, replaceTab, type DocTab } from '../core/docTabs'
@@ -97,7 +97,7 @@ type DocId = { botId: string; rel: string }
 const keyOf = (id: DocId) => `${id.botId}\u0000${id.rel}`
 
 /** 문서 열 — 헤더(탭) · 툴바(폴더/파일 · 위치 · ⋯) · 본문. 편집은 자동 저장, 봇이 고치면 한 줄 배너 */
-export function DocPane({ bot, docs, filesTick, onTalk, onHide, wide, onWide, onAttach, say, phone, onBack, ov }: { bot: Bot; docs: DocsApi; filesTick?: number; /** 폴더 개요 한 장(가짜 경로 `OVERVIEW_REL`)이 쓰는 길 — 없으면 한 장을 못 연다 */ ov?: { tick: string; askOn: string; onAsk: (r: AskRef) => void; onSay: (t: string) => void; go: (b: string, sid?: string) => void }; onTalk: (rel: string) => void; onHide: () => void; wide: boolean; onWide: () => void; onAttach: (rel: string) => void; say: (m: string) => void; phone?: boolean; onBack?: () => void }) {
+export function DocPane({ bot, docs, filesTick, onHide, wide, onWide, onAttach, say, phone, onBack, ov }: { bot: Bot; docs: DocsApi; filesTick?: number; /** 폴더 개요 한 장(가짜 경로 `OVERVIEW_REL`)이 쓰는 길 — 없으면 한 장을 못 연다 */ ov?: { tick: string; askOn: string; onAsk: (r: AskRef) => void; onSay: (t: string) => void; go: (b: string, sid?: string) => void }; onHide: () => void; wide: boolean; onWide: () => void; onAttach: (rel: string) => void; say: (m: string) => void; phone?: boolean; onBack?: () => void }) {
   const { s: { device, hostName, root }, refresh } = useStore(); const main = device.main   // 원격이면 «이 기기에서» 연다(localOpen.openOnThisDevice) — E
   const [lcfg] = useLocalSettings()
   /**
@@ -110,6 +110,8 @@ export function DocPane({ bot, docs, filesTick, onTalk, onHide, wide, onWide, on
     if (!dir) { setRepoMsg('볼트 루트 바로 아래 파일은 참조 폴더로 둘 수 없어요'); return }
     try { await api(`/bots/${bot.id}/refs`, { body: { path: `${root}/${dir}` } }); await refresh(); setRepoMsg('참조 폴더로 추가했어요 — 새 세션부터 이 봇이 그 폴더를 읽어요') } catch (e) { setRepoMsg((e as Error).message) }
   }
+  /** 이 화면이 파일을 직접 열 수 있는 맥 앱인가 — 메인이거나, 원격이라도 맥 앱 */
+  const onMac = main || !!localBridge()
   const openHere = () => void openOnThisDevice(bot, rel!, 'open', { main, hostName, phone: !!phone, say })
   const rel = docs.active
   const [doc0, setDoc] = useState<OpenDoc | null>(null)
@@ -404,11 +406,14 @@ export function DocPane({ bot, docs, filesTick, onTalk, onHide, wide, onWide, on
         {doc ? <button className="ib copyb" title={copyTitle} onClick={copyDoc}><Icon n="copy" size={13} /></button> : null}
         <button className="ib openb" title={main ? '기본 앱으로 열기' : '이 기기에서 열기'} onClick={openHere}><Icon n="open" size={13} /></button>
         <span style={{ position: 'relative' }}><button className="ib" title="더 보기" onClick={(e) => setMenu(menu ? null : anchorOf(e.currentTarget, { right: true }))}><Icon n="more" size={13} /></button>
-            {menu ? <Float at={menu} onClose={() => setMenu(null)}><div style={{ display: 'contents' }} onClick={() => setMenu(null)}>{heads.length > 1 ? <button onClick={() => setToc(!toc)}><Icon n="list" size={13} /><span>목차</span></button> : null}<button onClick={() => onTalk(rel)}><Icon n="sub" size={13} /><span>봇에게 이 파일 말하기</span></button><button onClick={() => onAttach(rel)}><Icon n="plus" size={13} /><span>첨부로 보내기</span></button><button onClick={() => { void copySay(`${bot.abs}/${rel}`, say, '경로를 복사했어요') }}><Icon n="file" size={13} /><span>경로 복사</span></button><button onClick={openHere}><Icon n="open" size={13} /><span>{main ? '기본 앱으로 열기' : '이 기기에서 열기'}</span></button>
+            {menu ? <Float at={menu} onClose={() => setMenu(null)}><div style={{ display: 'contents' }} onClick={() => setMenu(null)}>{phone && heads.length > 1 ? <button onClick={() => setToc(!toc)}><Icon n="list" size={13} /><span>목차</span></button> : null}<button onClick={() => onAttach(rel)}><Icon n="plus" size={13} /><span>첨부로 보내기</span></button>
+              {/* MT · 2026-12-10 Dave «쓸데없는 메뉴가 너무 많아» — 봇에게 말하기 · 경로 복사 · 이 기기에서 열기 · 내려받기 · 새 창은 뺐다.
+                  열기 · 목차 · 내용 복사는 바로 위 도구줄 단추가 한다(폰은 그 단추가 없어 목차 · 내용 복사가 여기 남는다). 그 단추가 없는 좁은 맥 창에서만 여기 남는다. 폰은 Finder 가 없어 «바깥으로 열기…» 시트 하나다(내려받기 · 링크 복사가 그 안에 있다). */}
+              {!phone || onMac ? <button onClick={() => void openOnThisDevice(bot, rel, 'reveal', { main, hostName, phone: !!phone, say })}><Icon n="folder" size={13} /><span>Finder에서 열기</span>{onMac ? null : <span className="k">내려받기</span>}</button> : null}
+              {phone && onMac ? <button onClick={openHere}><Icon n="open" size={13} /><span>{main ? '기본 앱으로 열기' : '이 기기에서 열기'}</span></button> : null}
               {/* OL · 폰 — 다른 앱으로 · 내려받기 · 링크 복사 · Safari 를 한 시트로 (2026-11-04 Dave) */}
-              {phone && !main ? <button onClick={() => openSheet({ kind: 'file', bot, rel })}><Icon n="up" size={13} /><span>바깥으로 열기…</span></button> : null}
-              {main ? null : <a className="menu-a" href={raw(rel)} download style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 8px', color: 'var(--t)', textDecoration: 'none', fontSize: 13 }}><Icon n="doc" size={13} /><span>이 기기로 내려받기</span></a>}
-              <a className="menu-a" href={raw(rel)} target="_blank" rel="noreferrer" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 8px', color: 'var(--t)', textDecoration: 'none', fontSize: 13 }}><Icon n="open" size={13} /><span>새 창에서 열기</span></a><hr /><button onClick={() => docs.pin(rel)}><Icon n="doc" size={13} /><span>탭 고정</span><span className="k">더블클릭</span></button>
+              {phone && !onMac ? <button onClick={() => openSheet({ kind: 'file', bot, rel })}><Icon n="up" size={13} /><span>바깥으로 열기…</span></button> : null}
+              <hr /><button onClick={() => docs.pin(rel)}><Icon n="doc" size={13} /><span>탭 고정</span><span className="k">더블클릭</span></button>
               {/**
                 * 🔴 **AR · 글 전체 복사** (2026-09-24 Dave: *«모바일에서 … 텍스트 문서 내용 전체 복사 기능이 없어»*).
                 *    종전 메뉴에는 **「경로 복사」만** 있었다 — 경로는 맥에서나 쓸모가 있고, 폰에서 남에게 보낼 때
@@ -416,7 +421,7 @@ export function DocPane({ bot, docs, filesTick, onTalk, onHide, wide, onWide, on
                 * ⚠ 화면에 보이는 것을 준다 — 고치는 중이면 **고치던 글(`draft`)**, 아니면 저장된 글.
                 * ⚠ 잘린 문서(`truncated`)면 그렇다고 말한다 — 다 복사한 것처럼 보이면 안 된다.
                 */}
-              {doc?.kind === 'text' ? <button onClick={copyDoc}><Icon n="copy" size={13} /><span>내용 복사</span></button> : null}
+              {phone && doc?.kind === 'text' ? <button onClick={copyDoc}><Icon n="copy" size={13} /><span>내용 복사</span></button> : null}
               {doc?.kind === 'text' ? <button onClick={() => setPrintHtml(renderMarkdown(draft || doc.text || ''))}><Icon n="file" size={13} /><span>PDF 로 저장</span></button> : null}
               {/* 🔴 **읽기 편한 크기는 사람의 성질이다** (B9) — 문서마다 따로 두지 않고 이 기기에 남긴다.
                   ⚠ 폭은 «넓게»(문서 열을 키우는 것)와 다른 일이다 — 이건 **글줄 길이**다. */}

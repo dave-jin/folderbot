@@ -1729,8 +1729,8 @@ try {
           // ① 같으면 바로 이 기기의 Finder — 호스트 stat 과 같은 값을 돌려주는 가짜 stat
           const hs = await api(`/bots/${bot.id}/stat?rel=CLAUDE.md`); if (!hs.head || !hs.size) fail('E stat: ' + JSON.stringify(hs))
           await rp.evaluate((h) => { window.__local.stat = () => ({ exists: true, size: h.size, head: h.head, mtime: Date.now() }) }, hs)
-          const revealClaude = async () => { await rp.evaluate(() => { const b = [...document.querySelectorAll('.panel .trow')].find((x) => /CLAUDE\.md/.test(x.textContent ?? '')); b?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 700, clientY: 300 })) }); await wait(250); const lab = await rp.textContent('.menu button:has-text("Finder 에서 보기")'); await rp.click('.menu button:has-text("Finder 에서 보기")'); await wait(500); return lab }
-          const lab = await revealClaude(); if (!/이 기기/.test(lab ?? '')) fail('E: 메뉴가 «이 기기» 를 말해야 한다 · ' + lab)
+          const revealClaude = async () => { await rp.evaluate(() => { const b = [...document.querySelectorAll('.panel .trow')].find((x) => /CLAUDE\.md/.test(x.textContent ?? '')); b?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 700, clientY: 300 })) }); await wait(250); const lab = await rp.textContent('.menu button:has-text("Finder에서 열기")'); await rp.click('.menu button:has-text("Finder에서 열기")'); await wait(500); return lab }
+          const lab = await revealClaude(); if (/내려받기|맥에서만/.test(lab ?? '')) fail('E: 원격 맥의 «Finder에서 열기» 는 이 기기의 Finder 다 · ' + lab)
           const localPath = `${CANDS[0].path}/3. Area/제품_Rondo/CLAUDE.md`
           if (!(await calls()).some((c) => c[0] === 'reveal' && c[1] === localPath)) fail('E ① 같음: 이 기기의 Finder 로 reveal 해야 한다 ' + JSON.stringify(await calls()))
           // ① 다르면 시트 — 기본 [기다렸다 열기] → 도착하면 자동으로 연다
@@ -1755,13 +1755,21 @@ try {
           await rp.click('.docwrap .ib[title="이 기기에서 열기"]'); await wait(600)
           { const c = await calls(); const d = c.find((x) => x[0] === 'download'); if (!d || !/\/api\/bots\/.*\/raw\?rel=CLAUDE\.md/.test(d[1]) || d[3] !== '3. Area/제품_Rondo/CLAUDE.md') fail('E ②: 캐시로 내려받기 호출 ' + JSON.stringify(d))
             if (!c.some((x) => x[0] === 'open' && x[1] === '/cache/3. Area/제품_Rondo/CLAUDE.md')) fail('E ②: 받은 사본을 열어야 한다 ' + JSON.stringify(c.slice(-3))) }
+          // MT · 문서 창 ⋯ (2026-12-10 Dave) — 뺀 다섯이 돌아오지 않고, «Finder에서 열기» 는 이 기기의 Finder 로
+          await rp.click('.docwrap .dtb .ib[title="더 보기"]'); await wait(300)
+          { const m = await rp.$$eval('.menu button, .menu a', (r) => r.map((b) => b.textContent ?? ''))
+            for (const no of ['봇에게 이 파일 말하기', '경로 복사', '이 기기에서 열기', '내려받기', '새 창에서 열기']) if (m.some((t) => t.includes(no))) fail('MT: 뺀 항목이 ⋯ 에 있다 «' + no + '» ' + JSON.stringify(m))
+            for (const yes of ['첨부로 보내기', 'Finder에서 열기', '탭 고정', '글줄 넓게']) if (!m.some((t) => t.includes(yes))) fail('MT: ⋯ 에 «' + yes + '» 가 없다 ' + JSON.stringify(m))
+            const n0 = (await calls()).length
+            await rp.click('.menu button:has-text("Finder에서 열기")'); await wait(600)
+            const c = (await calls()).slice(n0); if (!c.some((x) => x[0] === 'reveal' && /CLAUDE\.md$/.test(x[1]))) fail('MT: ⋯ «Finder에서 열기» 가 이 기기의 Finder 로 안 갔다 ' + JSON.stringify(c)) }
           // 다시 동기화 볼트로 — 배지가 바로 사라진다
           await rp.keyboard.press('Meta+,'); await rp.waitForSelector('.setw', { timeout: 4000 }); await rp.click('.snav .nv:has-text("기기")'); await wait(300); await rp.click('.setw .seg button:has-text("동기화 볼트")'); await wait(300); await rp.keyboard.press('Escape'); await wait(300)
           if (await rp.$('.docwrap .dtb .scp.copy')) fail('E: 동기화 볼트로 바꾸면 「사본」 배지가 사라져야 한다')
           await rp.close()
           // 메인(호스트 맥)에서는 설정 없이 종전대로 — 메뉴 이름에 «이 기기» 표식이 없고 호스트가 연다
           await pg.evaluate(() => { const b = [...document.querySelectorAll('.panel .trow')].find((x) => /CLAUDE\.md/.test(x.textContent ?? '')); b?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 700, clientY: 300 })) }); await wait(250)
-          const mlab = await pg.textContent('.menu button:has-text("Finder 에서 보기")'); if (!mlab || /이 기기|내려받기|맥에서만/.test(mlab)) fail('E 메인: 종전 이름 그대로여야 한다 · ' + mlab)
+          const mlab = await pg.textContent('.menu button:has-text("Finder에서 열기")'); if (!mlab || /이 기기|내려받기|맥에서만/.test(mlab)) fail('E 메인: 종전 이름 그대로여야 한다 · ' + mlab)
           await pg.keyboard.press('Escape'); await wait(200)
           ok('원격에서 파일 열기 — 온보딩 단계·후보 순위 · ① 같음→이 기기 Finder · 다름→[기다렸다 열기] 기본→도착 후 열림 · iCloud 자리표시자 · ② 캐시+「사본」 · 설정 즉시 반영 · 메인은 그대로')
         }
@@ -1868,7 +1876,7 @@ try {
           for (let i = 0; i < 3 && (await pg.$('.docwrap')); i++) { await pg.keyboard.press('Meta+Shift+D'); await wait(300) }
           await pg.hover('.panel .trow.tref'); await pg.click('.panel .trow.tref .trefmore'); await wait(300)
           const mt = (await pg.textContent('.menu.ctx').catch(() => '')) ?? ''
-          if (!/참조에서 빼기/.test(mt) || !/Finder 에서 보기/.test(mt) || !/여기서 봇 시작/.test(mt)) fail('BC: ⋯ 메뉴 항목 · ' + mt)
+          if (!/참조에서 빼기/.test(mt) || !/Finder에서 열기/.test(mt) || !/여기서 봇 시작/.test(mt)) fail('BC: ⋯ 메뉴 항목 · ' + mt)
           await pg.click('.menu.ctx button:has-text("참조에서 빼기")'); await wait(800)
           if (await pg.$('.panel .trow.tref')) fail('BC: 뺐는데 참조 줄이 남았다')
           if ((await api('/bots')).find((b) => b.id === bot.id).refs) fail('BC: 뺐는데 refs 가 남았다')
@@ -6435,9 +6443,9 @@ try {
           await pg.click('.panel .secb button.trow:not(.dir)', { button: 'right' }); await wait(300)
           if (!(await pg.$('.menu.ctx'))) { await pg.screenshot({ path: 'test/tmp/ctx-miss.png' }); fail('파일 우클릭 메뉴가 안 떴다 · ' + JSON.stringify(diag)) }
           const mtx = await pg.textContent('.menu.ctx')
-          // ⚠ 「Finder 에서 보기」는 **원격에서도** 있어야 한다 — 여는 주체가 호스트일 뿐 없는 기능이 아니다
+          // ⚠ 「Finder에서 열기」는 **원격에서도** 있어야 한다 — 여는 주체가 호스트일 뿐 없는 기능이 아니다
           //    (2026-09-14 Dave: «폴더에서 우클릭 메뉴에 finder에서 보기가 없네»)
-          for (const want of ['새 노트', '새 폴더', '복제', '경로 복사 (폴더 기준)', 'Finder']) if (!(mtx ?? '').includes(want)) fail(`파일 메뉴에 «${want}» 가 없다 · ` + mtx)
+          for (const want of ['첨부로 보내기', '파일 복사', '이름 바꾸기', '새 노트', '새 폴더', '복제', 'Finder에서 열기', '휴지통으로']) if (!(mtx ?? '').includes(want)) fail(`파일 메뉴에 «${want}» 가 없다 · ` + mtx)
           await pg.keyboard.press('Escape'); await wait(200)
           // 폴더 줄에서도 같다 — 종전에는 파일에만 있고 폴더에는 없는 것처럼 보였다
           await seeRow('.panel .secb button.trow.dir')
@@ -6446,7 +6454,7 @@ try {
           await pg.click('.panel .secb button.trow.dir', { button: 'right' }); const early = !!(await pg.$('.menu.ctx')); await wait(300)
           if (!(await pg.$('.menu.ctx'))) { await pg.screenshot({ path: 'test/tmp/ctx-miss.png' }); fail('🔴 폴더 우클릭 메뉴가 떴다가 닫혔다(트리 칸이 늦게 스크롤됨?) · ' + JSON.stringify({ ddiag, early, sc: await pg.evaluate(() => window.__sc) })) }
           const dtx = await pg.textContent('.menu.ctx')
-          if (!(dtx ?? '').includes('Finder')) fail('폴더 우클릭 메뉴에 «Finder 에서 보기» 가 없다 · ' + dtx)
+          if (!(dtx ?? '').includes('Finder')) fail('폴더 우클릭 메뉴에 «Finder에서 열기» 가 없다 · ' + dtx)
           await pg.keyboard.press('Escape'); await wait(200)
           for (const f of ['메모.md', '메모 2.md', '메모 사본.md']) { try { rmSync(join(root, '3. Area/제품_Rondo', f)) } catch {} }
           try { rmSync(join(root, '3. Area/제품_Rondo', '새 폴더'), { recursive: true }) } catch {}

@@ -45,7 +45,7 @@ const TODO_CAP = 0.45
  *    이제 할 일 칸은 내용만큼, 최대 패널의 45% 까지 쓰고 잘리면 «＋N 더» 로 말한다. 파일 칸이 남는 높이를 쓴다.
  * 🔴 **드물게 쓰는 것은 아래 도구 막대로** — 종전의 «명령 · 스킬» 절 · «루틴» 절 · 발의 «이 봇» 줄. 누르면 그 내용이 뜬다.
  */
-export function Panel({ bot, sessions, sessionId, go, onOverview, onOpenFile, onTalk, onTodo, onAttach, onMention, onStartAt, onNewFolderAt, touched, filesTick, onCollapse, say, refresh, activeDoc, focusSec, phone, onBack, only }: { bot: Bot; sessions: SessionInfo[]; sessionId?: string; go: (b: string, sid?: string) => void; /** 폴더 개요 한 장을 문서 칸에 연다 */ onOverview?: () => void; onOpenFile: (rel: string, pin?: boolean) => void; onTalk: (t: string) => void; /** TP-5 · 할 일을 채팅 칸으로 불러온다(칩·사진·프롬프트) — 없으면 예전처럼 글로 */ onTodo?: (t: TodoItem) => void; onAttach: (rel: string, dir?: boolean) => void; onMention: (rel: string) => void; onStartAt: (vaultRel: string, botId?: string) => void; onNewFolderAt: (vaultRel: string) => void; phone?: boolean; onBack?: () => void;
+export function Panel({ bot, sessions, sessionId, go, onOverview, onOpenFile, onTalk, onTodo, onAttach, onStartAt, touched, filesTick, onCollapse, say, refresh, activeDoc, focusSec, phone, onBack, only }: { bot: Bot; sessions: SessionInfo[]; sessionId?: string; go: (b: string, sid?: string) => void; /** 폴더 개요 한 장을 문서 칸에 연다 */ onOverview?: () => void; onOpenFile: (rel: string, pin?: boolean) => void; onTalk: (t: string) => void; /** TP-5 · 할 일을 채팅 칸으로 불러온다(칩·사진·프롬프트) — 없으면 예전처럼 글로 */ onTodo?: (t: TodoItem) => void; onAttach: (rel: string, dir?: boolean) => void; onStartAt: (vaultRel: string, botId?: string) => void; phone?: boolean; onBack?: () => void;
   /**
    * AD · **폰의 「할 일」 탭과 「폴더」 탭은 다른 화면이다** (2026-09-23 Dave: *«투두랑 폴더를 클릭했을 때 사실상
    * 똑같은 메뉴가 나오는데 그러면 의미가 없잖아»*). `only` 를 주면 그 화면만 보인다 —
@@ -83,7 +83,7 @@ export function Panel({ bot, sessions, sessionId, go, onOverview, onOpenFile, on
     {only ? null : <div className="divy" />}
     {/* 파일 — 남는 높이를 다 쓴다 */}
     {only === 'todo' ? null : <div className="sec grow">
-      <Tree bot={bot} phone={phone} open={secOn('files')} tog={() => tog('files')} onOpen={onOpenFile} onAttach={onAttach} onMention={onMention} onStartAt={onStartAt} onNewFolderAt={onNewFolderAt} touched={touched} tick={filesTick} say={say} active={activeDoc} />
+      <Tree bot={bot} phone={phone} open={secOn('files')} tog={() => tog('files')} onOpen={onOpenFile} onAttach={onAttach} onStartAt={onStartAt} touched={touched} tick={filesTick} say={say} active={activeDoc} />
     </div>}
     {/**
      * 도구 막대 — 루틴 N · 명령 · 스킬 · ⋯(이 봇).
@@ -689,7 +689,7 @@ function edgeScroll(from: HTMLElement, y: number): void {
   else if (y > r.bottom - EDGE_PX) el.scrollTop += Math.ceil((y - (r.bottom - EDGE_PX)) / 3)
 }
 
-function Tree({ bot, phone, open, tog, onOpen, onAttach, onMention, onStartAt, onNewFolderAt, touched, tick, say, active }: { bot: Bot; phone?: boolean; open: boolean; tog: () => void; onOpen: (rel: string, pin?: boolean) => void; onAttach: (rel: string, dir?: boolean) => void; onMention: (rel: string) => void; onStartAt: (vaultRel: string, botId?: string) => void; onNewFolderAt: (vaultRel: string) => void; touched: string[]; tick?: number; say: Say; active: string | null }) {
+function Tree({ bot, phone, open, tog, onOpen, onAttach, onStartAt, touched, tick, say, active }: { bot: Bot; phone?: boolean; open: boolean; tog: () => void; onOpen: (rel: string, pin?: boolean) => void; onAttach: (rel: string, dir?: boolean) => void; onStartAt: (vaultRel: string, botId?: string) => void; touched: string[]; tick?: number; say: Say; active: string | null }) {
   const [dirs, setDirs] = useState<Record<string, Node[]>>({})
   const refRootsRef = useRef<string[]>([])   // 참조 폴더의 봇 기준 rel — loadDir 이 먼저 정의돼서 ref 로 넘긴다
   const [exp, setExp] = useState<Set<string>>(() => { try { return new Set(JSON.parse(localStorage.getItem(`fb:tree:${bot.id}`) ?? '[""]')) } catch { return new Set(['']) } })
@@ -862,6 +862,7 @@ function Tree({ bot, phone, open, tog, onOpen, onAttach, onMention, onStartAt, o
   const copyImage = async (rel: string) => { const r = await copyImageWhy(`/api/bots/${bot.id}/raw?rel=${encodeURIComponent(rel)}&token=${encodeURIComponent(localStorage.getItem('folderbot:token') ?? '')}`, main ? `${bot.abs}/${rel}` : undefined); say(r.ok ? '이미지를 복사했어요' : r.why ?? '이 환경에서는 이미지 복사를 못 해요') }
   /** 지금 다루는 대상 — 우클릭한 줄이 **고른 것 안에 있으면** 고른 것 전부, 아니면 그 줄 하나 */
   const targets = (n: Node): string[] => (sel.has(n.rel) && sel.size > 1 ? [...sel] : [n.rel])
+  const many = !!ctx && sel.has(ctx.n.rel) && sel.size > 1
   /**
    * 휴지통으로 — 🔴 **지우지 않고 옮긴다**(볼트 안 `.folderbot/trash/`). ⌘Z 로 되돌아온다.
    * ⚠ 여럿을 고르고 눌렀으면 **몇 개인지** 를 물어본다 — «하나인 줄 알았는데 열 개» 가 제일 아프다.
@@ -922,7 +923,8 @@ function Tree({ bot, phone, open, tog, onOpen, onAttach, onMention, onStartAt, o
   }, [])
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() !== 'c' || !(e.metaKey || e.ctrlKey) || e.shiftKey) return
+      // ⚠ 글쇠 자리(`code`)도 본다 — 맥에서 ⌥ 를 누르면 글자가 «ç» 로, 한글 자판이면 «ㅊ» 로 올 수 있다. 메뉴에서 «경로 복사» 를 뺀 뒤로 ⌥⌘C 가 하나뿐인 길이다(MT)
+      if ((e.key.toLowerCase() !== 'c' && e.code !== 'KeyC') || !(e.metaKey || e.ctrlKey) || e.shiftKey) return
       const t = e.target as HTMLElement | null
       const rels = sel.size ? [...sel] : active ? [active] : []
       const editable = !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)
@@ -985,7 +987,7 @@ function Tree({ bot, phone, open, tog, onOpen, onAttach, onMention, onStartAt, o
       <span className={`tools ${sort !== 'name' || filter !== null ? 'on' : ''}`} onClick={(e) => e.stopPropagation()}>
         <span style={{ position: 'relative' }}><span className={`ib ${sort !== 'name' ? 'on' : ''}`} title="정렬" onClick={() => setSortMenu(!sortMenu)}><Icon n="sort" size={12} /></span>{sortMenu ? <div className="menu" style={{ right: 0, top: 26 }} onClick={() => setSortMenu(false)}><div className="h">정렬</div><button className={sort === 'name' ? 'on' : ''} onClick={() => setSort('name')}><span style={{ flex: 1 }}>이름 (폴더 먼저)</span>{sort === 'name' ? <Icon n="check" size={11} /> : null}</button><button className={sort === 'mtime' ? 'on' : ''} onClick={() => setSort('mtime')}><span style={{ flex: 1 }}>고친 순 — 최근에 고친 것</span>{sort === 'mtime' ? <Icon n="check" size={11} /> : null}</button><hr /><button className={hidden ? 'on' : ''} onClick={() => setHidden(!hidden)}><span style={{ flex: 1 }}>숨김 파일 보기</span>{hidden ? <Icon n="check" size={11} /> : null}</button></div> : null}</span>
         <span className={`ib flt ${filter !== null ? 'on' : ''}`} title="이름으로 거르기 (⌘F)" onClick={() => setFilter(filter === null ? '' : null)}><Icon n="search" size={12} /></span>
-        <span className="ib" title="모두 접기" onClick={() => setExp(new Set(['']))}><Icon n="collapse" size={12} style={{ transform: 'rotate(90deg)' }} /></span>
+        <span className="ib clps" title="모두 접기" onClick={() => setExp(new Set(['']))}><Icon n="collapse" size={12} style={{ transform: 'rotate(90deg)' }} /></span>
         {bot.rel ? <span className="ib" title="참조 폴더 더하기 — 이 봇이 읽기만 하는 폴더" onClick={() => setPicking(true)}><Icon n="fplus" size={12} /></span> : null}
       </span></button>
     {open ? <>
@@ -1049,7 +1051,7 @@ function Tree({ bot, phone, open, tog, onOpen, onAttach, onMention, onStartAt, o
     </> : null}
     {refMenu ? <Float at={{ x: refMenu.x, y: refMenu.y }} onClose={() => setRefMenu(null)} className="menu ctx">
       <div className="h">참조 · {refMenu.r.vrel}</div>
-      <button onClick={() => { void openOnThisDevice(bot, refMenu.r.rel, 'reveal', { main, hostName, phone: !!phone, say }); setRefMenu(null) }}><span style={{ flex: 1 }}>Finder 에서 보기</span></button>
+      <button onClick={() => { void openOnThisDevice(bot, refMenu.r.rel, 'reveal', { main, hostName, phone: !!phone, say }); setRefMenu(null) }}><span style={{ flex: 1 }}>Finder에서 열기</span></button>
       <button onClick={() => { onStartAt(refMenu.r.vrel); setRefMenu(null) }}><span style={{ flex: 1 }}>여기서 봇 시작</span></button>
       <hr />
       <button className="warn" onClick={() => { void removeRef(refMenu.r); setRefMenu(null) }}><span style={{ flex: 1 }}>참조에서 빼기</span></button>
@@ -1057,33 +1059,33 @@ function Tree({ bot, phone, open, tog, onOpen, onAttach, onMention, onStartAt, o
     {picking ? <FolderPicker onClose={() => setPicking(false)} onStarted={() => setPicking(false)}
       pick={{ title: '참조 폴더로 더할 폴더를 고르세요', sub: `이 봇이 읽기만 하는 폴더예요 — 작업 폴더는 그대로 · 최대 5개 · 지금 ${refRoots.length}개`, go: '참조 폴더로 더하기', onPick: addRef }} /> : null}
     {ctx ? <Float at={{ x: ctx.x, y: ctx.y }} onClose={() => setCtx(null)} className="menu ctx">
-      {/* ⚠ 여럿을 고른 채 우클릭했으면 **몇 개를 다루는지** 를 먼저 말한다 — 되돌리기 어려운 항목이 아래 있다 */}
-      {sel.has(ctx.n.rel) && sel.size > 1 ? <div className="h">{sel.size}개 고름</div> : null}
-      {sel.has(ctx.n.rel) && sel.size > 1 ? null : !ctx.n.dir ? <><button onClick={() => onOpen(ctx.n.rel, true)}><span style={{ flex: 1 }}>열기 (고정 탭)</span><span className="k">⏎</span></button><button onClick={() => onAttach(ctx.n.rel)}><span style={{ flex: 1 }}>첨부로 보내기</span></button><button onClick={() => onMention(ctx.n.rel)}><span style={{ flex: 1 }}>@ 로 언급하기</span><span className="k">@</span></button></>
-        : <>{ctx.n.botId ? <button className="on" onClick={() => onStartAt(vaultRel(ctx.n.rel), ctx.n.botId)}><Icon n="sub" size={12} /><span style={{ flex: 1 }}>봇 열기</span><span className="k">⏎</span></button> : <button className="on" onClick={() => onStartAt(vaultRel(ctx.n.rel))}><Icon n="sub" size={12} /><span style={{ flex: 1 }}>{bot.orchestrator ? '여기서 봇 시작' : '이 하위 폴더로 새 봇 시작'}</span><span className="k">⏎</span></button>}<button onClick={() => onNewFolderAt(vaultRel(ctx.n.rel))}><Icon n="fplus" size={12} /><span style={{ flex: 1 }}>새 폴더 만들기 → 시작</span></button><hr /><button onClick={() => toggleDir(ctx.n.rel)}><span style={{ flex: 1 }}>{exp.has(ctx.n.rel) ? '접기' : '펼치기'}</span></button><button onClick={() => onAttach(ctx.n.rel, true)}><span style={{ flex: 1 }}>폴더째 첨부</span></button></>}
-      {/* 이미지는 **그림 그대로** 클립보드에 — 붙여넣기로 슬랙·문서에 바로 들어간다 */}
-      {!ctx.n.dir && IMG_RE.test(ctx.n.rel) ? <button onClick={() => void copyImage(ctx.n.rel)}><span style={{ flex: 1 }}>이미지 복사</span></button> : null}
-      {/* M-3 · 파일 자체를 복사 — Finder ⌘V·카톡 첨부. 원격은 캐시로 받은 사본(진행·취소), 폰은 공유 시트 */}
-      <button onClick={() => { const rels = sel.has(ctx.n.rel) && sel.size > 1 ? [...sel] : [ctx.n.rel]; void copyFiles(bot, rels, { main, hostName, phone: !!phone, say }) }}><Icon n="copy" size={12} /><span style={{ flex: 1 }}>{phone ? '공유…' : `${ctx.n.dir ? '폴더' : '파일'} 복사${sel.has(ctx.n.rel) && sel.size > 1 ? ` (${sel.size}개)` : ''}`}</span><span className="k">{phone ? '' : '⌘C'}</span></button>
-      <button onClick={() => { void copySay(`${bot.abs}/${ctx.n.rel}`, say, '경로를 복사했어요') }}><span style={{ flex: 1 }}>경로 복사</span><span className="k">⌥⌘C</span></button>
-      <button onClick={() => { void copySay(ctx.n.rel, say, '상대 경로를 복사했어요') }}><span style={{ flex: 1 }}>경로 복사 (폴더 기준)</span></button>
-      {sel.has(ctx.n.rel) && sel.size > 1 ? null : <button onClick={() => rename(ctx.n)}><span style={{ flex: 1 }}>이름 바꾸기</span></button>}
-      <button onClick={() => void dup(ctx.n)}><span style={{ flex: 1 }}>복제</span></button>
-      {/* 🔴 **지우지 않고 옮긴다** — 볼트 안 `.folderbot/trash/` 로. ⌘Z 로 돌아온다 */}
-      <button className="warn" onClick={() => void toTrash(ctx.n)}><Icon n="x" size={12} /><span style={{ flex: 1 }}>휴지통으로{sel.has(ctx.n.rel) && sel.size > 1 ? ` (${sel.size}개)` : ''}</span><span className="k">⌫</span></button>
       {/**
-        * ⚠ 「열기」와 다른 일이다 — 파일을 여는 게 아니라 **어디 있는지** 보여 준다.
-        * 🔴 **원격에서도 보인다** (2026-09-14 Dave: «폴더에서 우클릭 메뉴에 finder에서 보기가 없네»).
-        *    종전에는 메인(호스트 맥)에서만 그렸다 — 원격 맥에서 보던 Dave 에게는 **없는 기능**으로 보였다.
-        *    여는 주체는 언제나 호스트이므로, 원격에서는 이름을 「메인 맥에서 Finder 로」 로 바꿔
-        *    **어디서 열리는지**를 먼저 말한다(문서 도구줄의 「메인 맥에서 열기」와 같은 규칙).
-        * ⛔ 숨기지 마라 — 안 보이면 «이 앱엔 없는 기능» 이 되고, 그건 있는 기능을 잃는 것이다.
+        * 🔴 MT · 메뉴 줄이기 (2026-12-10 Dave «쓸데없는 메뉴가 너무 많아» → 목업 `03_디자인/2026-12-10_메뉴-줄이기-목업` «이대로 좋다»).
+        *    다른 길과 겹치는 것을 뺐다 — 열기(누르기 · 더블클릭), @ 언급(첨부와 같은 파일), 경로 복사 둘(⌥⌘C 는 남는다), 펼치기(누르기), 모두 접기(머리 단추), 새 폴더 만들기 → 시작.
+        * ⚠ 여럿을 고른 채 우클릭했으면 **몇 개를 다루는지** 를 먼저 말하고, 고른 것 전부에 듣는 두 가지만 둔다 — 한 파일에만 듣는 항목이 섞이면 «세 개를 복제했다» 고 믿게 된다.
+        * ⚠ «Finder에서 열기» 는 원격 맥에서도 보인다(2026-09-14 Dave: «폴더에서 우클릭 메뉴에 finder에서 보기가 없네»). 폰에만 없다 — 거기서는 «공유…» 가 그 일을 한다.
         */}
-      <button onClick={() => void reveal(ctx.n)}><span style={{ flex: 1 }}>Finder 에서 보기</span>{main ? null : <span className="k">{localBridge() ? '이 기기' : phone ? '맥에서만' : '내려받기'}</span>}</button>
+      {many ? <div className="h">{sel.size}개 고름</div> : null}
+      {!many && ctx.n.dir ? <>{ctx.n.botId
+        ? <button className="on" onClick={() => onStartAt(vaultRel(ctx.n.rel), ctx.n.botId)}><Icon n="sub" size={13} /><span>봇 열기</span></button>
+        : <button className="on" onClick={() => onStartAt(vaultRel(ctx.n.rel))}><Icon n="sub" size={13} /><span>{bot.orchestrator ? '여기서 봇 시작' : '이 하위 폴더로 새 봇 시작'}</span></button>}<hr /></> : null}
+      {many ? null : <button onClick={() => onAttach(ctx.n.rel, ctx.n.dir || undefined)}><Icon n="plus" size={13} /><span>{ctx.n.dir ? '폴더째 첨부' : '첨부로 보내기'}</span></button>}
+      {many || (phone && !main && !localBridge()) ? null : <button onClick={() => void reveal(ctx.n)}><Icon n="folder" size={13} /><span>Finder에서 열기</span>{main || localBridge() ? null : <span className="k">내려받기</span>}</button>}
+      {many ? null : <hr />}
+      {/* M-3 · 파일 자체를 복사 — Finder ⌘V·카톡 첨부. 원격은 캐시로 받은 사본(진행·취소), 폰은 공유 시트 */}
+      <button onClick={() => void copyFiles(bot, targets(ctx.n), { main, hostName, phone: !!phone, say })}><Icon n={phone ? 'up' : 'copy'} size={13} /><span>{phone ? '공유…' : `${ctx.n.dir && !many ? '폴더' : '파일'} 복사${many ? ` (${sel.size}개)` : ''}`}</span>{phone ? null : <span className="k">⌘C</span>}</button>
+      {many ? null : <>
+        {/* 이미지는 **그림 그대로** 클립보드에 — 붙여넣기로 슬랙·문서에 바로 들어간다 */}
+        {!ctx.n.dir && IMG_RE.test(ctx.n.rel) ? <button onClick={() => void copyImage(ctx.n.rel)}><Icon n="copy" size={13} /><span>이미지 복사</span></button> : null}
+        <button onClick={() => rename(ctx.n)}><Icon n="edit" size={13} /><span>이름 바꾸기</span></button>
+        <button onClick={() => void dup(ctx.n)}><Icon n="file" size={13} /><span>복제</span></button>
+        <hr />
+        <button onClick={() => void makeNew(ctx.n, 'note')}><Icon n="doc" size={13} /><span>새 노트</span></button>
+        <button onClick={() => void makeNew(ctx.n, 'folder')}><Icon n="fplus" size={13} /><span>새 폴더</span></button>
+      </>}
       <hr />
-      <button onClick={() => void makeNew(ctx.n, 'note')}><Icon n="doc" size={12} /><span style={{ flex: 1 }}>새 노트</span></button>
-      <button onClick={() => void makeNew(ctx.n, 'folder')}><Icon n="folder" size={12} /><span style={{ flex: 1 }}>새 폴더</span></button>
-      <hr /><button onClick={() => setExp(new Set(['']))}><span style={{ flex: 1 }}>모두 접기</span></button>
+      {/* 🔴 **지우지 않고 옮긴다** — 볼트 안 `.folderbot/trash/` 로. ⌘Z 로 돌아온다. ⚠ 트리에는 ⌫ 단축키가 없다 — 종전 메뉴의 «⌫» 표시는 없는 기능을 적은 것이라 뺐다 */}
+      <button className="warn" onClick={() => void toTrash(ctx.n)}><Icon n="trash" size={13} /><span>휴지통으로{many ? ` (${sel.size}개)` : ''}</span></button>
     </Float> : null}
   </>
 }

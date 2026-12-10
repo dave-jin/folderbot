@@ -10,7 +10,7 @@ import { errText } from './errText'
 /**
  * 원격에서 파일 열기 (E · 2026-09-19 Dave 1안 확정) — «Finder 에서 보기 · 열기» 가 **지금 앉아 있는 기기에서** 된다.
  *
- * 한 함수 `openOnThisDevice(bot, rel, mode)` 로 통일한다 — 트리의 «Finder 에서 보기», 문서의 «열기», (자리만) «끌어다 첨부».
+ * 한 함수 `openOnThisDevice(bot, rel, mode)` 로 통일한다 — 트리의 «Finder에서 열기», 문서의 «열기», (자리만) «끌어다 첨부».
  *  - 메인(호스트 맥)이면 종전대로 호스트가 연다(설정 없음).
  *  - 원격 Electron 이면 기기 설정(openMode)대로: ① 'sync' = 이 기기의 동기화 볼트에서 **신선도 확인 뒤** 연다,
  *    ② 'download' = 호스트에서 받아 캐시(Dropbox 밖)에 두고 연다. 아직 안 정했으면 ② 로 가고 한 줄 안내.
@@ -63,7 +63,7 @@ export async function openOnThisDevice(bot: Bot, rel: string, mode: OpenMode, ct
   const b = localBridge()
   if (!b) {
     // OL · 폰에서 «열기» 는 «열 수 없어요» 로 끝내지 않는다(2026-11-04 Dave) — 다른 앱으로 · 내려받기 · 링크 복사 · Safari 시트.
-    // «Finder 에서 보기»(봇의 rondo_reveal 포함)는 종전대로 안내만 — 사람이 누르지 않은 시트가 폰에 불쑥 뜨지 않게(J-3 계약)
+    // «Finder에서 열기»(봇의 rondo_reveal 포함)는 종전대로 안내만 — 사람이 누르지 않은 시트가 폰에 불쑥 뜨지 않게(J-3 계약)
     if (ctx.phone) { if (mode === 'open') openSheet({ kind: 'file', bot, rel }); else ctx.say('이 기기에서는 Finder 로 못 보여 드려요 — 문서 창 ⋯ 의 «바깥으로 열기…» 를 쓰세요'); return }
     window.open(`${rawUrl(bot, rel)}&token=${encodeURIComponent(localStorage.getItem('folderbot:token') ?? '')}`, '_blank', 'noopener'); ctx.say('이 브라우저에서는 내려받기로 열어요'); return
   }

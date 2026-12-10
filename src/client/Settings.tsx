@@ -355,7 +355,7 @@ function HostPane({ onClose, providers }: { onClose: () => void; providers: Prov
 function LocalOpenRows() {
   const { s } = useStore(); const [cfg, set] = useLocalSettings()
   return <>
-    <Row t="이 기기에서 파일 열기" d="«Finder 에서 보기»·«열기» 가 이 기기에서 열려요. 동기화 볼트가 있으면 그 파일을(신선도 확인 뒤), 없으면 메인에서 받은 사본을 열어요." at="dev">
+    <Row t="이 기기에서 파일 열기" d="«Finder에서 열기»·«열기» 가 이 기기에서 열려요. 동기화 볼트가 있으면 그 파일을(신선도 확인 뒤), 없으면 메인에서 받은 사본을 열어요." at="dev">
       <span className="seg"><button className={cfg?.openMode === 'sync' ? 'on' : ''} onClick={() => void set({ openMode: 'sync' })}>동기화 볼트</button><button className={cfg?.openMode === 'download' || !cfg?.openMode ? 'on' : ''} onClick={() => void set({ openMode: 'download' })}>메인에서 받기</button></span>
     </Row>
     <Row t="동기화 볼트 위치" d={cfg?.vaultLocal ? cfg.vaultLocal : '아직 안 정했어요 — 찾기를 누르면 Dropbox·iCloud 에서 같은 볼트를 찾아요.'} at="dev">
