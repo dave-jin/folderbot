@@ -17,6 +17,7 @@ export function preloadEditor(): void { void loadMdEditor().catch(() => {}) }
 const Canvas = lazy(() => import('./Canvas'))
 import type { Bot } from '../core/types'
 import { copyText } from './clip'
+import { rootOutAbs, tildePath } from '../core/outside'
 import { copyFiles } from './fileCopy'
 import { api, ApiError, uploadFile } from './api'
 import { normalizeDepth, outline } from '../core/outline'
@@ -264,6 +265,8 @@ export function DocPane({ bot, docs, filesTick, onHide, wide, onWide, onAttach, 
   // 같은 폴더의 형제 — 위치(2/4)와 ↑↓ 이동
   useEffect(() => {
     if (!rel || isOverviewRel(rel)) return
+    // RO · 루트 밖은 형제 목록을 안 부른다 — 열어 주는 것은 «그 파일 하나» 이지 그 맥의 폴더 목록이 아니다
+    if (rootOutAbs(root, bot.abs, rel)) { setSibs([]); return }
     const dir = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : ''
     void api<{ name: string; rel: string; dir: boolean }[]>(`/bots/${bot.id}/ls?dir=${encodeURIComponent(dir)}`).then((l) => setSibs(l.filter((x) => !x.dir).map((x) => x.rel))).catch(() => setSibs([]))
   }, [bot.id, rel, filesTick])
@@ -339,6 +342,8 @@ export function DocPane({ bot, docs, filesTick, onHide, wide, onWide, onAttach, 
    * 목차 (B4) · 글자 크기 · 폭 (B9) — 셋 다 **이 기기에만** 남는다(localStorage).
    * ⚠ 문서마다 다르게 두지 않는다 — 「내가 읽기 편한 크기」는 문서의 성질이 아니라 사람의 성질이다.
    */
+  /** RO · 루트 밖 문서 중 «고치기» 를 켠 것(봇+파일) — 창을 다시 열면 다시 읽기만으로 시작한다 */
+  const [rootEdit, setRootEdit] = useState<Record<string, true>>({})
   const [toc, setToc] = useState(() => localStorage.getItem('fb:toc') === '1')
   const [fs, setFs] = useState(() => Number(localStorage.getItem('fb:docfs')) || 14.5)
   const [wideText, setWideText] = useState(() => localStorage.getItem('fb:docw') === '1')
@@ -352,10 +357,23 @@ export function DocPane({ bot, docs, filesTick, onHide, wide, onWide, onAttach, 
   const linePos = useMemo(() => { if (!posKey) return undefined; const p = readPos(posKey); return p && 'l' in p ? p : undefined }, [posKey])
   const pxRef = useMemo(() => pxMem(posKey), [posKey])
   const idx = rel ? sibs.indexOf(rel) : -1
-  const ovw = isOverviewRel(rel); const name = ovw ? '개요' : rel?.split('/').pop() ?? ''; const dir = rel && rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : (bot.orchestrator ? '볼트' : bot.name)
+  const ovw = isOverviewRel(rel); const name = ovw ? '개요' : rel?.split('/').pop() ?? ''; const dir0 = rel && rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : (bot.orchestrator ? '볼트' : bot.name)
   const isMd = /\.(md|markdown|txt)$/i.test(rel ?? '')
   const outside = !!rel && rel.startsWith('../')
+  /**
+   * RO · **루트 밖 문서** (2026-12-12 Dave «루트 밖의 문서도 문서로 보여져야 해. 다만 루트 밖 문서라는 UI 적 표시가 포함된 채로»).
+   *  볼트 밖이면 「루트 밖」 배지 + 주황 띠(맥 이름 · 전체 경로 · 경로 복사). 고치기는 Dave 카드 «고칠 수 있게» — 다만 띠의
+   *  «고치기» 를 한 번 눌러야 켜진다(저장 전 확인 한 번). 켠 뒤 저장마다 호스트가 이전 판을 남긴다(`host/outside.ts` keepPrev).
+   *  볼트 안·폴더 밖(「폴더 외」)은 종전 그대로 읽기만이다.
+   */
+  const rootAbs = rel ? rootOutAbs(root, bot.abs, rel) : null
+  const rootOut = !!rootAbs
+  const home = /^\/Users\/[^/]+/.exec(root)?.[0]
+  const editKey = `${bot.id}\u0000${rel ?? ''}`
+  const ro = (outside && !rootOut) || (rootOut && !rootEdit[editKey])
   const vaultRel = rel ? vaultRelOf(bot.rel, rel) : ''
+  const dir = rootAbs ? tildePath(rootAbs.slice(0, rootAbs.lastIndexOf('/')) || '/', home) : dir0
+  const copyRootPath = () => { if (rootAbs) void copyText(rootAbs).then((ok) => say(ok ? '경로를 복사했어요' : '복사를 못 했어요')) }
   /**
    * DL · 격리 틀 안 html 의 상대 링크 → 문서 칸 탭 (2026-12-08 Dave «바로 열리게 해줘» · `core/docLink.ts`).
    * 틀이 보낸 말은 **이 틀에서 온 것**이고 **사람이 틀을 누른 뒤**(틀에 초점)일 때만 받는다 — 틀 속 스크립트가 혼자 탭을 열지 못하게.
@@ -388,10 +406,10 @@ export function DocPane({ bot, docs, filesTick, onHide, wide, onWide, onAttach, 
     <div className="hdr" style={phone ? undefined : { paddingLeft: 10 }}>
       {/* AG · **좌상단은 네 화면이 같다** (2026-09-24 Dave: «왼쪽 위 폴더봇으로 가는 버튼이 문서와 다르다 · 통일») */}
       {phone ? <><button className="rb glassb" onClick={onBack} title="봇 목록"><Icon n="list" size={20} /></button><span className="ttl"><Mid s={name || '문서'} /></span><span className="sp" /></> : null}
-      <div className="tabs" ref={tabsRef} onWheel={(e) => { const el = e.currentTarget; if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) el.scrollLeft += e.deltaY }}>{docs.tabs.map((t) => <button key={t.rel} data-rel={t.rel} className={`tab ${t.rel === docs.active ? 'on' : ''} ${t.pinned ? '' : 'pv'}`} onClick={() => docs.setActive(t.rel)} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); docs.close(t.rel) } }} onDoubleClick={() => docs.pin(t.rel)} title={isOverviewRel(t.rel) ? '이 폴더의 개요 한 장' : t.rel}>{isOverviewRel(t.rel) ? '개요' : t.rel.split('/').pop()}<span className="x" onClick={(e) => { e.stopPropagation(); docs.close(t.rel) }}><Icon n="x" size={9} /></span></button>)}</div>
+      <div className="tabs" ref={tabsRef} onWheel={(e) => { const el = e.currentTarget; if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) el.scrollLeft += e.deltaY }}>{docs.tabs.map((t) => <button key={t.rel} data-rel={t.rel} className={`tab ${t.rel === docs.active ? 'on' : ''} ${t.pinned ? '' : 'pv'}`} onClick={() => docs.setActive(t.rel)} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); docs.close(t.rel) } }} onDoubleClick={() => docs.pin(t.rel)} title={isOverviewRel(t.rel) ? '이 폴더의 개요 한 장' : t.rel}>{rootOutAbs(root, bot.abs, t.rel) ? <span className="rdot" title="루트 밖" /> : null}{isOverviewRel(t.rel) ? '개요' : t.rel.split('/').pop()}<span className="x" onClick={(e) => { e.stopPropagation(); docs.close(t.rel) }}><Icon n="x" size={9} /></span></button>)}</div>
       <div className="acts"><button className={`ib ${wide ? 'on' : ''}`} onClick={onWide} title="넓게"><Icon n="expand" size={13} /></button><button className="ib" onClick={onHide} title="문서 열 접기 (⌘⇧D)"><Icon n="x" size={13} /></button></div>
     </div>
-    {rel && !ovw ? <div className="dtb"><span>{dir}</span><span>/</span><span className="nm">{name}</span>{outside ? <span className="scp out" title={`볼트 기준: ${vaultRel}`}>폴더 외</span> : null}{!main && lcfg && lcfg.openMode !== 'sync' ? <span className="scp copy" title="이 기기에서 «열기» 를 누르면 메인에서 받은 사본을 열어요 — 고쳐도 되돌아가지 않아요">사본</span> : null}
+    {rel && !ovw ? <div className="dtb"><span>{dir}</span><span>/</span><span className="nm">{name}</span>{rootOut ? <span className="scp root" title={`${hostName || '이 맥'} · ${rootAbs}`}>루트 밖</span> : outside ? <span className="scp out" title={`볼트 기준: ${vaultRel}`}>폴더 외</span> : null}{!main && lcfg && lcfg.openMode !== 'sync' ? <span className="scp copy" title="이 기기에서 «열기» 를 누르면 메인에서 받은 사본을 열어요 — 고쳐도 되돌아가지 않아요">사본</span> : null}
       <span className="r">
         {sibs.length > 1 ? <><button className="nb" onClick={() => docs.replace(sibs[(idx - 1 + sibs.length) % sibs.length])}><Icon n="back" size={10} /></button><span className="pos">{idx + 1} / {sibs.length}</span><button className="nb" style={{ transform: 'scaleX(-1)' }} onClick={() => docs.replace(sibs[(idx + 1) % sibs.length])}><Icon n="back" size={10} /></button></> : null}
         {/* 모드가 없으니 알릴 상태도 없다 — 저장 중·실패일 때만 한 마디. ⛔ 「편집 중」 배지를 다시 만들지 마라 */}
@@ -426,10 +444,15 @@ export function DocPane({ bot, docs, filesTick, onHide, wide, onWide, onAttach, 
               {/* 🔴 **읽기 편한 크기는 사람의 성질이다** (B9) — 문서마다 따로 두지 않고 이 기기에 남긴다.
                   ⚠ 폭은 «넓게»(문서 열을 키우는 것)와 다른 일이다 — 이건 **글줄 길이**다. */}
               {/* MA · 2026-12-10 — 크기와 폭은 글 편집기만 읽는다. 그림 · 웹페이지 · PDF · 코드 원문에서는 눌러도 바뀌는 것이 없어 안 보인다. 폰은 화면이 글줄보다 좁아 «넓게» 가 없다 */}
-              {doc?.kind === 'text' && isMd && !doc.truncated && !outside ? <><hr /><div className="mrow"><span>글자 크기</span><button className="mb" onClick={(e) => { e.stopPropagation(); setFs((v) => Math.max(11, +(v - 0.5).toFixed(1))) }}>−</button><b className="mono">{fs}</b><button className="mb" onClick={(e) => { e.stopPropagation(); setFs((v) => Math.min(22, +(v + 0.5).toFixed(1))) }}>＋</button></div>
+              {doc?.kind === 'text' && isMd && !doc.truncated && !ro ? <><hr /><div className="mrow"><span>글자 크기</span><button className="mb" onClick={(e) => { e.stopPropagation(); setFs((v) => Math.max(11, +(v - 0.5).toFixed(1))) }}>−</button><b className="mono">{fs}</b><button className="mb" onClick={(e) => { e.stopPropagation(); setFs((v) => Math.min(22, +(v + 0.5).toFixed(1))) }}>＋</button></div>
                 {phone ? null : <button onClick={() => setWideText(!wideText)}><Icon n="expand" size={13} /><span>글줄 넓게</span>{wideText ? <Icon n="check" size={11} /> : null}</button>}</> : null}</div></Float> : null}</span>
       </span></div> : null}
-    {outside && rel ? <div className="outband"><Icon n="folder" size={12} /><span className="p">폴더 외 문서 · <span className="mono">{vaultRel}</span> · 읽기만</span><span className="sp" />{bot.repo ? <span className="h">참조 폴더는 하나뿐이에요 (지금: {bot.repo.split('/').pop()})</span> : <button className="btn" onClick={() => void addRepo()}>이 Folderbot 에 참조 폴더로 추가</button>}{repoMsg ? <span className="h">{repoMsg}</span> : null}</div> : null}
+    {rootOut && rel && rootAbs ? <div className={`outband root ${phone ? 'ph' : ''}`}>
+        <span className="p"><span className="k">루트 밖 문서</span> · {hostName || '이 맥'}에만 있음 · {rootEdit[editKey] ? '고치는 중 — 저장할 때마다 이전 판을 남겨요' : '읽기만'}{phone ? <br /> : ' · '}<span className="mono">{tildePath(rootAbs, home)}</span></span><span className="sp" />
+        {doc && (doc.kind === 'text' || doc.kind === 'canvas') && !doc.truncated && !rootEdit[editKey] ? <button className="btn" onClick={() => { setRootEdit((m) => ({ ...m, [editKey]: true })); say(`고치기를 켰어요 — 저장할 때마다 이전 판을 ${hostName || '맥'}에 남겨요`) }}>고치기</button> : null}
+        <button className="btn" onClick={copyRootPath}>경로 복사</button>
+      </div>
+    : outside && rel ? <div className="outband"><Icon n="folder" size={12} /><span className="p">폴더 외 문서 · <span className="mono">{vaultRel}</span> · 읽기만</span><span className="sp" />{bot.repo ? <span className="h">참조 폴더는 하나뿐이에요 (지금: {bot.repo.split('/').pop()})</span> : <button className="btn" onClick={() => void addRepo()}>이 Folderbot 에 참조 폴더로 추가</button>}{repoMsg ? <span className="h">{repoMsg}</span> : null}</div> : null}
     {printHtml ? createPortal(<div className="printdoc md" dangerouslySetInnerHTML={{ __html: printHtml }} />, document.body) : null}
     {/* 🔴 BF · 충돌 — 저장하려던 사이 다른 곳(봇·다른 기기)이 먼저 바꿨다. 원본은 그대로, 내 글은 옆 «충돌 사본» 에 있다.
         고르기 전까지 매번 연다(다른 기기에서 열어도 뜬다 — 호스트 장부). 고르지 않은 사본은 7일 뒤 호스트가 휴지통에 넣는다. */}
@@ -440,7 +463,8 @@ export function DocPane({ bot, docs, filesTick, onHide, wide, onWide, onAttach, 
       : ovw ? (ov ? <OverviewPage bot={bot} tick={ov.tick} askOn={ov.askOn} onAsk={ov.onAsk} onOpenFile={(r) => docs.open(r, true)} onTalk={ov.onSay} go={ov.go} phone={phone} /> : <div className="empty">개요는 폴더 봇에서만 열려요</div>)
       : err ? <div className="empty">{err}</div>
       : !doc ? <div className="dbody"><div className="skel" style={{ width: '60%', marginBottom: 10 }} /><div className="skel" style={{ width: '85%', marginBottom: 10 }} /><div className="skel" style={{ width: '70%' }} /></div>
-      : doc.kind === 'text' ? (isMd && !doc.truncated && !outside
+      : doc.kind === 'locked' ? <div className="dbody"><div className="lockcard"><svg width="22" height="22" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"><rect x="3.5" y="7" width="9" height="6.5" rx="1.2" /><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" /></svg><b>열지 않는 파일이에요</b><span>열쇠·비밀번호가 드는 자리(<code>~/.ssh</code> · <code>~/.config/secrets</code> · 키체인 · <code>.env</code> · <code>.pem</code> 등)는 루트 밖이어도 내용을 보내지 않아요.</span></div></div>
+      : doc.kind === 'text' ? (isMd && !doc.truncated && !ro
         ? <div className="dbody edit md-edit" style={{ ['--docfs' as string]: `${fs}px`, ['--docw' as string]: wideText ? '86ch' : '58ch' }}>
             {/* 목차 — 왼쪽에 붙는다. ⚠ 편집기와 **형제**로 둔다: 안에 넣으면 CodeMirror 가 제 DOM 으로 알고 지운다 */}
             {toc && heads.length > 1 ? <nav className="dtoc">{heads.map((h) => <button key={`${h.line}`} className={`l${h.level}`} onClick={() => edApi.current?.goToLine(h.line)} title={h.text}>{h.text}</button>)}</nav> : null}
@@ -456,13 +480,13 @@ export function DocPane({ bot, docs, filesTick, onHide, wide, onWide, onAttach, 
                 files={wikiFiles} onPasteImage={pasteImage} onReady={(a) => { edApi.current = a }} pos={linePos} onPos={(p) => writePos(keyOf(doc), p)} />
             </Suspense>
           </div>
-        : doc.truncated || outside
+        : doc.truncated || ro
           ? <div className="dbody" key={keyOf(doc)} ref={pxRef}>{isMd ? <Md text={doc.text ?? ''} /> : <pre className="raw">{doc.text}</pre>}{doc.truncated ? <div style={{ color: 'var(--t3)', fontSize: 12, marginTop: 12 }}>큰 파일이라 앞부분만 보여요 — 그래서 여기서는 못 고쳐요</div> : null}</div>
           : <div className="dbody edit"><textarea key={keyOf(doc)} ref={pxRef} value={draft} onChange={(e) => typeRaw({ botId: doc.botId, rel: doc.rel }, e.target.value)} spellCheck={false} /></div>)
       : doc.kind === 'canvas' ? <div className="dbody cvswrap">
           {/* Obsidian 의 `.canvas` — 보기만이 아니라 **고치기까지** (2026-09-13 Dave 확정) */}
           <Suspense fallback={<div className="dbody"><div className="skel" style={{ width: '70%' }} /></div>}>
-            <Canvas key={keyOf(doc)} text={doc.text ?? ''} onCommit={(t) => { setDraft(t); void saveTo({ botId: doc.botId, rel: doc.rel }, t) }} onOpenFile={(f) => docs.open(f)} raw={(f) => raw(f.replace(/^\.\//, ''))} readOnly={!!doc.truncated} />
+            <Canvas key={keyOf(doc)} text={doc.text ?? ''} onCommit={(t) => { setDraft(t); void saveTo({ botId: doc.botId, rel: doc.rel }, t) }} onOpenFile={(f) => docs.open(f)} raw={(f) => raw(f.replace(/^\.\//, ''))} readOnly={!!doc.truncated || ro} />
           </Suspense>
         </div>
       : doc.kind === 'image' ? <div className="dbody imgbody"><ImageView src={rawV(rel)} alt={name} onCopy={phone ? copyDoc : undefined} /></div>

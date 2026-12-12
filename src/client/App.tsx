@@ -59,6 +59,7 @@ import type { PeerView } from '../core/bridgeView'
 import { clock } from '../core/timeText'
 import { OVERVIEW_REL, withAskRef, type AskRef } from '../core/overviewPage'
 import { botRelOf } from '../core/paths'
+import { relFrom } from '../core/outside'
 import { ICON_PX, useIconSize, useTheme } from './theme'
 import { UsageCard, colorLeft, useUsage } from './Usage'
 import { PermGate, usePerms } from './Perms'
@@ -670,7 +671,7 @@ function Main() {
    * 🔴 **문서 창으로 가는 문은 하나다** — `openInDocPane` (C · 2026-09-19 Dave: «채팅에서 문서를 클릭했는데 문서 창이 닫혀 있으면
    *    열리지 않는다»). 실측 원인은 창이 아니라 **경로**였다: 답변 속 칩은 봇 기준 rel 을 주는데 받는 쪽이 절대경로만 받아
    *    `relOf()` 가 null 을 돌려주고 클릭이 조용히 죽었다(pdf·md·png·폴더 밖 전부, 창 열림/닫힘 무관). 그래서 절대경로든
-   *    rel 이든 여기서 한 번 풀고(볼트 안·폴더 밖은 `../` 로 — D), 창이 닫혀 있으면 연다. 볼트 밖은 거부한다.
+   *    rel 이든 여기서 한 번 풀고(볼트 안·폴더 밖은 `../` 로 — D), 창이 닫혀 있으면 연다. 볼트 밖은 «루트 밖» 으로 연다(RO · 2026-12-12).
    *  - 사용자 클릭은 언제나 연다. 에이전트(rondo_open)는 **한 턴에 한 번**만 — 방금 손으로 닫은 창을 연달아 다시 여는
    *    짜증을 막는다(같은 세션·같은 턴이면 두 번째부터 무시).
    */
@@ -679,8 +680,8 @@ function Main() {
     if (!bot) return
     let rel = p
     if (p.startsWith('/')) {
-      const r = botRelOf(bot.abs, s.root, p)
-      if (r === null) { say('볼트 밖 경로예요 — 문서 창에서는 볼트 안 파일만 열어요'); return }
+      // RO · 볼트 밖도 연다 — 봇 폴더 기준 `../` 사슬로(문서 창이 «루트 밖» 표시를 단다 · 비밀 자리는 호스트가 «열지 않는 파일» 로 답한다)
+      const r = botRelOf(bot.abs, s.root, p) ?? relFrom(bot.abs, p)
       if (r === '') return
       rel = r
     }
@@ -2456,7 +2457,7 @@ function Chat({ bot, go, oref, onOref, sessions, cur, items, loaded, phase = 're
           {r.k === 'prior'
           ? <PriorTry items={r.items} files={r.files} bot={rowBot} onFile={(p) => onFile(p)} />
           : r.k === 'group'
-          ? <ToolGroup items={r.items} endT={r.endT} base={rowBot.abs} onFile={(p) => { const rel = relOf(p); if (rel) onFile(rel) }} />
+          ? <ToolGroup items={r.items} endT={r.endT} base={rowBot.abs} onFile={(p) => onFile(relOf(p) || p)} />
           : <Item it={r.it} bot={rowBot} items={shown} onFile={(p) => onFile(p)} onReveal={onReveal} onDrill={(id) => setDrill(id)} state={state} say={say} isLastAssistant={r.it.id === lastAssistant} isLastUser={r.it.id === lastUser?.id} userRef={lastUserRef} onRetry={lastUser ? () => void sendText(lastUser.text) : undefined} />}</Fragment> })}</SidCtx.Provider></GoCtx.Provider></Ghost>
         {/* EA · 열어 보는 화면의 아래쪽 — 마지막 결과 전문 · «서브에이전트가 쓴 글 보기» */}
         {drillSub && cur ? <SubDetail sub={drillSub} sid={cur.id} botId={bot.id} onFile={(p) => onFile(p)} say={say} /> : null}

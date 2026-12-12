@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { secretAt } from './outside'
 import type { BotMoved, Registry } from './registry'
 import { ORCH_ID } from './registry'
 import type { Host } from './host'
@@ -45,7 +46,7 @@ const COMMON: Tool[] = [
   { name: 'vault_search', description: '파일·폴더 이름 부분일치 검색 (최근 수정순).', inputSchema: obj({ query: { type: 'string' }, limit: { type: 'number' } }, ['query']) },
   { name: 'rules_get', description: '폴더 규칙(역할·naming·하네스 판정)을 돌려준다.', inputSchema: obj({}) },
   // 문서 창 (C · 2026-09-19) — 사용자가 보고 있는 화면의 문서 창에 연다 / 그 기기의 Finder 로 보여 준다. ⚠ 한 턴에 한 번만 먹는다(화면이 억제)
-  { name: 'rondo_open', description: '사용자 화면의 문서 창에 파일을 연다(pdf·이미지·md). path 는 이 봇 폴더 기준 상대 경로 또는 볼트 안 절대 경로. 한 턴에 한 번만 열린다.', inputSchema: obj({ path: { type: 'string' } }, ['path']) },
+  { name: 'rondo_open', description: '사용자 화면의 문서 창에 파일을 연다(pdf·이미지·md). path 는 이 봇 폴더 기준 상대 경로 또는 절대 경로 — 볼트 밖 파일도 «루트 밖» 표시를 달고 열린다(비밀 자리는 안 열린다). 한 턴에 한 번만 열린다.', inputSchema: obj({ path: { type: 'string' } }, ['path']) },
   { name: 'rondo_reveal', description: '사용자가 보고 있는 기기의 Finder 에서 파일 위치를 보여 준다(호스트가 아니라 그 기기). path 는 봇 폴더 기준 상대 경로 또는 볼트 안 절대 경로.', inputSchema: obj({ path: { type: 'string' } }, ['path']) },
   /**
    * AA-5 · 루틴 도구 (2026-09-22 Dave). 봇은 자기 폴더에 어떤 루틴이 걸렸는지조차 몰랐다.
@@ -280,7 +281,8 @@ async function callTool(host: Host, botId: string, name: string, a: Record<strin
       const b = reg.bot(botId); if (!b) throw new Error('봇을 못 찾았어요')
       const raw = s('path'); if (!raw) throw new Error('path 가 비었어요')
       const abs = resolve(isAbsolute(raw) ? raw : join(b.abs, raw))
-      if (relUnder(reg.root, abs) === null && !(b.repo && relUnder(b.repo, abs) !== null)) throw new Error('볼트 밖 경로예요 — 문서 창은 볼트 안 파일만 열어요')
+      // RO · 볼트 밖도 연다(화면이 «루트 밖» 표시를 단다) — 비밀 자리만 막는다(2026-12-12 Dave)
+      if (relUnder(reg.root, abs) === null && !(b.repo && relUnder(b.repo, abs) !== null) && !(b.refs ?? []).some((r) => relUnder(r, abs) !== null) && secretAt(abs)) throw new Error('비밀이 드는 자리(열쇠·비밀번호)라 문서 창에 열지 않아요')
       if (!existsSync(abs)) throw new Error(`없는 파일: ${raw}`)
       const rel = relative(b.abs, abs)
       const rec = host.sessions.get(sid)

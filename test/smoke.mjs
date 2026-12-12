@@ -5,7 +5,7 @@ import { createServer } from 'node:net'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, chmodSync, readdirSync, realpathSync, statSync, appendFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { createHmac } from 'node:crypto'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 
 // 브라우저 — 컨테이너(/opt/pw-browsers)면 그것, 맥이면 Playwright 캐시(~/Library/Caches/ms-playwright · `node node_modules/playwright-core/cli.js install chromium-headless-shell`). PW_CHROMIUM 으로 덮는다
 const PW_CHROMIUM = process.env.PW_CHROMIUM || (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined)
@@ -354,7 +354,10 @@ try {
   const f = await api(`/bots/${bot.id}/file?rel=stub-output.md`); if (!/스텁 산출물/.test(f.text)) fail('file read')
   await api(`/bots/${bot.id}/file`, { rel: 'stub-output.md', text: f.text + '\n추가\n', force: true })
   if (!readFileSync(join(root, '3. Area/제품_Rondo/stub-output.md'), 'utf8').endsWith('추가\n')) fail('file write'); ok('file read/write')
-  try { await api(`/bots/${bot.id}/file?rel=../../../../../../etc/hostname`); fail('path guard') } catch (e) { if (!/밖/.test(e.message)) fail('guard msg ' + e.message); ok('path guard') }
+  // RO (12/12) · 볼트 밖은 이제 읽힌다(«루트 밖» 문서) — 막는 것은 비밀 자리다. 내용 대신 `kind: locked` 만 온다
+  { const sd = realpathSync(mkdtempSync(join('/tmp', 'fb-guard-'))); mkdirSync(join(sd, '.ssh')); writeFileSync(join(sd, '.ssh', 'id_rsa'), 'GUARD-KEY')
+    const g = await api(`/bots/${bot.id}/file?rel=${encodeURIComponent(relative(join(root, '3. Area/제품_Rondo'), join(sd, '.ssh', 'id_rsa')))}`)
+    if (g.kind !== 'locked' || JSON.stringify(g).includes('GUARD-KEY')) fail('path guard (비밀 자리) ' + JSON.stringify(g)); rmSync(sd, { recursive: true, force: true }); ok('path guard — 비밀 자리는 locked') }
   // 지연 트리 · 이름 바꾸기
   const ls = await api(`/bots/${bot.id}/ls?dir=`); if (!ls.some((n) => n.name === 'todo.md') || typeof ls[0].dir !== 'boolean') fail('ls')
   const rn = await api(`/bots/${bot.id}/rename`, { rel: 'stub-output.md', name: 'stub-renamed.md' }); if (rn.rel !== 'stub-renamed.md' || !existsSync(join(root, '3. Area/제품_Rondo/stub-renamed.md'))) fail('rename')
@@ -1808,14 +1811,16 @@ try {
           await wait(600); if (!(await pg.$('.docwrap')) || (await pg.textContent('.docwrap .dtb .nm')) !== 'CLAUDE.md') fail('C rondo_open: 창이 열리고 CLAUDE.md 가 보여야 한다')
           await mcpBot('rondo_open', { path: 'todo.md' }); await wait(600)
           if ((await pg.textContent('.docwrap .dtb .nm')) !== 'CLAUDE.md') fail('C rondo_open: 같은 턴 두 번째 호출은 무시해야 한다')
-          const r3 = await mcpBot('rondo_open', { path: '/etc/hosts' }); if (!r3.isError || !/볼트 밖/.test(r3.content[0].text)) fail('C rondo_open: 볼트 밖은 거부 ' + JSON.stringify(r3))
+          // RO (12/12) · 볼트 밖은 이제 열린다 — 비밀 자리만 거부한다
+          { const sd = realpathSync(mkdtempSync(join('/tmp', 'fb-sec-'))); mkdirSync(join(sd, '.ssh')); writeFileSync(join(sd, '.ssh', 'id_ed25519'), 'KEY')
+            const r3 = await mcpBot('rondo_open', { path: join(sd, '.ssh', 'id_ed25519') }); if (!r3.isError || !/비밀/.test(r3.content[0].text)) fail('C→RO rondo_open: 비밀 자리는 거부 ' + JSON.stringify(r3)); rmSync(sd, { recursive: true, force: true }) }
           // 창이 열려 있을 때의 규칙은 그대로 — 미리보기 탭은 교체된다(탭 수 불변)
           const nTabs = await pg.$$eval('.docwrap .dtab, .docwrap .dtabs > *', (r) => r.length).catch(() => -1)
           await pg.click('.amsg code.code-path[data-rel="files/메모.md"]'); await wait(600)
           if ((await pg.textContent('.docwrap .dtb .nm')) !== '메모.md') fail('C: 열려 있을 때 칩 클릭이 문서를 바꾸지 않았다')
           const nTabs2 = await pg.$$eval('.docwrap .dtab, .docwrap .dtabs > *', (r) => r.length).catch(() => -1); if (nTabs >= 0 && nTabs2 !== nTabs) fail('C: 미리보기 탭 교체 규칙이 바뀌었다 ' + nTabs + '→' + nTabs2)
           await closeDoc(); await fetch(base + `/api/sessions/${sidC}`, { method: 'DELETE' }); await pg.evaluate((h) => { location.hash = h }, hashBefore); await wait(800)   // 전용 세션을 지워 «최근 세션» 이 원래 것으로 돌아간다
-          ok('문서 창 열기 — 닫힌 창 + 칩 → 열림 · rondo_open → 열림(같은 턴 두 번째 무시 · 볼트 밖 거부) · 열린 창의 탭 규칙 그대로')
+          ok('문서 창 열기 — 닫힌 창 + 칩 → 열림 · rondo_open → 열림(같은 턴 두 번째 무시 · 비밀 자리 거부) · 열린 창의 탭 규칙 그대로')
         }
         /**
          * 🔴 **폴더 밖 문서** (D · 2026-09-19) — 볼트 안·봇 폴더 밖 파일은 `../` rel 로 열리고 「폴더 외」 배지 + 볼트 기준 경로 띠 + 읽기만.
@@ -1847,6 +1852,54 @@ try {
           for (let i = 0; i < 3 && (await pg.$('.docwrap')); i++) { await pg.keyboard.press('Meta+Shift+D'); await wait(300) }
           await fetch(base + `/api/sessions/${sidD}`, { method: 'DELETE' }); await pg.evaluate((h) => { location.hash = h }, hashBefore); await wait(800)
           ok('폴더 밖 문서 — 칩 → 열림 · 「폴더 외」 배지 · 볼트 경로 띠 · 읽기만 · 참조 폴더 추가(refs · 작업 폴더 불변 · 상위 거부) · 폴더 안 문서 불변')
+        }
+        /**
+         * 🔴 **루트 밖 문서** (RO · 2026-12-12 Dave «루트 밖의 문서도 문서로 보여져야 해. 다만 루트 밖 문서라는 UI 적 표시가 포함된 채로»).
+         *    볼트 밖 파일 → 점선 칩(.pchip.root) → 문서 창 「루트 밖」 배지 + 주황 띠(전체 경로) · 처음엔 읽기만 → «고치기» → 편집기 → 저장 시 이전 판 보관.
+         *    비밀 자리(`.ssh`)는 자물쇠 칩 → «열지 않는 파일이에요» 카드(내용 안 보냄).
+         */
+        {
+          const hashBefore = await pg.evaluate(() => location.hash)
+          const od = realpathSync(mkdtempSync(join('/tmp', 'fb-out-'))); writeFileSync(join(od, 'LAYOUT.md'), '# 바깥 문서\n\n바깥 본문\n'); mkdirSync(join(od, '.ssh')); writeFileSync(join(od, '.ssh', 'id_ed25519'), 'SECRET-KEY-BYTES')
+          const sidR = (await api(`/bots/${bot.id}/sessions`, { name: 'ro-doc' })).id; await pg.evaluate((h) => { location.hash = h }, `#bot=${bot.id}&s=${sidR}`); await wait(600)
+          await api(`/sessions/${sidR}/send`, { text: `되읊어: 정본은 ${od}/LAYOUT.md 이고 열쇠는 ${od}/.ssh/id_ed25519 입니다` }); await wait(1200)
+          const chips = await pg.$$eval('.amsg .pchip', (r) => r.map((x) => [x.className, x.dataset.rel ?? '', x.dataset.locked ?? '']))
+          const lay = chips.find((c) => c[1].endsWith('/LAYOUT.md')), key = chips.find((c) => c[1].endsWith('/id_ed25519'))
+          if (!lay || !/\broot\b/.test(lay[0]) || !lay[1].startsWith('../')) fail('RO: 루트 밖 파일이 점선 칩(.pchip.root · ../ rel)이 아니다 ' + JSON.stringify(chips))
+          if (!key || !/\broot\b/.test(key[0]) || key[2] !== '1') fail('RO: 비밀 자리가 자물쇠 칩(data-locked)이 아니다 ' + JSON.stringify(chips))
+          await pg.click('.amsg .pchip.root:not([data-locked])'); await wait(900)
+          if (!(await pg.$('.docwrap'))) fail('RO: 루트 밖 칩을 눌렀는데 문서 창이 안 열렸다')
+          if (!(await pg.$('.docwrap .dtb .scp.root'))) fail('RO: 「루트 밖」 배지가 없다')
+          if (await pg.$('.docwrap .dtb .scp.out')) fail('RO: 루트 밖인데 「폴더 외」 배지가 붙었다')
+          if (!(await pg.$('.docwrap .tab .rdot'))) fail('RO: 탭에 루트 밖 점이 없다')
+          const rb = (await pg.textContent('.docwrap .outband.root').catch(() => '')) ?? ''
+          if (!rb.includes(`${od}/LAYOUT.md`) || !/루트 밖 문서/.test(rb) || !/읽기만/.test(rb)) fail('RO: 띠에 전체 경로·«루트 밖 문서»·읽기만 이 있어야 한다 · ' + rb)
+          if (!/바깥 본문/.test((await pg.textContent('.docwrap .dbody').catch(() => '')) ?? '')) fail('RO: 루트 밖 문서 본문이 안 보인다')
+          if (await pg.$('.docwrap .mded, .docwrap textarea')) fail('RO: «고치기» 를 누르기 전에는 읽기만이어야 한다')
+          await pg.click('.docwrap .outband.root button:has-text("고치기")'); await wait(900)
+          if (!(await pg.$('.docwrap .mded'))) fail('RO: «고치기» 뒤에 편집기가 떠야 한다')
+          if (!/고치는 중/.test((await pg.textContent('.docwrap .outband.root')) ?? '')) fail('RO: 띠가 «고치는 중» 으로 바뀌어야 한다')
+          // 저장 길 — 화면이 쓰는 것과 같은 API(판 base 동봉)로 한 번 저장 → 디스크 반영 + 이전 판 보관
+          const relL = lay[1]
+          const cur = await api(`/bots/${bot.id}/file?rel=${encodeURIComponent(relL)}`)
+          const sv = await api(`/bots/${bot.id}/file`, { rel: relL, text: '# 바깥 문서\n\n고친 본문\n', base: cur.ver })
+          if (!sv.ok || readFileSync(join(od, 'LAYOUT.md'), 'utf8') !== '# 바깥 문서\n\n고친 본문\n') fail('RO: 루트 밖 저장이 디스크에 안 들어갔다 ' + JSON.stringify(sv))
+          const prevLog = readFileSync(join(data, 'outside-prev', 'log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((e) => e.abs === join(od, 'LAYOUT.md'))
+          if (!prevLog.length || readFileSync(prevLog[prevLog.length - 1].copy, 'utf8') !== '# 바깥 문서\n\n바깥 본문\n') fail('RO: 덮기 전 판이 데이터 폴더에 안 남았다')
+          // 볼트 안·폴더 밖은 여전히 못 쓴다
+          const inV = await api(`/bots/${bot.id}/file`, { rel: '../../1. Inbox/예시랩_자문자료.txt', text: 'x', force: true }).catch((e) => ({ error: String(e.message) }))
+          if (!inV.error) fail('RO: 볼트 안·폴더 밖 쓰기가 열렸다 ' + JSON.stringify(inV))
+          // 비밀 자리 — 칩 → «열지 않는 파일» 카드, 호스트는 내용을 안 보낸다
+          await pg.click('.amsg .pchip.root[data-locked]'); await wait(900)
+          if (!/열지 않는 파일/.test((await pg.textContent('.docwrap .lockcard').catch(() => '')) ?? '')) fail('RO: 비밀 자리 카드가 안 떴다')
+          const sec = await api(`/bots/${bot.id}/file?rel=${encodeURIComponent(key[1])}`)
+          if (sec.kind !== 'locked' || JSON.stringify(sec).includes('SECRET-KEY-BYTES')) fail('RO: 비밀 자리가 내용을 보냈다 ' + JSON.stringify(sec))
+          const rawSec = await fetch(base + `/api/bots/${bot.id}/raw?rel=${encodeURIComponent(key[1])}`).then((r) => r.text()).catch(() => '')
+          if (rawSec.includes('SECRET-KEY-BYTES')) fail('RO: raw 로 비밀 자리 내용이 샜다')
+          for (let i = 0; i < 3 && (await pg.$('.docwrap')); i++) { await pg.keyboard.press('Meta+Shift+D'); await wait(300) }
+          await fetch(base + `/api/sessions/${sidR}`, { method: 'DELETE' }); await pg.evaluate((h) => { location.hash = h }, hashBefore); await wait(800)
+          rmSync(od, { recursive: true, force: true })
+          ok('루트 밖 문서 — 점선 칩 → 열림 · 「루트 밖」 배지·탭 점·주황 띠(전체 경로) · 읽기만 → «고치기» → 편집기 · 저장 + 이전 판 보관 · 볼트 안·폴더 밖은 여전히 읽기만 · 비밀 자리 자물쇠 칩·카드·내용 안 보냄')
         }
         /**
          * 🔴 **참조 폴더 · 파일 영역** (BC · B안 · 2026-09-27) — 트리 맨 아래 구분선 뒤로 참조 폴더가 잇는다. 읽기만(「폴더 외 문서」 창),

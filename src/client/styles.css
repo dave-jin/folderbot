@@ -1069,6 +1069,8 @@ b,strong { color:var(--w); font-weight:600 }
 .pchip .nm { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0 } .pchip .ext { color:var(--t3) } .pchip svg, .pchip .ic { width:1em; height:1em; flex:none }
 /* P-2 · 코드 조각이 통째로 경로면 모양은 코드 그대로, hover 때만 배경 */
 code.code-path { cursor:pointer } code.code-path:hover { background:var(--sel) }
+/* RO · 루트 밖 백틱 경로 — 모양은 코드 그대로, 주황 점선 밑줄만 */
+code.code-path.root { text-decoration:underline dashed color-mix(in srgb, var(--wait) 70%, transparent); text-underline-offset:3px } code.code-path.root[data-locked] { text-decoration-color:var(--err) }
 .pchip:hover { background:var(--sel); color:var(--w) }
 .pchip.dir svg { opacity:.8 }
 
@@ -1424,6 +1426,15 @@ code.code-path { cursor:pointer } code.code-path:hover { background:var(--sel) }
 /* 폴더 외 문서 (D) — 띠 + 배지 */
 .outband { display:flex; align-items:center; gap:8px; padding:6px 12px; font-size:12px; color:var(--t2); border-bottom:1px solid var(--line); background:var(--box); flex:none; min-width:0 } .outband .p { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0 } .outband .sp { flex:1 } .outband .h { color:var(--t3); white-space:nowrap }
 .dtb .scp.out { margin-left:6px; font-size:11px; padding:0 5px; border-radius:6px; border:1px solid var(--hair); color:var(--t3) }
+/* RO · 루트(볼트) 밖 문서 (2026-12-12 Dave) — 주황(대기색) 한 가지로 «여기는 볼트 밖» 을 알린다. 목업 03_디자인/2026-12-12_루트밖-문서-목업 */
+.dtb .scp.root { margin-left:6px; font-size:11px; padding:0 5px; border-radius:6px; border:1px solid color-mix(in srgb, var(--wait) 40%, transparent); color:var(--wait) }
+.outband.root { box-shadow:inset 2px 0 0 var(--wait) } .outband.root .k { color:var(--wait) } .outband.root .mono { font-family:var(--mono); font-size:12px; color:var(--t) }
+.outband.root .btn { flex:none }
+.outband.root.ph { flex-wrap:wrap; padding:10px 16px; font-size:13px; gap:8px } .outband.root.ph .p { white-space:normal; word-break:break-all } .outband.root.ph .sp { display:none } .outband.root.ph .btn { min-height:44px; flex:1; border-radius:12px; font-size:15px }
+.tab .rdot { width:6px; height:6px; border-radius:50%; background:var(--wait); flex:none; margin-right:2px }
+.pchip.root { border-style:dashed; border-color:color-mix(in srgb, var(--wait) 45%, transparent) } .pchip.root .mk { color:var(--wait) } .pchip.root .mk.lock { color:var(--err) }
+.lockcard { margin:40px auto 0; max-width:340px; border:1px solid var(--line2); border-radius:12px; background:var(--box); padding:20px; text-align:center; display:flex; flex-direction:column; align-items:center; gap:6px; color:var(--t2); font-size:13px }
+.lockcard svg { color:var(--err) } .lockcard b { color:var(--w) } .lockcard code { font-family:var(--mono); font-size:12px }
 
 /* ── 이미지 뷰어 (M-1) ── */
 .dbody.imgbody { padding:0; overflow:hidden; display:flex }

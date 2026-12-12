@@ -37,23 +37,28 @@ import { errText } from './errText'
  * ⚠ 스트리밍 중에는 하지 않는다 — 글자가 계속 바뀌는 동안 DOM 을 갈아 대면 선택이 튄다.
  */
 /** 답 속에서 «있는 것» 으로 확인된 경로 하나 — `text` 는 답에 적힌 그대로, `rel` 은 봇 폴더 기준(`../` 가능) */
-export interface PathHit { text: string; rel: string; dir: boolean; matches?: string[] }
+export interface PathHit { text: string; rel: string; dir: boolean; matches?: string[]; /** RO · 볼트 밖 */ out?: boolean; /** RO · 비밀 자리 */ locked?: boolean }
 /** 긴 이름은 가운데 생략 — 줄 폭의 60% 를 글자 수로 어림(본문 15px 기준 약 28자). 확장자는 남긴다 */
 export function midEllipsis(name: string, max = 28): string { if (name.length <= max) return name; const m = /^(.*?)(\.[A-Za-z0-9]{1,8})?$/.exec(name)!; const base = m[1], ext = m[2] ?? ''; const keep = max - ext.length - 1; const head = Math.ceil(keep * 0.6), tail = keep - head; return `${base.slice(0, head)}…${base.slice(base.length - tail)}${ext}` }
+/** RO · 루트 밖 표시(↗)와 비밀 자리(자물쇠) — 칩 앞에 선다 */
+const OUT_SVG = '<svg class="mk" width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h4v4M13 3 7.5 8.5M11 9.5V13H3V5h3.5"/></svg>'
+const LOCK_SVG = '<svg class="mk lock" width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="7" width="9" height="6.5" rx="1.2"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>'
 const FOLDER_SVG = '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M2 4h4l1.5 1.5H14V13H2z"/></svg>'
 function decorate(root: HTMLElement, hits: PathHit[], open: (rel: string) => void, openDir: ((rel: string) => void) | undefined, botId?: string): void {
   if (!hits.length) return
   const made: [HTMLButtonElement, string, (n: string) => HTMLSpanElement][] = []
   const chip = (h: PathHit): HTMLButtonElement => {
     const b = document.createElement('button')
-    b.className = h.dir ? 'pchip dir' : 'pchip'; b.type = 'button'; b.title = h.text
+    b.className = `${h.dir ? 'pchip dir' : 'pchip'}${h.out ? ' root' : ''}`; b.type = 'button'; b.title = h.text
+    if (h.locked) b.dataset.locked = '1'
     b.dataset.rel = h.rel
     if (h.matches && h.matches.length > 1) b.dataset.multi = '1'   // 어느 파일인지 모르는 이름은 카드로 펼치지 않는다(`mediaCards`)
     const full = h.text.replace(/\/+$/, '').split('/').pop() || h.text
     // 🔴 폴더 칩은 문서 탭이 아니라 **트리를 연다** — 폴더는 읽을 글이 없다 (2026-09-15)
     // P-1 · 칩은 글자처럼 — 확장자만 흐리게, 긴 이름은 가운데 생략, 안에서 줄 바꿈 없음(CSS)
     const label = (name: string) => { const m = /^(.*)(\.[A-Za-z0-9]{1,8})$/.exec(name); const sp = document.createElement('span'); sp.className = 'nm'; if (m) { sp.textContent = m[1]; const ext = document.createElement('span'); ext.className = 'ext'; ext.textContent = m[2]; sp.appendChild(ext) } else sp.textContent = name; return sp }
-    if (h.dir) { b.innerHTML = FOLDER_SVG; b.appendChild(label(midEllipsis(full))) } else b.appendChild(label(midEllipsis(full)))
+    if (h.dir) { b.innerHTML = (h.out ? OUT_SVG : '') + FOLDER_SVG; b.appendChild(label(midEllipsis(full))) } else { if (h.out) b.innerHTML = h.locked ? LOCK_SVG : OUT_SVG; b.appendChild(label(midEllipsis(full))) }
+    if (h.out) b.title = h.locked ? `${h.text} — 비밀이 드는 자리라 열지 않아요` : `${h.text} — 루트 밖`
     made.push([b, full, label])
     if (h.matches && h.matches.length > 1) b.title = `${h.text} — ${h.matches.length}곳에 있어요`; else if (!h.text.includes('/')) b.title = h.rel
     // 파일명만 적혀 여럿이 걸리면 고르게 한다 (G) — 화면(App)의 고르기 시트가 받는다
@@ -74,7 +79,7 @@ function decorate(root: HTMLElement, hits: PathHit[], open: (rel: string) => voi
     if (c.closest('pre')) continue
     const t = (c.textContent ?? '').trim().replace(/\/+$/, '')
     const hit = hits.find((h) => h.text === t)
-    if (hit) { c.classList.add('code-path'); c.title = hit.matches && hit.matches.length > 1 ? `${hit.text} — ${hit.matches.length}곳에 있어요` : hit.rel; c.dataset.rel = hit.rel; if (hit.matches && hit.matches.length > 1) c.dataset.multi = '1'; c.addEventListener('click', (e) => { e.preventDefault(); if (hit.dir) openDir?.(hit.rel); else if (hit.matches && hit.matches.length > 1) window.dispatchEvent(new CustomEvent('fb:pickfile', { detail: { name: hit.text, rels: hit.matches } })); else open(hit.rel) }) }
+    if (hit) { c.classList.add('code-path'); c.title = hit.matches && hit.matches.length > 1 ? `${hit.text} — ${hit.matches.length}곳에 있어요` : hit.rel; c.dataset.rel = hit.rel; if (hit.matches && hit.matches.length > 1) c.dataset.multi = '1'; if (hit.out) { c.classList.add('root'); c.title = hit.locked ? `${hit.text} — 비밀이 드는 자리라 열지 않아요` : `${hit.text} — 루트 밖`; if (hit.locked) c.dataset.locked = '1' } c.addEventListener('click', (e) => { e.preventDefault(); if (hit.dir) openDir?.(hit.rel); else if (hit.matches && hit.matches.length > 1) window.dispatchEvent(new CustomEvent('fb:pickfile', { detail: { name: hit.text, rels: hit.matches } })); else open(hit.rel) }) }
   }
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     // K-2 · `code` 안은 걷지 않는다 — 통째로 경로인 코드 조각은 위에서 요소째 바꿨고, 나머지는 예시라 토막 내지 않는다(스크린샷 1236)
@@ -82,15 +87,18 @@ function decorate(root: HTMLElement, hits: PathHit[], open: (rel: string) => voi
   })
   const texts: Text[] = []
   for (let n = walker.nextNode(); n; n = walker.nextNode()) texts.push(n as Text)
+  // RO · 한 글 토막에 경로가 여럿이면 **앞뒤 조각을 다 본다** — 종전엔 뒤 조각만 이어 봐서, 긴 경로(먼저 찾는다)가
+  //   뒤에 있으면 그 앞의 짧은 경로가 칩이 안 됐다(12/12 스모크 «정본은 …/LAYOUT.md 이고 열쇠는 …/.ssh/id_ed25519»).
   for (const node of texts) {
-    let cur = node
+    let segs: Text[] = [node]
     for (const hit of hits) {
-      const i = cur.data.indexOf(hit.text)
-      if (i < 0) continue
-      const after = cur.splitText(i)
+      const at = segs.findIndex((s) => s.data.includes(hit.text))
+      if (at < 0) continue
+      const cur = segs[at]
+      const after = cur.splitText(cur.data.indexOf(hit.text))
       const rest = after.splitText(hit.text.length)
       after.replaceWith(chip(hit))
-      cur = rest
+      segs = [...segs.slice(0, at), cur, rest, ...segs.slice(at + 1)]
     }
   }
   // P-1 · 가운데 생략은 **폭에 맞춰** 줄인다 — 글자 수 어림(28자)은 폰(줄 폭 60% ≈ 13자)에서 넘쳐 CSS 끝 생략(…)이 대신 붙었다.
@@ -200,7 +208,7 @@ export function Md({ text, streaming, botId, onPath, onDir, user, chips, visual 
         const found = cands.filter((c) => !wikiTxt.includes(c) && ok[c]).sort((a, b) => b.length - a.length)
         // K-2 · 긴 경로의 **조각**은 칩이 되지 않는다 — «PARA/첨부/x.png» 가 있으면 «PARA/»·«첨부» 는 버린다(통째 칩 하나)
         const whole = found.filter((c, i) => !found.slice(0, i).some((longer) => longer.includes(c)))
-        const hits: PathHit[] = whole.map((c) => { const r = ok[c] as { rel: string; dir: boolean; matches?: string[] }; return { text: c, rel: r.rel, dir: r.dir, matches: r.matches } })
+        const hits: PathHit[] = whole.map((c) => { const r = ok[c] as { rel: string; dir: boolean; matches?: string[]; out?: boolean; locked?: boolean }; return { text: c, rel: r.rel, dir: r.dir, matches: r.matches, out: r.out, locked: r.locked } })
         decorate(ref.current, hits, onPath, onDir, botId)
         resolveWiki(ref.current, wiki, ok, botId, onPath)
         // 혼자 선 그림·영상·음성·PDF 는 카드로 펼친다 — 칩이 «있는 파일» 로 확인된 뒤에만(2026-11-12 · `mediaCards.ts`). 내 말은 칩 그대로 둔다

@@ -24,7 +24,7 @@ function blocksOf(root: HTMLElement): HTMLElement[] {
 }
 
 function readBlock(b: HTMLElement, prev: HTMLElement | null): MediaBlock {
-  const refs = Array.from(b.querySelectorAll<HTMLElement>(REF)).map((r) => ({ rel: r.dataset.rel ?? '', kind: mediaKind(r.dataset.rel ?? ''), multi: r.dataset.multi === '1' }))
+  const refs = Array.from(b.querySelectorAll<HTMLElement>(REF)).map((r) => ({ rel: r.dataset.rel ?? '', kind: mediaKind(r.dataset.rel ?? ''), multi: r.dataset.multi === '1' || r.dataset.locked === '1' }))   // RO · 잠긴(비밀 자리) 칩은 카드로 펼치지 않는다
   // 참조를 뺀 나머지 글이 구분 글자뿐인가 — 그림(`img`)·링크가 섞였으면 혼자 선 블록이 아니다
   const copy = b.cloneNode(true) as HTMLElement
   for (const r of Array.from(copy.querySelectorAll(REF))) r.remove()

@@ -28,6 +28,8 @@ import { withDocLinkScript } from '../core/docLink'
 import { pipeline } from 'node:stream'
 import { mark, routeLabel, slowSince } from './slow'
 import { saveConfig } from './paths'
+import { SecretPath, keepPrev, secretAt } from './outside'
+import { relUnder } from '../core/paths'
 import { handleMcp } from './mcp'
 import { NotOwner } from './context'
 import { contextConfigBody } from '../core/contextConfig'
@@ -91,7 +93,7 @@ import { favicon } from './favicon'
 import { preview } from './preview'
 import { hookState, setBudget, setHook, usageReport, warmUsage } from './usage'
 import { planNow } from './planUsage'
-import { saveDoc, fileVer } from './docSave'
+import { saveDoc, fileVer, verOf } from './docSave'
 import { allDirs, guard, headHash, kindOf, mime, readText, recent, resolveNF, resolveNFDeep, stream, tree, writeText, exists, listDir, renameEntry } from './files'
 import { noteImageAdd, noteImageDel, noteRead, noteWrite, readTodo, todoDelete, todoDue, todoEdit, todoFold, todoFoldPeek, todoMeta, todoMove, todoToggle } from './todoStore'
 import { llmTodoPrompt } from './todoPromptLLM'
@@ -311,6 +313,20 @@ export class Gateway {
     const seg = p.split('/').filter(Boolean) // ['api', ...]
     const botOf = (id: string) => { const b = reg.bot(id); if (!b) throw new Error('그런 봇이 없어요'); return b }
     const roots = (b: ReturnType<typeof botOf>) => [reg.root, ...(b.repo ? [b.repo] : []), ...(b.refs ?? [])]
+    /**
+     * RO · **문서 길** (2026-12-12 Dave «루트 밖의 문서도 문서로 보여져야 해»). 루트(볼트·참조 폴더) 안은 종전 그대로(`guard`).
+     * 밖이면 **그 맥의 어디든** 열되 비밀 자리는 `SecretPath` 로 막는다(`host/outside.ts` · 심링크는 실제 자리로 본다).
+     * ⚠ 읽기·열기·복사의 길만 이것을 쓴다. 만들기·옮기기·지우기·이름 바꾸기는 종전 `guard`/`inBot` 그대로다.
+     */
+    const docPath = (b: ReturnType<typeof botOf>, p: string): string => {
+      const t = p.startsWith('~/') ? join(homedir(), p.slice(2)) : p
+      try { return guard(roots(b), t) } catch { /* 루트 밖 */ }
+      const a = resolve(t)
+      if (secretAt(a)) throw new SecretPath()
+      return a
+    }
+    /** 볼트 밖인가 — 화면이 «루트 밖» 표시를 단다 */
+    const outOfVault = (abs: string) => relUnder(reg.root, abs) === null
 
     if (p === '/api/events') {
       res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' })
@@ -814,7 +830,7 @@ export class Gateway {
       if (sub === 'files') return json(200, tree(bot.abs, Number(url.searchParams.get('depth') ?? 2)))
       if (sub === 'ls') {
         // 폴더 항목에 «하네스 있음» · «봇 있음(id)» · 1단계 역할을 붙인다 — 피커와 우클릭 «여기서 시작» 이 쓴다
-        const rel = url.searchParams.get('dir') ?? ''; guard(roots(bot), join(bot.abs, rel))
+        const rel = url.searchParams.get('dir') ?? ''; try { guard(roots(bot), join(bot.abs, rel)) } catch { return json(403, { error: '루트 밖 폴더는 목록을 보여 주지 않아요' }) }
         return json(200, listDir(bot.abs, rel, url.searchParams.get('all') === '1').map((n) => { if (!n.dir) return n; const vrel = bot.rel ? `${bot.rel}/${n.rel}` : n.rel; return { ...n, harness: reg.hasHarness(join(bot.abs, n.rel)), botId: reg.botByRel(vrel)?.id, role: vrel.includes('/') ? undefined : (globParents(reg.rules.roles.active).includes(vrel) ? 'active' : roleOf(reg.rules, vrel) ?? undefined) } }))
       }
       if (sub === 'dirs') {
@@ -852,7 +868,7 @@ export class Gateway {
       if (sub === 'peek' && m === 'GET') {
         const rel = url.searchParams.get('rel') ?? ''
         let abs: string
-        try { abs = resolveNFDeep('/', guard(roots(bot), join(bot.abs, rel)).slice(1)) } catch { return json(200, { kind: 'none' }) }
+        try { abs = resolveNFDeep('/', docPath(bot, join(bot.abs, rel)).slice(1)) } catch { return json(200, { kind: 'none' }) }
         if (!exists(abs)) return json(200, { kind: 'none' })
         const kind = kindOf(abs)
         const st = statSync(abs)
@@ -865,7 +881,9 @@ export class Gateway {
       }
       if (sub === 'file' && m === 'GET') {
         // ⚠ 한글 이름은 NFC/NFD 두 벌로 산다 — **있는 쪽**을 찾아 준다(`resolveNF` 머리말)
-        const abs = resolveNFDeep('/', guard(roots(bot), join(bot.abs, url.searchParams.get('rel') ?? '')).slice(1))
+        // RO · 비밀 자리는 오류가 아니라 상태로 답한다(200) — 화면이 «열지 않는 파일이에요» 카드를 그린다
+        let abs: string
+        try { abs = resolveNFDeep('/', docPath(bot, join(bot.abs, url.searchParams.get('rel') ?? '')).slice(1)) } catch (e) { if (e instanceof SecretPath) return json(200, { kind: 'locked', rel: url.searchParams.get('rel') }); throw e }
         if (!exists(abs)) return json(404, { error: '없는 파일' })
         const kind = kindOf(abs)
         // ⚠ 캔버스도 **글로 내려보낸다** — 화면이 JSON 을 읽어 노드를 그린다(원문으로 그리지는 않는다)
@@ -877,12 +895,17 @@ export class Gateway {
       /**
        * 저장 (BF) — 문서 창은 연 판(`base`)을 함께 보낸다. 디스크가 그새 바뀌었으면 원본은 그대로 두고 내 글을 «충돌 사본» 으로
        * 옆에 두고 `{ ok:false, conflict }` 로 알린다. 글이 디스크와 같으면 쓰지 않는다(`docSave.ts` 머리말).
-       * ⚠ 쓰기는 **봇 폴더 안만** — 참조 폴더·폴더 밖 문서는 읽기만이다(`inBot`).
+       * ⚠ 쓰기는 **봇 폴더 안** 과 **볼트 밖(루트 밖)** 만 — 볼트 안·폴더 밖 문서는 읽기만이다(`inBot`).
+       *    RO · 루트 밖은 2026-12-12 Dave 카드 «고칠 수 있게»: 비밀 자리는 막고(`docPath`), 덮기 전에 지금 판을 남긴다(`keepPrev`).
        */
       if (sub === 'file' && m === 'POST') {
         const b = await body(); const rel = String(b.rel ?? '')
         // ⚠ 한글 이름은 NFC/NFD 두 벌로 산다 — 읽을 때와 **같은 파일**에 쓴다(안 그러면 판이 늘 «없음» 이라 매번 충돌이 난다)
-        const abs = resolveNFDeep('/', inBot(bot.abs, rel).slice(1))
+        const target = resolve(bot.abs, rel)
+        const rootOut = outOfVault(target) && relUnder(bot.abs, target) === null
+        let abs: string
+        try { abs = resolveNFDeep('/', (rootOut ? docPath(bot, target) : inBot(bot.abs, rel)).slice(1)) } catch (e) { return json(403, { error: (e as Error).message }) }
+        if (rootOut && typeof b.base === 'string' && exists(abs) && fileVer(abs) === b.base && fileVer(abs) !== verOf(String(b.text ?? ''))) keepPrev(abs)
         /**
          * 🔴 BJ · **판(`base`) 없는 저장은 거절한다** — 스크립트·검사만 `force:true` 로 쓴다.
          *    BF(v163)는 새 화면이 판을 보내게 했지만, 호스트를 올려도 **이미 떠 있던 화면은 옛 코드 그대로** 돌며 판 없이 썼다.
@@ -928,7 +951,7 @@ export class Gateway {
         const p = url.searchParams.get('abs') ?? ''
         const sid = url.searchParams.get('s') ?? ''
         let abs: string
-        try { abs = resolveNFDeep('/', guard(roots(bot), p.startsWith('/') ? p : join(bot.abs, p)).slice(1)) } catch { return json(404, { error: '루트 밖' }) }
+        try { abs = resolveNFDeep('/', docPath(bot, p.startsWith('/') ? p : join(bot.abs, p)).slice(1)) } catch { return json(404, { error: '열 수 없는 자리' }) }
         const after = exists(abs) && kindOf(abs) === 'text' ? readText(abs).text : exists(abs) ? undefined : null
         const before = h.sessions.before(sid, abs)
         return json(200, { rel: relative(bot.abs, abs), before, after, known: before !== undefined })
@@ -936,17 +959,21 @@ export class Gateway {
       if (sub === 'exists' && m === 'POST') {
         const b = await body()
         const rels = (Array.isArray(b.rels) ? b.rels : []).slice(0, 40).map(String)
-        const out: Record<string, { rel: string; dir: boolean; matches?: string[] } | false> = {}
+        const out: Record<string, { rel: string; dir: boolean; matches?: string[]; out?: boolean; locked?: boolean } | false> = {}
         for (const c of rels) {
-          const tries = c.startsWith('/') ? [c] : [join(bot.abs, c), join(reg.root, c)]
+          const tries = c.startsWith('/') || c.startsWith('~/') ? [c] : [join(bot.abs, c), join(reg.root, c)]
           out[c] = false
           for (const t of tries) {
             try {
-              const abs = resolveNFDeep('/', guard(roots(bot), t).slice(1))
+              const abs = resolveNFDeep('/', docPath(bot, t).slice(1))
               if (!exists(abs)) continue
-              out[c] = { rel: relative(bot.abs, abs), dir: statSync(abs).isDirectory() }
+              // RO · 볼트 밖이면 `out` — 칩이 점선 + ↗ 로 선다
+              out[c] = { rel: relative(bot.abs, abs), dir: statSync(abs).isDirectory(), ...(outOfVault(abs) ? { out: true } : {}) }
               break
-            } catch { /* 루트 밖 — 다음 갈래 */ }
+            } catch (e) {
+              // RO · 비밀 자리 — 있으면 자물쇠 칩으로만 선다(내용은 안 보낸다)
+              if (e instanceof SecretPath) { const a = resolve(t.startsWith('~/') ? join(homedir(), t.slice(2)) : t); if (exists(a)) { out[c] = { rel: relative(bot.abs, a), dir: false, out: true, locked: true }; break } }
+            }
           }
           // 파일명만(«설명서.pdf») — 봇 폴더 → 참조 폴더 → 볼트 전체 순으로 찾는다. 여럿이면 목록을 돌려주고 화면이 고르게 한다 (G)
           if (!out[c] && !c.includes('/')) {
@@ -968,7 +995,7 @@ export class Gateway {
        */
       if (sub === 'open' && m === 'POST') {
         const b = await body()
-        const abs = guard(roots(bot), join(bot.abs, String(b.rel ?? '')))
+        const abs = docPath(bot, join(bot.abs, String(b.rel ?? '')))
         if (!exists(abs)) return json(404, { error: '없는 파일' })
         if (process.platform !== 'darwin') return json(400, { error: '메인이 맥일 때만 열 수 있어요' })
         execFile('/usr/bin/open', [abs], () => {})
@@ -981,7 +1008,7 @@ export class Gateway {
        */
       if (sub === 'reveal' && m === 'POST') {
         const b = await body()
-        const abs = guard(roots(bot), join(bot.abs, String(b.rel ?? '')))
+        const abs = docPath(bot, join(bot.abs, String(b.rel ?? '')))
         if (!exists(abs)) return json(404, { error: '없는 파일' })
         if (process.platform !== 'darwin') return json(400, { error: '메인이 맥일 때만 열 수 있어요' })
         execFile('/usr/bin/open', ['-R', abs], () => {})
@@ -1075,14 +1102,14 @@ export class Gateway {
       if (sub === 'refs' && m === 'POST') { const b = await body(); try { const p2 = String(b.path ?? ''); const nb = b.remove ? reg.removeRef(bot.id, p2) : reg.addRef(bot.id, p2); h.afterBotsChanged(); return json(200, { ok: true, refs: nb.refs ?? [] }) } catch (e) { return json(400, { error: (e as Error).message }) } }
       // 코드 리포 (`.bot.yml repo` = 코드 세션의 cwd) — D 가 한때 참조 폴더로 썼던 길. 빈 path 면 푼다
       if (sub === 'repo' && m === 'POST') { const b = await body(); try { const nb = reg.setRepo(bot.id, String(b.path ?? '')); h.afterBotsChanged(); return json(200, { ok: true, repo: nb.repo ?? null }) } catch (e) { return json(400, { error: (e as Error).message }) } }
-      if (sub === 'stat' && m === 'GET') { const abs = resolveNFDeep('/', guard(roots(bot), join(bot.abs, url.searchParams.get('rel') ?? '')).slice(1)); if (!exists(abs)) return json(404, { error: '없는 파일' }); const st = statSync(abs); return json(200, { size: st.size, mtime: st.mtimeMs, head: headHash(abs), vaultRel: relative(reg.root, abs) }) }
+      if (sub === 'stat' && m === 'GET') { const abs = resolveNFDeep('/', docPath(bot, join(bot.abs, url.searchParams.get('rel') ?? '')).slice(1)); if (!exists(abs)) return json(404, { error: '없는 파일' }); const st = statSync(abs); return json(200, { size: st.size, mtime: st.mtimeMs, head: headHash(abs), vaultRel: relative(reg.root, abs), ...(outOfVault(abs) ? { abs } : {}) }) }
       /**
        * M-3 · 파일 목록(재귀) — 원격 기기가 «폴더째 받기» 전에 개수·용량을 알고 확인창을 띄우고, 사본이 신선한지(size+head) 대조한다.
        * 폴더가 아니면 그 파일 하나. 5000개에서 자른다(`truncated`) — 그보다 크면 폴더째 복사가 아니라 압축이 맞다.
        */
       if (sub === 'manifest' && m === 'GET') {
         const relQ = url.searchParams.get('rel') ?? ''
-        const abs = resolveNFDeep('/', guard(roots(bot), join(bot.abs, relQ)).slice(1)); if (!exists(abs)) return json(404, { error: '없는 파일' })
+        const abs = resolveNFDeep('/', docPath(bot, join(bot.abs, relQ)).slice(1)); if (!exists(abs)) return json(404, { error: '없는 파일' })
         const out: { rel: string; size: number; mtime: number; head: string }[] = []; let truncated = false
         const walk = (dir: string, r: string) => { for (const e of readdirSync(dir, { withFileTypes: true })) { if (out.length >= 5000) { truncated = true; return } if (e.name.startsWith('.')) continue; const a = join(dir, e.name); const rr = r ? `${r}/${e.name}` : e.name; if (e.isDirectory()) walk(a, rr); else { const st = statSync(a); out.push({ rel: rr, size: st.size, mtime: st.mtimeMs, head: headHash(a) }) } } }
         const st = statSync(abs)
@@ -1092,7 +1119,7 @@ export class Gateway {
       /** M-3 · 폴더를 zip 으로 — 폰의 «공유…» 와 브라우저 내려받기. macOS·Linux 의 /usr/bin/zip 을 스트리밍한다(디스크에 안 남긴다) */
       if (sub === 'zip' && m === 'GET') {
         const relQ = url.searchParams.get('rel') ?? ''
-        const abs = resolveNFDeep('/', guard(roots(bot), join(bot.abs, relQ)).slice(1)); if (!exists(abs)) return json(404, { error: '없는 폴더' })
+        const abs = resolveNFDeep('/', docPath(bot, join(bot.abs, relQ)).slice(1)); if (!exists(abs)) return json(404, { error: '없는 폴더' })
         const name = basename(abs)
         res.writeHead(200, { 'content-type': 'application/zip', 'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}.zip`, 'cache-control': 'no-store' })
         const z = spawnZip(dirname(abs), name); z.stdout.pipe(res); z.on('error', () => { try { res.end() } catch { /* */ } }); req.on('close', () => { try { z.kill() } catch { /* */ } })
@@ -1100,7 +1127,7 @@ export class Gateway {
       }
       /** DA · 원본 — 판 표식으로 «그대로면 304» · 조각(Range)으로 큰 PDF 첫 쪽부터 (`rawServe.ts` 머리말) */
       if (sub === 'raw') {
-        const abs = resolveNFDeep('/', guard(roots(bot), join(bot.abs, url.searchParams.get('rel') ?? '')).slice(1)); if (!exists(abs)) return json(404, { error: 'none' })
+        const abs = resolveNFDeep('/', docPath(bot, join(bot.abs, url.searchParams.get('rel') ?? '')).slice(1)); if (!exists(abs)) return json(404, { error: 'none' })
         const st = statSync(abs); const ct = mime(abs)
         /** DL · 문서 칸 틀(`nav=1`)로 여는 html 에만 링크 스크립트를 끼운다 — 받기·«이 기기에서 열기» 주소는 원본 그대로 (`core/docLink.ts`) */
         const nav = url.searchParams.get('nav') === '1' && /^text\/html\b/i.test(ct) && st.size <= 8 * 1024 * 1024

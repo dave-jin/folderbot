@@ -10,7 +10,8 @@ import { api } from './api'
  *   이름만 적힌 것은 볼트 전체에서 찾으므로 어느 봇의 바뀜이든 다 버린다.
  * - 같은 이름을 동시에 묻는 두 답은 요청 하나를 함께 기다린다.
  */
-export type ExistsHit = { rel: string; dir: boolean; matches?: string[] }
+/** `out` = 볼트 밖(루트 밖) · `locked` = 비밀 자리라 내용을 안 보냄 (RO) */
+export type ExistsHit = { rel: string; dir: boolean; matches?: string[]; out?: boolean; locked?: boolean }
 type Ans = ExistsHit | false
 const HIT_MS = 5 * 60_000
 /** 「없다」 도 이만큼만 믿는다 — 감시가 안 닿는 곳(연결 리포·봇 없는 폴더)에 생긴 파일도 결국 칩이 되게 */
