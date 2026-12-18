@@ -23,6 +23,7 @@ import { Search } from './Search'
 import { Cleanup } from './Cleanup'
 import { Routines, useRoutineCounts } from './Routines'
 import { WaitBand, DoneBand, RunBand, ContextLine, ContextPage } from './Context'
+import { FocusBand, FocusPick } from './Focus'
 import { findFolders, pillEnter, weekTodo } from '../core/home'
 import { FolderSheet, TodoBoard } from './Manage'
 import { Elapsed, Panel } from './Panel'
@@ -1134,6 +1135,8 @@ function Main() {
         <WaitBand go={go} open={openCtx} compact />
         <DoneBand go={go} compact />
         <RunBand go={go} compact />
+        {/* FT · 집중 중이면 어느 화면에 있든 레일 위에 남은 시간 — 누르면 그 폴더로 */}
+        <FocusBand rail go={go} />
         {/* 목록 머리 — «폴더 N»(폴더 현황) · 정렬 단추 하나. 갈래는 마감일(2026-10-01 «이름» 대체) · 사용자(끌어 놓기, 구 «직접») · 상태. ⚠ 끌어 놓으면 «사용자» 로 알아서 넘어간다 */}
         <ListHead n={s.bots.filter((b) => !b.orchestrator).length} onFolders={() => setModal('folders')} k={railSort} set={setRailSort} flt={railQ !== null} onFlt={() => setRailQ(railQ === null ? '' : null)} />
         {railQ !== null ? <div className="tfilter rflt"><Icon n="search" size={12} /><input autoFocus placeholder="폴더 거르기…" aria-label="폴더 거르기" value={railQ} onChange={(e) => setRailQ(e.target.value)}
@@ -1286,6 +1289,8 @@ function Main() {
     {/* 토스트 — 단추가 달리면(«되돌리기») 그 시간 동안 남는다. 단추를 누르면 토스트를 걷고 그 일을 한다. 글 쪽을 누르면 걷기만 한다(폰에서 입력칸을 10초 가리지 않게) */}
     {toast.msg ? <div className="toast" role="status" onClick={clearToast}><span>{toast.msg}</span>{toast.act ? <button className="tact" data-toast-act onClick={(e) => { e.stopPropagation(); const a = toast.act; clearToast(); void a?.run() }}>{toast.act.label}</button> : null}</div> : null}
     <CopyProgressHost />
+    {/* FT · 집중을 마칠 때 고르기 — 화면 어디서든 뜬다 */}
+    <FocusPick say={say} />
   </div>
 }
 
@@ -1509,6 +1514,7 @@ function Home({ rows, go, setModal, waiting, onAsk, say, railSort, setRailSort, 
       <WaitBand go={go} open={openCtx} />
       <DoneBand go={go} />
       <RunBand go={go} />
+      <FocusBand rail phone go={go} />
       {/* AZ (2026-09-25 Dave: «모바일에서도 데스크톱처럼 정렬 버튼») — 레일과 **같은 값**(`fb:railsort`)을 쓴다. 폰에서 고르면 맥 레일도 그 차례다(이 기기 기준) */}
       <ListHead n={s.bots.filter((b) => !b.orchestrator).length} onFolders={() => setModal('folders')} k={railSort} set={setRailSort} onFlt={() => { setQ(''); requestAnimationFrame(() => qRef.current?.focus()) }} />
       <AskStrip go={go} phone />
@@ -2416,7 +2422,9 @@ function Chat({ bot, go, oref, onOref, sessions, cur, items, loaded, phase = 're
   }
   // H · 쓸기는 App(.cols) 이 맡는다(세 칸 띠). 드릴인 중의 👉 만 여기서 먼저 받아 드릴에서 나온다 — preventDefault 하면 서랍은 안 열린다
   useEffect(() => { const f = (e: Event) => { if ((e as CustomEvent).detail === 'back' && drillSub) { e.preventDefault(); setDrill(null) } }; window.addEventListener('fb:nav', f); return () => window.removeEventListener('fb:nav', f) }, [drillSub])
-  return <div className={`col chat ${!phone && !drillSub && !present && !bot.orchestrator ? 'has-strip' : ''} ${(phone && bot.orchestrator && !drillSub && !present) || (retShown && !bot.orchestrator && !present) ? 'has-topchip' : ''}`} style={{ flex: 1 }} ref={colRef}
+  // FT · 이 폴더 일로 집중 중이면 채팅 위에 띠(보여 주기 · 서브에이전트 보기 중에는 안 띄운다)
+  const fbandOn = !!s.focus && s.focus.botId === bot.id && !present && !drillSub
+  return <div className={`col chat ${!phone && !drillSub && !present && !bot.orchestrator ? 'has-strip' : ''} ${(phone && bot.orchestrator && !drillSub && !present) || (retShown && !bot.orchestrator && !present) ? 'has-topchip' : ''} ${fbandOn ? 'has-fband' : ''}`} style={{ flex: 1 }} ref={colRef}
     onDragEnter={(e) => { const k = dragKind(e.dataTransfer); if (!k) return; e.preventDefault(); dragN.current++; setDrop(k); setDropN(e.dataTransfer.items?.length ?? 0) }}
     onDragOver={(e) => { const k = dragKind(e.dataTransfer); if (!k) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy' }}
     onDragLeave={() => { if (!dragN.current) return; dragN.current -= 1; if (!dragN.current) setDrop('') }}
@@ -2438,6 +2446,7 @@ function Chat({ bot, go, oref, onOref, sessions, cur, items, loaded, phase = 're
     </div>
     {/* ON · 오케스트레이터는 대화 하나 — 세션 줄 대신 «새 주제» 와 오른쪽 «작업» 목록(지난 주제도 거기). 폰은 «작업» 칩 */}
     {!phone && !drillSub && !present && !bot.orchestrator ? <SessionStrip bot={bot} sessions={sessions} sessionId={cur?.id} go={go} say={say} /> : null}
+    {fbandOn ? <FocusBand botId={bot.id} phone={phone} /> : null}
     {phone && bot.orchestrator && !drillSub && !present ? <div className="orchbar"><TaskChip fromSid={cur?.id} /></div> : null}
     {!bot.orchestrator && !present ? <ReturnChip botId={bot.id} go={go} /> : null}
     {sessSheet ? <SessionSheet bot={bot} sessions={sessions} sessionId={cur?.id} go={go} say={say} onClose={() => setSessSheet(false)} onPresent={drillSub ? undefined : () => { setSessSheet(false); setPresent(true) }} /> : null}

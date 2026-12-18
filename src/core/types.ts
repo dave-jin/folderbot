@@ -1,4 +1,5 @@
 /** Folder Bot — 호스트·클라이언트가 공유하는 순수 타입 (Electron/DOM 의존 없음) */
+import type { FocusTimer } from './focus'
 import type { Draft } from './draft'
 import type { AskMark } from './askMark'
 import type { DocReq } from './docReq'
@@ -343,6 +344,8 @@ export type Frame =
   | { ev: 'bridges' }
   /** DR · 입력창 초안이 바뀌었다 — 같은 세션을 연 다른 기기가 받아 이어 쓴다. 보내서 비우면 draft 는 null */
   | { ev: 'draft'; botId: string; sid: string; draft: Draft | null; by: string }
+  /** FT · 집중 타이머가 바뀌었다(시작 · 멈춤 · 끝 · 고르기 · 쉬기 끝) — null 이면 꺼졌다. 재접속 때는 `/api/state` 의 `focus` 로 맞춘다 */
+  | { ev: 'focus'; focus: FocusTimer | null }
 
 export const STATE_LABEL: Record<SessionState, string> = {
   idle: '쉼', running: '일하는 중', awaiting_input: '내 답 기다림', done: '끝났어요', error: '문제 있어요'

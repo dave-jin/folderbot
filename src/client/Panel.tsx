@@ -1,3 +1,4 @@
+import { startFocus } from './Focus'
 import { pickColor } from './ColorPick'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -78,7 +79,7 @@ export function Panel({ bot, sessions, sessionId, go, onOverview, onOpenFile, on
     {bot.orchestrator && !only ? <div className="sec orchsec"><GoCtx.Provider value={go}><OrchTasks fromSid={sessionId} extra={<OrchTopics bot={bot} sessions={sessions} sessionId={sessionId} go={go} say={say} />} /></GoCtx.Provider></div> : null}
     {/* 할 일 / Inbox — `only='todo'` 면 이 절 하나가 화면을 다 쓴다. 그 밖에는 내용만큼(최대 45%) · 잘리면 «＋N 더» */}
     {only === 'files' ? null : <ClampSec clamp={!only && secOn('todo')} all={!!open.todoAll} setAll={(v) => setOpen((o) => ({ ...o, todoAll: v }))} grow={only === 'todo'}>
-      {bot.orchestrator ? <InboxSec open={secOn('todo')} tog={() => tog('todo')} onSend={onTalk} /> : <TodoSec bot={bot} items={todos} loading={!s.todos[bot.id]} open={secOn('todo')} tog={() => tog('todo')} onDelegate={(t) => (onTodo ? onTodo(t) : onTalk(`${t.title}${t.desc ? ` — ${t.desc}` : ''}`))} onOpenFile={onOpenFile} reload={() => loadTodo(bot.id)} phone={phone} />}
+      {bot.orchestrator ? <InboxSec open={secOn('todo')} tog={() => tog('todo')} onSend={onTalk} /> : <TodoSec bot={bot} items={todos} loading={!s.todos[bot.id]} open={secOn('todo')} tog={() => tog('todo')} onDelegate={(t) => (onTodo ? onTodo(t) : onTalk(`${t.title}${t.desc ? ` — ${t.desc}` : ''}`))} onOpenFile={onOpenFile} reload={() => loadTodo(bot.id)} phone={phone} onFocus={phone || s.focus ? undefined : (t) => void startFocus(bot, t, go, say)} />}
     </ClampSec>}
     {only ? null : <div className="divy" />}
     {/* 파일 — 남는 높이를 다 쓴다 */}
@@ -261,7 +262,7 @@ export function Elapsed({ from }: { from?: number }) {
  * · 체크하면 «완료» 절 끝으로 내려가고(파일에서도), 끌면 그 줄이 파일에서 옮겨진다.
  * · 「todo.md」 버튼으로 원문을 열어 자유롭게 고칠 수 있다 — 저장하면 이 패널이 따라온다(파일 감시).
  */
-function TodoSec({ bot, items, loading = false, open, tog, onDelegate, onOpenFile, reload, phone }: { bot: Bot; items: TodoItem[]; /** CF ③ · 아직 못 받았다 — «없다» 와 «아직 모른다» 를 가른다 */ loading?: boolean; open: boolean; tog: () => void; onDelegate: (t: TodoItem) => void; onOpenFile: (rel: string) => void; reload: () => Promise<void>; phone?: boolean }) {
+function TodoSec({ bot, items, loading = false, open, tog, onDelegate, onOpenFile, reload, phone, onFocus }: { /** FT · 25분 집중 시작(데스크톱만 · 타이머가 돌면 없다) */ onFocus?: (t: TodoItem) => void; bot: Bot; items: TodoItem[]; /** CF ③ · 아직 못 받았다 — «없다» 와 «아직 모른다» 를 가른다 */ loading?: boolean; open: boolean; tog: () => void; onDelegate: (t: TodoItem) => void; onOpenFile: (rel: string) => void; reload: () => Promise<void>; phone?: boolean }) {
   /** TP-7 · 접을 수 있는 끝난 줄 수 — 목록이 바뀔 때마다 다시 센다 */
   const [fold, setFold] = useState<{ dated: number; all: number; past: boolean } | null>(null)
   const doneKey = items.filter((t) => t.done).map((t) => `${t.line}${t.doneAt ?? ''}`).join(',')
@@ -564,6 +565,7 @@ function TodoSec({ bot, items, loading = false, open, tog, onDelegate, onOpenFil
       </div>
       {t.desc || t.note ? <span className="mk"><Icon n={isOpen ? 'chevd' : 'chev'} size={9} /></span> : null}
       <span className="tools" onClick={(e) => e.stopPropagation()}>
+        {!t.done && onFocus ? <button className="fgo" data-focus-go title="25분 집중 — 이 폴더가 열리고 남은 시간이 떠요" onClick={() => onFocus(t)}><Icon n="clock" size={12} /></button> : null}
         {!t.done ? <button title={t.due ? `마감 ${dueText(t.due)} — 바꾸기` : '마감 정하기'} onClick={(e) => setDueMenu({ t, at: anchorOf(e.currentTarget as HTMLElement, { gap: 4 }) })}><Icon n="cal" size={12} /></button> : null}
         <button title="고치기" onClick={() => startEdit(t)}><Icon n="edit" size={12} /></button>
         {!t.done ? <button title="봇에게 맡기기" onClick={() => onDelegate(t)}><Icon n="sub" size={12} /></button> : null}

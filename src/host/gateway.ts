@@ -499,9 +499,42 @@ export class Gateway {
       const u = url.searchParams.get('url') ?? ''
       return json(200, { meta: await preview(u) })
     }
+    /**
+     * FT · 집중 타이머 (2026-12-18 Dave 카드 «집중 타이머 시작») — 상태는 호스트 하나가 든다(`host/focusStore.ts`).
+     * act: start(botId·line·title) · stop · pick(choice: done|again|stop) · skiprest. 바뀌면 `focus` 프레임이 모든 화면에 간다.
+     * 🔴 폰은 시작하지 않는다(당근메일 265호 원칙 · 목업 «맥에서 시작하면 여기에 남은 시간이 떠요») — 화면이 말한 tier 로 막는다.
+     */
+    if (p === '/api/focus' && m === 'POST') {
+      const b = await body(); const act = String(b.act ?? '')
+      if (act === 'start') {
+        if (b.tier === 'phone') return json(400, { error: '집중은 맥에서 시작해요 — 폰에서는 남은 시간을 보고 멈출 수 있어요' })
+        if (h.focus.get()) return json(409, { error: '이미 집중 중이에요 — 지금 것을 끝내고 시작해 주세요', focus: h.focus.get() })
+        const bot = reg.bot(String(b.botId ?? '')); if (!bot) return json(404, { error: '폴더를 찾지 못했어요' })
+        const it = readTodo(bot.abs).find((t) => t.line === Number(b.line))
+        if (!it || it.done || (typeof b.title === 'string' && it.title !== b.title)) return json(409, { error: '할 일 목록이 그사이 바뀌었어요 — 다시 읽었어요' })
+        return json(200, { focus: h.focus.start(bot.id, it.line, it.title) })
+      }
+      if (act === 'stop') return json(200, { focus: h.focus.stop() })
+      if (act === 'skiprest') return json(200, { focus: h.focus.skipRest() })
+      if (act === 'pick') {
+        const choice = b.choice === 'done' || b.choice === 'again' || b.choice === 'stop' ? b.choice : null
+        if (!choice) return json(400, { error: 'choice 는 done · again · stop 중 하나예요' })
+        const r = h.focus.pick(choice); if (!r) return json(409, { error: '지금은 고를 때가 아니에요', focus: h.focus.get() })
+        let note = ''
+        if (r.completeTodo) {
+          const bot = reg.bot(r.botId)
+          // 줄 번호는 밀릴 수 있다 — 같은 줄이 같은 제목이면 그 줄, 아니면 제목이 같은 안 끝난 줄 하나
+          const list = bot ? readTodo(bot.abs) : []
+          const it = list.find((t) => t.line === r.record.line && t.title === r.record.title && !t.done) ?? list.find((t) => t.title === r.record.title && !t.done)
+          if (bot && it) { const items = todoToggle(bot.abs, it.line, true); h.broadcast({ ev: 'todo', botId: bot.id, items }) } else note = '할 일을 찾지 못해 완료 표시는 못 했어요'
+        }
+        return json(200, { focus: r.t, min: r.record.min, note })
+      }
+      return json(400, { error: 'act 는 start · stop · pick · skiprest 중 하나예요' })
+    }
     if (p === '/api/state') {
       const tn = await tailnetInfoCached()
-      return json(200, { homeName: h.cfg.homeName ?? '', version: h.version, root: reg.root, rules: reg.rules, rulesInstalled: reg.rulesInstalled(), bots: reg.bots(), candidates: reg.candidates(), auth: h.auth, inbox: reg.inboxItems().length, notifications: h.notifier.events.slice(0, 100) /* CJ · 알림 칸 숫자 = 알림 창(100)과 같은 창 — 50 이면 칸이 덜 셌다 */, vapidPublic: h.notifier.vapidPublic(), tailnet: tn, addrs: this.addrs, port: h.cfg.port, devices: h.cfg.devices.filter((d) => d.name !== LOCAL_DEVICE).map((d) => ({ id: d.id, name: d.name, lastSeen: d.lastSeen })), sessionsByBot: Object.fromEntries(reg.bots().map((b) => [b.id, h.sessions.list(b.id)])), quiet: h.cfg.quiet ?? { from: '23:00', to: '07:00' }, defaults: { model: h.cfg.defaultModel ?? '', effort: h.cfg.defaultEffort ?? '', permissionMode: h.cfg.defaultPermissionMode ?? 'default', idleMinutes: h.cfg.idleMinutes ?? 60, approvalTimeoutMinutes: approvalTimeoutMin(h.cfg.approvalTimeoutMinutes), codex: { model: h.cfg.defaultCodexModel ?? '', effort: h.cfg.defaultCodexEffort ?? '', sandbox: h.cfg.codexSandbox ?? 'read-only', auth: codexAuth(h.cfg.openaiApiKey) } }, hostName: h.hostName(), device: { id: who.id, name: who.main ? h.hostName() : who.device, main: who.main } })
+      return json(200, { homeName: h.cfg.homeName ?? '', version: h.version, root: reg.root, rules: reg.rules, rulesInstalled: reg.rulesInstalled(), bots: reg.bots(), candidates: reg.candidates(), auth: h.auth, inbox: reg.inboxItems().length, notifications: h.notifier.events.slice(0, 100) /* CJ · 알림 칸 숫자 = 알림 창(100)과 같은 창 — 50 이면 칸이 덜 셌다 */, vapidPublic: h.notifier.vapidPublic(), tailnet: tn, addrs: this.addrs, port: h.cfg.port, devices: h.cfg.devices.filter((d) => d.name !== LOCAL_DEVICE).map((d) => ({ id: d.id, name: d.name, lastSeen: d.lastSeen })), sessionsByBot: Object.fromEntries(reg.bots().map((b) => [b.id, h.sessions.list(b.id)])), quiet: h.cfg.quiet ?? { from: '23:00', to: '07:00' }, defaults: { model: h.cfg.defaultModel ?? '', effort: h.cfg.defaultEffort ?? '', permissionMode: h.cfg.defaultPermissionMode ?? 'default', idleMinutes: h.cfg.idleMinutes ?? 60, approvalTimeoutMinutes: approvalTimeoutMin(h.cfg.approvalTimeoutMinutes), codex: { model: h.cfg.defaultCodexModel ?? '', effort: h.cfg.defaultCodexEffort ?? '', sandbox: h.cfg.codexSandbox ?? 'read-only', auth: codexAuth(h.cfg.openaiApiKey) } }, hostName: h.hostName(), device: { id: who.id, name: who.main ? h.hostName() : who.device, main: who.main }, focus: h.focus.get() })
     }
     /**
      * 🔴 **볼트 루트는 앱에서 바꾼다** (2026-09-14 Dave: «지금 현재 기본 볼트 수정이 안되네»).

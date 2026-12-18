@@ -18,6 +18,7 @@ import { NameIndex } from './nameIndex'
 import { Notifier } from './notify'
 import { type HostConfig, absRoot, atomicWrite, dataDir, saveConfig } from './paths'
 import { DraftStore } from './drafts'
+import { FocusStore } from './focusStore'
 import { McpAuth } from './mcpAuth'
 import { BridgeHub, type Incoming } from './bridge'
 import { INTERRUPTED_REASON, RunLog } from './runs'
@@ -65,6 +66,8 @@ export class Host {
   readonly clashes = new ConflictBook()
   /** DR · 입력창 초안 — 기기를 건너 같은 세션에서 이어 쓴다(앱 데이터 · Dropbox 밖) */
   readonly drafts = new DraftStore(dataDir())
+  /** FT · 집중 타이머 — 호스트 하나가 하나만 든다(`host/focusStore.ts`) */
+  readonly focus: FocusStore
   readonly notifier: Notifier
   readonly routines: Routines
   /** BT · 로컬 MCP 세션 토큰 */
@@ -120,6 +123,14 @@ export class Host {
     this.registry = new Registry(absRoot(cfg))
     this.notifier = new Notifier(cfg)
     this.notifier.onEvent = (n) => this.broadcast({ ev: 'notify', n })
+    this.focus = new FocusStore({ dataDir: dataDir(), host: () => hostname(), botAbs: (id) => this.registry.bot(id)?.abs ?? null, log: (m) => this.log(m),
+      onChange: (t, why) => {
+        this.broadcast({ ev: 'focus', focus: t })
+        // 끝을 알린다 — 맥 배너만(폰 푸시는 «확인해 주세요» 만 · 10/19 결정). 폰은 화면에서 남은 시간과 세 단추를 본다
+        if (why === 'end' && t) this.notifier.emit('todo', t.botId, '25분 끝났어요', `${t.title} — 끝남 · 한 번 더 · 여기까지 중에 골라 주세요`)
+        if (why === 'rest-end') this.notifier.emit('todo', ORCH_ID, '다 쉬었어요', '다음 할 일을 골라 25분 시작해 보세요')
+        if (why === 'again' && t) this.notifier.emit('todo', t.botId, '다시 25분', t.title)
+      } })
     this.sessions.bin = cfg.claudeBin
     void refreshPlan(cfg.claudeBin)   // BD · 첫 화면부터 실제 한도 — 모델을 부르지 않는 CLI 질문 한 번
     this.applyDefaults(cfg)
@@ -766,7 +777,7 @@ export class Host {
     return out.sort((a, b) => b.m - a.m).slice(0, limit).map((x) => x.rel)
   }
   recentFiles(bot: Bot, limit = 12) { return recentFiles(bot.abs, limit) }
-  shutdown(): void { this.sessions.stopAll(); this.watcher.close(); this.bridges.closeAll(); this.wakeBatch.close(); this.ops.stop() }
+  shutdown(): void { this.focus.dispose(); this.sessions.stopAll(); this.watcher.close(); this.bridges.closeAll(); this.wakeBatch.close(); this.ops.stop() }
 
   /** 오케스트레이터 «🤝 소통» 세션에 시스템이 한 줄 넣는다(봇의 말로 · 일하는 중이면 큐) — 로그인이 막혀 있으면 큐에만 */
   notifyOrch(text: string, from: string): void {

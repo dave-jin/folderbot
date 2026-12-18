@@ -2608,3 +2608,45 @@ body:has(.app.kb) .tfull .tf-bar { padding-bottom:6px }   /* 키보드가 떠 �
 /* TP-6 · 채팅 칸의 흐린 칩 — 입력칸 바로 위에 떠 있다(자리를 차지하지 않아 입력칸 높이가 그대로) */
 .clipg .clg-tx { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; max-width:260px; color:var(--t2) }
 .composer > .clipg.cg-chat { position:absolute; left:8px; bottom:100%; margin-bottom:6px; z-index:2; background:var(--bg); border-radius:8px }
+
+/* FT · 집중 타이머 1판 (2026-12-18 Dave 카드 «집중 타이머 시작» · 목업 `03_디자인/2026-12-17_오늘-화면-목업`).
+   채팅 위 띠 — 데스크톱은 머리줄 · 세션 줄 아래에 절대 위치로 붙고 높이를 `--fband` 로 알린다(본문 · 돌아가기 칩 · 고정 질문이 같이 내려간다).
+   폰은 머리줄 아래 흐름 안에 선다(폰 채팅은 머리줄도 흐름 안이다). 레일 · 폰 홈 띠(`.rail`)는 목록 위 카드다. */
+.col.chat.has-fband { --fband:46px } .app.phone .col.chat.has-fband { --fband:52px }
+.fband { display:flex; flex-direction:column; justify-content:center; gap:4px; min-width:0; background:var(--bg) }
+.col.chat > .fband { position:absolute; left:0; right:0; top:calc(var(--hh) + var(--sstrip, 0px)); height:46px; z-index:4; padding:0 16px; border-bottom:1px solid var(--hair) }
+.app.phone .col.chat > .fband { position:relative; top:auto; height:52px; flex:none; padding:0 12px }
+.fband .fb-row { display:flex; align-items:center; gap:10px; min-width:0 }
+.fband .fb-clock { flex:none; font-size:15px; font-weight:600; color:var(--run); font-variant-numeric:tabular-nums }
+.fband.k-rest .fb-clock { color:var(--hold) }
+.fband .fb-t { flex:0 1 auto; min-width:0; display:flex; align-items:baseline; gap:8px; overflow:hidden; text-align:left; color:var(--w); cursor:default }
+.fband .fb-t:not(:disabled) { cursor:pointer } .fband .fb-t:not(:disabled):hover .fb-n { text-decoration:underline }
+.fband .fb-l { flex:none; font-size:12px; color:var(--t2) }
+.fband .fb-n { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px }
+.fband .fb-n small { color:var(--t3); font-size:12px }
+.fband .fb-row .btn { flex:none; margin-left:auto; white-space:nowrap }
+.fband .fb-bar { height:2px; border-radius:2px; background:var(--line2); overflow:hidden }
+.fband .fb-bar i { display:block; height:100%; background:var(--run); transition:width var(--t-mid) var(--ease) }
+.fband.k-rest .fb-bar i { background:var(--hold) }
+.fband.rail { margin:8px 8px 0; padding:8px 10px; border:1px solid var(--line2); border-radius:8px; background:var(--box) }
+.fband.rail.ph { margin:10px 0 0; padding:10px 12px }
+.app.phone .fband .fb-clock { font-size:17px } .app.phone .fband .fb-n { font-size:14px } .app.phone .fband .fb-l { font-size:12px }
+.app.phone .fband .fb-row .btn { min-height:44px; padding:0 14px; font-size:14px }
+/* 띠가 있으면 위에 떠 있는 것들도 띠 높이만큼 내려간다 — 한 자리(`--fband`)에서만 센다 */
+.col.chat.has-fband .chat-body { padding-top:calc(var(--hh) + var(--sstrip, 0px) + var(--topchip, 0px) + var(--fband) + 22px) }
+.col.chat.has-fband .retorch { top:calc(var(--hh) + var(--sstrip, 0px) + var(--fband) + 6px) }
+.col.chat.has-fband .pinq { top:calc(var(--hh) + var(--sstrip, 0px) + var(--topchip, 0px) + var(--fband) + 10px) }
+/* 폰은 띠가 흐름 안이라 본문 위 여백은 그대로다(띠 아래에서 스크롤이 시작한다) */
+.app.phone .col.chat.has-fband .chat-body { padding-top:12px } .app.phone .col.chat.has-fband.has-topchip .chat-body { padding-top:56px }
+.app.phone .col.chat.has-fband .orchbar, .app.phone .col.chat.has-fband .retorch { top:calc(var(--sat) + 44px + var(--fband) + 6px) }
+.app.phone .col.chat.has-fband.has-topchip .pinq { top:calc(var(--sat) + 44px + var(--fband) + 50px) }
+/* 끝낼 때 고르기 — 단추 셋을 세로로. 첫 것(끝남)만 흰 단추 */
+.fpick .fp-c { display:flex; flex-direction:column; gap:8px }
+.fpick .fp-ch { justify-content:flex-start; gap:10px; height:auto; min-height:44px; padding:10px 14px; text-align:left }
+.fpick .fp-ch b { font-size:13px; color:inherit } .fpick .fp-ch small { font-size:12px; color:inherit; opacity:.75; font-weight:400 }   /* 전역 b 색(흰색)을 받으면 흰 단추 위 «끝남» 이 안 보인다 — 단추 글자색을 따른다 */
+.fpick .fp-note { margin:12px 0 0; font-size:12px; color:var(--t2) }
+/* 폰 — 아래에서 내용 높이만큼(확인 창 .modal.conf 와 같은 방식). 화면을 꽉 채우면 고르기 셋 밑이 텅 빈다(12/18 첫 캡처) */
+@media (max-width: 767px) { .modal.fpick { top:auto; height:auto; max-height:calc(100% - var(--sat) - var(--sab) - 16px) } .fpick .fp-ch b { font-size:15px } .fpick .fp-ch small, .fpick .fp-note { font-size:14px } }
+/* 할 일 줄의 [25분] — 도구 칸 맨 앞 */
+/* [25분] 은 다른 도구처럼 아이콘 하나(22px) — 글자를 달면 겹쳐 뜨는 칸이 줄 가운데까지 밀려 나와 줄을 두 번 눌러 펼칠 때 집중이 시작된다(12/18 smoke 실측) */
+.todo .tools .fgo { color:var(--t2) }

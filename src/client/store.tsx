@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useReducer, useRef, type
 import type { PermissionMode, AuthState, Bot, Candidate, ChatItem, FolderRules, Frame, NotifyEvent, PermissionRequest, SessionInfo, TodoItem } from '../core/types'
 import { api, connectEvents, resyncPush, token } from './api'
 import type { Draft } from '../core/draft'
+import type { FocusTimer } from '../core/focus'
 import { upsertTask, type BgTask } from '../core/bgTasks'
 import { cacheWriter, pool, readChats, storeVer, writeChats } from './cache'
 import { forgetMissing } from './existsCache'
@@ -57,8 +58,10 @@ export interface StateShape {
   railReorder: number
   /** BO · 화면이 먼저 띄운 새 세션 — 호스트 목록에 그 id 가 나타날 때까지 목록 맨 위에 붙들어 둔다(`newSession.ts`) */
   ghosts: Record<string, SessionInfo>
+  /** FT · 집중 타이머 — 호스트가 든 값 그대로. 재접속 때는 `/api/state` 가 같이 준다(그래서 resync 에 따로 안 넣는다) */
+  focus: FocusTimer | null
 }
-const init: StateShape = { version: '', root: '', rules: null, rulesInstalled: false, bots: [], candidates: [], sessionsByBot: {}, chats: {}, tasks: {}, pending: {}, todos: {}, auth: { verdict: 'unknown', checkedAt: 0 }, inbox: 0, notifications: [], vapidPublic: '', tailnet: null, addrs: [], port: 7373, devices: [], defaults: { model: 'claude-fable-5-1', effort: 'high' }, hostName: '', device: { id: '', name: '', main: false }, online: 'off', loaded: false, syncing: false, filesTick: {}, railReorder: 0, ghosts: {} }
+const init: StateShape = { version: '', root: '', rules: null, rulesInstalled: false, bots: [], candidates: [], sessionsByBot: {}, chats: {}, tasks: {}, pending: {}, todos: {}, auth: { verdict: 'unknown', checkedAt: 0 }, inbox: 0, notifications: [], vapidPublic: '', tailnet: null, addrs: [], port: 7373, devices: [], defaults: { model: 'claude-fable-5-1', effort: 'high' }, hostName: '', device: { id: '', name: '', main: false }, online: 'off', loaded: false, syncing: false, filesTick: {}, railReorder: 0, ghosts: {}, focus: null }
 
 type Action = { type: 'state'; s: Partial<StateShape> } | { type: 'hydrate'; chats: Record<string, ChatItem[]> } | { type: 'frame'; f: Frame } | { type: 'chat'; sessionId: string; items: ChatItem[]; pending: PermissionRequest[] } | { type: 'tasks'; sessionId: string; tasks: BgTask[] } | { type: 'synced' } | { type: 'online'; v: 'on' | 'off' } | { type: 'todos'; botId: string; items: TodoItem[] } | { type: 'refiles' } | { type: 'ghost'; info: SessionInfo } | { type: 'unghost'; id: string }
 
@@ -120,6 +123,7 @@ function reducer(s: StateShape, a: Action): StateShape {
         case 'todo': return { ...s, todos: { ...s.todos, [f.botId]: f.items } }
         case 'files': return { ...s, filesTick: { ...s.filesTick, [f.botId]: Date.now() } }
         case 'inbox': return { ...s, inbox: f.count }
+        case 'focus': return { ...s, focus: f.focus }
         case 'draft': return { ...s, draftIn: { botId: f.botId, sid: f.sid, draft: f.draft, by: f.by, n: Date.now() } }
         // J-4 · 세션 줄에도 남긴다 — 지금 다른 봇을 보고 있어도 그 봇으로 가면 연다(`core/docReq`)
         case 'doc': {
