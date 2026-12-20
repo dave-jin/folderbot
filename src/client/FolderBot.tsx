@@ -110,6 +110,7 @@ export const I = {
   // 말풍선 — 하단 탭의 «채팅». doc·folder 와 나란히 서므로 한눈에 갈려야 한다
   chat: <path d="M2.5 3.5h11v8h-6l-3.5 3v-3h-1.5z" />,
   // 겹친 종이 두 장 — «복사» 는 문서 아이콘(doc)과 뜻이 달라야 한다(그 자리에 doc 을 쓰면 «파일 열기» 로 읽힌다)
+  clip: <><rect x="3.5" y="3" width="9" height="11" rx="1.5" /><path d="M6 3V2h4v1.6H6z" /></>,
   copy: <><rect x="5.5" y="2.5" width="8" height="9" rx="1.5" /><path d="M10.5 13.5h-6a1.5 1.5 0 0 1-1.5-1.5v-7" /></>,
   panel: <><rect x="2" y="3" width="12" height="10" rx="1.5" /><path d="M6 3v10" /></>,
   panelr: <><rect x="2" y="3" width="12" height="10" rx="1.5" /><path d="M10 3v10" /></>,

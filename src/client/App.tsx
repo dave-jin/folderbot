@@ -2315,6 +2315,8 @@ function Chat({ bot, go, oref, onOref, sessions, cur, items, loaded, phase = 're
    *    눌러도 아무 일도 없었다(음성 입력이 없다). ⛔ 기능이 없는 그림을 단추 자리에 세우지 않는다.
    */
   const sendBtn = <button className={`sendb ${idle ? 'off' : ''}`} onMouseDown={(e) => e.preventDefault()} onClick={send} disabled={idle || busy || uploading} title={mode === 'queue' ? `대기열에 넣기 (${sendKey})` : `보내기 (${sendKey})`}><Icon n="up" size={phone ? 16 : 12} />{mode === 'queue' ? <span className="bd">+{queue.length + 1}</span> : null}</button>
+  /* TP-6 · 새로 복사한 글·그림(맥 앱) · 폰은 «붙이기» 단추(누르면 iOS 붙여넣기 말풍선) — 입력칸이 비었을 때만. CB · 자리는 상자 안 아랫줄(맥 + 옆 · 폰 보내기 쪽) */
+  const clipEl = !drill ? <ClipGhost bar active={!text.trim() && !todoBusy && (!phone || cinFocus)} tap={phone} onText={(t) => { setText((x) => joinFill(x, t)); taRef.current?.focus() }} onImage={(f) => void upload([f])} /> : null
   const sendEl = sendBtn
   const popEl = pop === 'mode' ? (vendOf() === 'codex'
     ? <div className="cpop modepop modepop-cx"><div className="h">권한 · Codex</div><div className="hint pend">Codex 세션은 권한 모드 대신 <b>샌드박스</b>를 써요 — 지금 «{cxSandbox}». 설정 › Codex 에서 바꿔요(모든 Codex 세션에 같이 적용).</div></div>
@@ -2541,8 +2543,6 @@ function Chat({ bot, go, oref, onOref, sessions, cur, items, loaded, phase = 're
         {popEl}
         {/* 폴더 개요 한 장의 [이 부분 묻기] — 붙은 덩이. 보내면 이 덩이의 줄이 내 말 아래 인용으로 간다(`core/overviewPage.withAskRef`) */}
         {oref ? <div className="oref" role="status"><Icon n="chev" size={9} /><b>{oref.title}</b><span>{oref.lines[0] ?? '비어 있는 덩이'}</span><button className="x" aria-label="붙인 덩이 떼기" title="떼기" onClick={() => onOref(null)}><Icon n="x" size={11} /></button></div> : null}
-        {/* TP-6 · 새로 복사한 글·그림을 흐린 칩으로(맥 앱) · 폰은 «클립보드에서 붙이기» 단추(누르면 iOS 붙여넣기 말풍선) — 입력칸이 비었을 때만 */}
-        {!drill ? <ClipGhost className="cg-chat" active={!text.trim() && !todoBusy && (!phone || cinFocus)} tap={phone} onText={(t) => { setText((x) => joinFill(x, t)); taRef.current?.focus() }} onImage={(f) => void upload([f])} /> : null}
         {todoBusy ? <div className="tload" role="status"><span className="tck">☐</span><b>{todoBusy}</b><span>✨ 프롬프트 만드는 중…</span></div> : null}
         {phone && attach.length ? <div className="achips">{attach.map((a) => <span key={a.rel} className={`achip ${a.uploading ? 'up' : ''}`} title={a.abs || a.name}>{a.thumb ? <img src={a.thumb} alt="" /> : <span className="ai"><Icon n={a.dir ? 'folder' : 'doc'} size={14} /></span>}{a.uploading ? <span className="ring"><Ring pct={a.pct ?? 0} size={16} stroke={2} /></span> : null}<span className="nm">{attName(a)}</span><button className="x" onClick={() => { if (a.thumb) URL.revokeObjectURL(a.thumb); setAttach((l) => l.filter((x) => x.rel !== a.rel)) }} title="빼기"><Icon n="x" size={11} /></button></span>)}</div> : null}
         {/* Q-1 (2026-09-19 Dave: «+ 하나만 있는 UX가 더 좋아 · 2스텝 안에 카메라/이미지첨부») — 📷 단추는 뺐다. 카메라·사진은 + 메뉴 첫 두 줄 */}
@@ -2550,8 +2550,8 @@ function Chat({ bot, go, oref, onOref, sessions, cur, items, loaded, phase = 're
         <div className={phone ? 'ctext' : 'crow'}>
           <InlineInput ref={taRef} placeholder={oref && !drill ? '이 부분에 대해 묻기…' : drill ? '원래 세션으로 보내요 — 이 안에는 직접 말을 걸 수 없어요' : cur && takeoverMode(cur) === 'fork' ? '여기 쓰면 새 세션으로 이어서 열려요' : running ? (touch ? '보내면 대기열에 들어가요' : `보내면 대기열에 들어가요 (${sendKey})`) : state === 'awaiting_input' ? '답을 기다리는 중 — 보내면 대기열에' : enterSends ? '메시지…  ⏎ 보내기 · ⇧⏎ 줄 바꿈 · / 스킬 · @ 파일' : '메시지…  / 스킬 · @ 파일'} value={text} chips={chipsByName} onChange={(t, c) => { setText(t); setCaret(c) }} onCaret={setCaret} onKeyDown={onKey} onFocus={() => { if (phone) { stickBottom(); setCinFocus(true) } }} onBlur={() => { if (phone) setTimeout(() => { if (document.activeElement !== taRef.current?.el()) setCinFocus(false) }, 250) }} onChipClick={(name) => { const a = attach.find((x) => attName(x) === name); if (a && !a.uploading && !a.dir) onFile(a.rel) }} onAdopt={adoptChips} />
         </div>
-        {phone ? <div className={`cright ${uploading ? 'dis' : ''}`}>{ringBtn}{sendEl}</div> : null}
-        {!phone ? <div className="cbar">{modeBtn}{plusBtn}{attach.length ? <span className="acount">첨부 {attach.length}개 · 봇이 읽어서 참고</span> : null}<span className="sp" />{modelBtn}{effortBtn}{ringBtn}{sendEl}</div> : null}
+        {phone ? <div className={`cright ${uploading ? 'dis' : ''}`}>{clipEl}{ringBtn}{sendEl}</div> : null}
+        {!phone ? <div className="cbar">{modeBtn}{plusBtn}{clipEl}{attach.length ? <span className="acount">첨부 {attach.length}개 · 봇이 읽어서 참고</span> : null}<span className="sp" />{modelBtn}{effortBtn}{ringBtn}{sendEl}</div> : null}
       </div>
       {!phone ? <div className="cfoot"><span className={`dot ${cur?.alive || running ? 'done' : 'none'}`} style={{ width: 5, height: 5 }} /><span>{cur?.hibernated && !running ? `${s.hostName} · 절전 (첫 답이 몇 초 늦어요)` : s.hostName}</span>{cur?.restartPending ? <span>· 턴이 끝나면 새 설정으로 재시작</span> : cur?.modeApplied === 'now' ? <span>· 권한 모드 바로 적용됨</span> : null}<span className="sp" />{uploading ? <span>올리는 중…</span> : null}</div> : null}
     </div>

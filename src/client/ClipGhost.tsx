@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Icon } from './FolderBot'
 
 /**
  * 🔴 **TP-6 · 클립보드 흐린 칩** (2026-12-08 Dave: «클립보드에 텍스트나 이미지가 있으면 불러오기 쉽게 채팅창 또는 할일 첨부 공간에
@@ -11,6 +12,9 @@ import { useEffect, useRef, useState } from 'react'
  * · **iPhone·브라우저**는 사람이 누르기 전에는 클립보드를 못 읽는다(WebKit 정책 — 제스처 + iOS «붙여넣기» 말풍선).
  *   그래서 «📋 클립보드에서 붙이기» 흐린 단추만 서고, 누르는 그 자리에서(기다림 없이) `navigator.clipboard.read()` 를 부른다.
  *   HTTPS 가 아닌 주소에서는 `navigator.clipboard` 가 없어 단추도 안 선다.
+ *
+ * 🔴 **채팅에서는 입력 상자 «안» 아랫줄에 선다**(`bar` · CB · 2026-12-20 Dave: «클립보드 위치가 기존의 메시지나 내용을 가려서 보기 안좋아»).
+ *   종전에는 상자 위에 떠 있어(absolute) 안내 문구·대화·대기 줄을 덮었다. ⛔ 자리 없이 띄우지 않는다. 검사 `test/clip-bar.mjs`.
  */
 
 export type ClipPeek = { kind: 'text'; text: string; cc: number } | { kind: 'image'; data: string; mime: string; cc: number } | { kind: 'secret'; cc: number } | { kind: 'empty'; cc: number }
@@ -66,11 +70,12 @@ export const canClip = (): boolean => !!bridge()?.clipPeek || !!(navigator.clipb
  * 흐린 칩 하나. `onText`·`onImage` 중 받는 것만 준다(할 일 사진 칸은 그림만).
  * `active` 가 false 면 엿보지 않는다(입력칸에 글이 있을 때 · 칸이 안 보일 때).
  */
-export function ClipGhost({ onText, onImage, active = true, tap = true, className = '' }: { onText?: (t: string) => void; onImage?: (f: File) => void; active?: boolean; /** 다리가 없을 때 «클립보드에서 붙이기» 단추를 세우나(맥 브라우저는 ⌘V 가 있어 안 세운다) */ tap?: boolean; className?: string }) {
+export function ClipGhost({ onText, onImage, active = true, tap = true, bar = false, className = '' }: { /** 채팅 입력 상자 아랫줄 모양 — 선 아이콘 · 짧은 말 */ bar?: boolean; onText?: (t: string) => void; onImage?: (f: File) => void; active?: boolean; /** 다리가 없을 때 «클립보드에서 붙이기» 단추를 세우나(맥 브라우저는 ⌘V 가 있어 안 세운다) */ tap?: boolean; className?: string }) {
   const want = { text: !!onText, image: !!onImage }
   const [peek, dismiss] = usePeek(want, active)
   const [err, setErr] = useState('')
   const b = bridge()
+  const ic = <span className="clg-ic">{bar ? <Icon n="clip" size={14} /> : '📋'}</span>
   // 맥 앱 — 미리 본 내용
   if (b?.clipPeek) {
     if (!peek || !active) return null
@@ -79,9 +84,9 @@ export function ClipGhost({ onText, onImage, active = true, tap = true, classNam
       else if (peek.kind === 'image') onImage?.(await dataUrlFile(peek.data, peek.mime))
       dismiss()
     }
-    return <span className={`clipg ${className}`} data-kind={peek.kind}>
+    return <span className={`clipg ${bar ? 'cg-bar' : ''} ${className}`} data-kind={peek.kind}>
       <button className="clg-use" onMouseDown={(e) => e.preventDefault()} onClick={() => void use()} title="방금 복사한 것을 붙여요">
-        {peek.kind === 'image' ? <img className="clg-th" src={peek.data} alt="" /> : <span className="clg-ic">📋</span>}
+        {peek.kind === 'image' ? <img className="clg-th" src={peek.data} alt="" /> : ic}
         <span className="clg-tx">{peek.kind === 'image' ? '방금 복사한 그림' : `«${peek.kind === 'text' ? peek.text.replace(/\s+/g, ' ').trim().slice(0, 28) : ''}${peek.kind === 'text' && peek.text.length > 28 ? '…' : ''}»`}</span>
         <span className="clg-go">붙이기</span>
       </button>
@@ -102,8 +107,8 @@ export function ClipGhost({ onText, onImage, active = true, tap = true, classNam
       setErr(onImage && !onText ? '클립보드에 그림이 없어요' : '붙일 것이 없어요')
     }).catch(() => setErr('클립보드를 못 읽었어요'))
   }
-  return <span className={`clipg tap ${className}`}>
-    <button className="clg-use" onMouseDown={(e) => e.preventDefault()} onClick={read}><span className="clg-ic">📋</span><span className="clg-go">클립보드에서 붙이기</span></button>
-    {err ? <small className="clg-err">{err}</small> : null}
+  return <span className={`clipg tap ${bar ? 'cg-bar' : ''} ${className}`}>
+    <button className="clg-use" onMouseDown={(e) => e.preventDefault()} onClick={read} aria-label={bar ? err || '클립보드에서 붙이기' : undefined}>{ic}<span className="clg-go">{bar ? err || '붙이기' : '클립보드에서 붙이기'}</span></button>
+    {err && !bar ? <small className="clg-err">{err}</small> : null}
   </span>
 }

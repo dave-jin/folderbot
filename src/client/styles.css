@@ -2605,9 +2605,18 @@ body:has(.app.kb) .tfull .tf-bar { padding-bottom:6px }   /* 키보드가 떠 �
 .tload { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 4px 10px; font-size: 12px; color: var(--t2) }
 .tload b { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .tload span:last-child { color: var(--t3); flex: none }
-/* TP-6 · 채팅 칸의 흐린 칩 — 입력칸 바로 위에 떠 있다(자리를 차지하지 않아 입력칸 높이가 그대로) */
 .clipg .clg-tx { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; max-width:260px; color:var(--t2) }
-.composer > .clipg.cg-chat { position:absolute; left:8px; bottom:100%; margin-bottom:6px; z-index:2; background:var(--bg); border-radius:8px }
+/* CB · 채팅의 클립보드 칩 — 입력 상자 안 아랫줄에 제 자리를 갖는다(2026-12-20 Dave «내용을 가려서 보기 안좋아»). 상자 높이는 그대로.
+   좁은 칸에서는 미리보기부터 빼고, 더 좁으면 «붙이기» 만 남긴다. ⛔ absolute 로 띄우지 않는다 — 위에는 안내 문구·대화·대기 줄이 있다 */
+.composer > .cbar { container:cbar / inline-size }
+.clipg.cg-bar { opacity:1; gap:0; height:26px; border-radius:6px; background:var(--sel); overflow:hidden }
+.cbar > .clipg.cg-bar { flex:0 1 auto; max-width:260px; margin-left:6px } .cbar > .clipg.cg-bar ~ .cbtn { flex:none }
+.clipg.cg-bar .clg-use { height:100%; padding:0 6px 0 8px; gap:6px; border:0; border-radius:0 }
+.clipg.cg-bar .clg-ic { width:auto; display:inline-flex } .clipg.cg-bar .clg-th { width:18px; height:18px }
+.clipg.cg-bar .clg-tx { color:var(--t3) } .clipg.cg-bar .clg-go { flex:none; color:var(--t) }
+@container cbar (max-width: 480px) { .clipg.cg-bar .clg-tx { display:none } }
+@container cbar (max-width: 380px) { .clipg.cg-bar .clg-ic, .clipg.cg-bar .clg-x { display:none } .cbar > .clipg.cg-bar { margin-left:2px } .clipg.cg-bar .clg-use { padding:0 8px } }
+.app.phone .cright .clipg.cg-bar { height:36px; border-radius:999px } .app.phone .cright .clipg.cg-bar .clg-use { padding:0 13px 0 11px; font-size:14px }
 
 /* FT · 집중 타이머 1판 (2026-12-18 Dave 카드 «집중 타이머 시작» · 목업 `03_디자인/2026-12-17_오늘-화면-목업`).
    채팅 위 띠 — 데스크톱은 머리줄 · 세션 줄 아래에 절대 위치로 붙고 높이를 `--fband` 로 알린다(본문 · 돌아가기 칩 · 고정 질문이 같이 내려간다).
