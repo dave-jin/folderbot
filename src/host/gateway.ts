@@ -481,8 +481,12 @@ export class Gateway {
     }
     if (p === '/api/usage' && m === 'GET') {
       // 봇별 내역 — 세션의 CLI 세션 id 가 곧 기록 파일 이름이다 (L)
+      // 🔴 봇 목록은 **한 번만** 만든다 (2026-12-20 맥미니 실측). `reg.bot()` 은 부를 때마다 `bots()` 를 새로 만들고,
+      //    `toBot()` 이 봇마다 `.bot.yml`·`CLAUDE.md`·`todo.md` 를 Dropbox 에서 확인한다. 세션 709개마다 그걸 했더니
+      //    `/api/usage` 한 번이 이벤트 루프를 **1.05초** 막았다 — 화면들이 2~3초마다 물어서 호스트가 쉬지 않고 멈췄다.
+      const botsById = new Map(reg.bots().map((b) => [b.id, b]))
       const bySid = new Map<string, { botId: string; name: string }>()
-      for (const r of h.sessions.all()) if (r.cliSessionId) { const b = reg.bot(r.botId); bySid.set(r.cliSessionId, { botId: r.botId, name: b?.displayName ?? b?.name ?? r.botId }) }
+      for (const r of h.sessions.all()) if (r.cliSessionId) { const b = botsById.get(r.botId); bySid.set(r.cliSessionId, { botId: r.botId, name: b?.displayName ?? b?.name ?? r.botId }) }
       // BD · 실제 요금제 한도 — CLI 에게 물어 둔 값(오래됐으면 뒤에서 새로 묻는다 · 기다리지 않는다)
       return json(200, { ...(await usageReport(Date.now(), (sid) => bySid.get(sid), planNow(h.sessions.bin))), hook: hookState().installed })
     }
