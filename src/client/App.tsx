@@ -2813,7 +2813,7 @@ function Item({ it, bot, items, onFile, onReveal, onDrill, state, say, isLastAss
     /* ON · 폴더 봇에게 맡긴 일은 작업 카드로 — 맡긴 세션의 지금 상태 · 걸린 승인을 카드 안에서 바로(한 줄기 오케스트레이터 · 2026-12-03) */
     case 'tool': return isBotSend(it) ? <TaskCard it={it} later={laterSends(items).has(it.id)} fromSid={sid} perm={(p, s2) => <PermCard p={p} sid={s2} />} /> : askDoneOf(it) ? <AskDone it={it} /> : <ToolLine it={it} onFile={onFile} base={bot.abs} />
     /* ON · 압축 경계는 구분선 — 앞 대화는 위에 그대로, 봇의 기억만 요약됐다 */
-    case 'system': return isCompactLine(it) ? <CompactLine /> : <div className="meta"><span className="tx">{it.text}</span></div>
+    case 'system': return isCompactLine(it) ? <CompactLine /> : <div className={`meta ${it.text.includes('\n') ? 'many' : ''}`}><span className="tx">{it.text}</span></div>   /* AO · 줄바꿈이 든 안내(끊긴 질문)는 자르지 않는다 */
     case 'subagent': {
       /**
        * 🔴 **EA · 카드에서 멈추고, 결과는 자르지 않는다** (2026-11-11). 종전에는 결과를 300자에서 잘랐고(그 뒤를 볼 길이 없었다)

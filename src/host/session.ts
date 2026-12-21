@@ -30,7 +30,7 @@ import { askAdd, askClose, askSeen, type AskMark } from '../core/askMark'
 import { atomicWrite, dataDir, ensureDir } from './paths'
 import { rewindPoint } from '../core/rewind'
 import { slashCommands } from './slash'
-import { CUT_TURN_NOTE, cutTurnAtLoad } from '../core/cutTurn'
+import { cutAskNote, CUT_TURN_NOTE, cutTurnAtLoad } from '../core/cutTurn'
 import { mark } from './slow'
 import { askEcho, askResultText, type AskAnnotation } from '../core/askPreview'
 import { agentIdIn, applyTaskLine, bgRunCount, closeRunningTasks, startAgentTask, upsertTask, type BgTask } from '../core/bgTasks'
@@ -1263,7 +1263,11 @@ export class SessionManager extends EventEmitter {
       this.clearApprovals(r.id)   // EB · 워커가 없으면 기다리는 요청도 없다
       if (r.modeApplied) r.modeApplied = undefined
       if (w.cliSessionId) r.cliSessionId = w.cliSessionId
+      // AO · 카드가 걸린 채 끝났다 — 카드는 워커와 함께 사라지니 무엇을 물었는지 글로 남긴다
+      const cutAsks = r.state === 'awaiting_input' && w instanceof ClaudeWorker ? [...w.pending.values()] : []
       for (const it of closeOpenItems(r.items, 'exit')) this.push(r, it, true)
+      if (cutAsks.length) this.push(r, { id: itemId('s'), t: Date.now(), kind: 'system', text: cutAskNote(cutAsks) })
+      r.activity = undefined; r.inflight = undefined; r.stopping = undefined   // 워커가 없으면 하던 일도 멈추는 중도 없다
       { const c = closeRunningTasks(r.tasks ?? [], Date.now(), '세션이 끝나 중단됨'); this.tasksChanged(r, c.tasks, c.changed) }   // EA · 워커와 함께 끝난 맡긴 일
       this.streaming.delete(r.id); this.thinking.delete(r.id); this.thinkSent.delete(r.id); this.thinkShown.delete(r.id)
       if (code !== 0 && code !== 143 && code !== 137 && code !== null) {
@@ -1682,7 +1686,10 @@ export class SessionManager extends EventEmitter {
   /** 멈추기 — `human` 이면 대기 말을 붙잡고(CL-1) 멈춘 자리를 적는다. 쉬는 세션에는 아무 일도 안 한다 */
   interrupt(r: SessionRec, human = false): void {
     if (human && (r.state === 'running' || r.state === 'awaiting_input')) { r.held = true; r.stopped = { at: Date.now() }; r.stopping = true; this.persist(r); this.emit('sessions', r.botId) }
-    this.workers.get(r.id)?.interrupt()
+    const w = this.workers.get(r.id)
+    // AO · 멈출 워커가 없는데 상태만 살아 있으면 여기서 푼다 — 멈춤을 받을 상대가 없어 «끝났다» 가 영영 안 온다
+    if (!w && (r.state === 'running' || r.state === 'awaiting_input')) { r.activity = undefined; r.inflight = undefined; r.stopping = undefined; this.setState(r, { kind: 'process_exited', code: null }); this.emit('sessions', r.botId); return }
+    w?.interrupt()
   }
   /**
    * 🔴 **CL-1 B · 고쳐 다시 = 되감기** — 멈춘 말 **직전**으로 대화를 갈라 고친 말을 보낸다(Claude 웹의 «프롬프트 편집»).

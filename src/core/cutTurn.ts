@@ -22,3 +22,19 @@ export function cutTurnAtLoad(r: { state: SessionState; activity?: string; turnS
   if (!at || now - at > CUT_WINDOW_MS) return 'quiet'
   return 'note'
 }
+
+/**
+ * AO · 답을 기다리던 중에 세션이 끝났을 때 대화에 남기는 줄 — 카드는 워커와 함께 사라지므로 **무엇을 물었는지**를 글로 남긴다.
+ * 사람이 글로 답하면 `--resume` 으로 이어진다. 질문이 아니라 허용 요청이었으면 무엇을 하려던 것인지만 말한다.
+ */
+export function cutAskNote(pending: { ask?: boolean; displayName: string; input: Record<string, unknown> }[]): string {
+  const lines: string[] = []
+  for (const p of pending) {
+    if (!p.ask) { lines.push(`· 허용을 기다리던 일: ${p.displayName}`); continue }
+    for (const q of Array.isArray(p.input.questions) ? p.input.questions as { question?: unknown; options?: { label?: unknown }[] }[] : []) {
+      const opts = (Array.isArray(q.options) ? q.options : []).map((o) => String(o?.label ?? '')).filter(Boolean)
+      lines.push(`· ${String(q.question ?? '')}${opts.length ? `\n  고를 것: ${opts.join(' / ')}` : ''}`)
+    }
+  }
+  return ['답을 기다리던 중에 세션이 끊겨 카드가 닫혔어요 — 아래에 글로 답해 주시면 이어서 할게요.', ...lines].join('\n')
+}
