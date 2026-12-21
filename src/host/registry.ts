@@ -572,7 +572,8 @@ export class Registry extends EventEmitter {
       const dir = join(this.root, ib)
       if (!existsSync(dir)) continue
       for (const name of readdirSync(dir)) {
-        if (name.startsWith('.')) continue
+        // DY · Inbox 의 todo.md 는 «오늘» 이 쓰는 할 일 파일이다 — 정리할 것으로 세지 않는다
+        if (name.startsWith('.') || name === 'todo.md' || name === 'todo-past.md' || name === 'todo.assets') continue
         const abs = join(dir, name)
         try { const st = statSync(abs); out.push({ rel: `${ib}/${name}`, name, dir: st.isDirectory(), mtime: st.mtimeMs }) } catch { /* skip */ }
       }

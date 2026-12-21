@@ -14,6 +14,7 @@ import { spawn } from 'node:child_process'
 function spawnZip(cwd: string, name: string) { return spawn('zip', ['-r', '-q', '-', name, '-x', '*/.*', '.*'], { cwd }) }
 import type { Frame, PermissionMode, RoutineDef } from '../core/types'
 import { isPermMode } from '../core/permPolicy'
+import { DUE_RE, dueText, ymd } from '../core/due'
 import { approvalTimeoutMin } from '../core/approvalTimeout'
 import { stripRuntime } from '../core/types'
 import { diffRoutines } from '../core/routineBoard'
@@ -36,6 +37,7 @@ import { contextConfigBody } from '../core/contextConfig'
 import { bearer, mcpGate } from './mcpAuth'
 import { readTokenEnv } from './wake'
 import { ASK_MAX_OPEN } from './ask'
+import { DayError } from './day'
 import { askTimeoutSec } from '../core/askCli'
 import { isoLocal } from '../core/fbmf'
 import { handoffLine, presetOf } from '../core/bridgeView'
@@ -513,7 +515,7 @@ export class Gateway {
       if (act === 'start') {
         if (b.tier === 'phone') return json(400, { error: '집중은 맥에서 시작해요 — 폰에서는 남은 시간을 보고 멈출 수 있어요' })
         if (h.focus.get()) return json(409, { error: '이미 집중 중이에요 — 지금 것을 끝내고 시작해 주세요', focus: h.focus.get() })
-        const bot = reg.bot(String(b.botId ?? '')); if (!bot) return json(404, { error: '폴더를 찾지 못했어요' })
+        const bot = h.day.place(String(b.botId ?? '')); if (!bot) return json(404, { error: '폴더를 찾지 못했어요' })   // DY · Inbox 의 일도 집중할 수 있다
         const it = readTodo(bot.abs).find((t) => t.line === Number(b.line))
         if (!it || it.done || (typeof b.title === 'string' && it.title !== b.title)) return json(409, { error: '할 일 목록이 그사이 바뀌었어요 — 다시 읽었어요' })
         return json(200, { focus: h.focus.start(bot.id, it.line, it.title) })
@@ -526,15 +528,54 @@ export class Gateway {
         const r = h.focus.pick(choice); if (!r) return json(409, { error: '지금은 고를 때가 아니에요', focus: h.focus.get() })
         let note = ''
         if (r.completeTodo) {
-          const bot = reg.bot(r.botId)
+          const bot = h.day.place(r.botId)
           // 줄 번호는 밀릴 수 있다 — 같은 줄이 같은 제목이면 그 줄, 아니면 제목이 같은 안 끝난 줄 하나
           const list = bot ? readTodo(bot.abs) : []
           const it = list.find((t) => t.line === r.record.line && t.title === r.record.title && !t.done) ?? list.find((t) => t.title === r.record.title && !t.done)
-          if (bot && it) { const items = todoToggle(bot.abs, it.line, true); h.broadcast({ ev: 'todo', botId: bot.id, items }) } else note = '할 일을 찾지 못해 완료 표시는 못 했어요'
+          if (bot && it) { h.day.done(bot.id, it.line, it.title, true) } else note = '할 일을 찾지 못해 완료 표시는 못 했어요'
         }
-        return json(200, { focus: r.t, min: r.record.min, note })
+        // DY · 폴더가 이어진 습관에 집중한 시간이 저절로 더해진다
+        const habits = h.day.focused(r.botId, r.record.min)
+        return json(200, { focus: r.t, min: r.record.min, note, habits })
       }
       return json(400, { error: 'act 는 start · stop · pick · skiprest 중 하나예요' })
+    }
+    /**
+     * DY · «오늘» (2026-12-21) — 읽기는 한 번에 다(할 일 · 제안 · 습관 · 일정), 고치기는 act 하나로. 답에는 늘 고친 뒤의 «오늘» 이 온다.
+     * 할 일의 정본은 폴더마다의 todo.md 그대로다(`host/day.ts`). 줄이 그사이 바뀌었으면 409.
+     */
+    if (p === '/api/today' && m === 'GET') return json(200, h.day.data())
+    if (p === '/api/today/cal' && m === 'GET') {
+      try { return json(200, { accounts: await h.day.gcal.accounts() }) } catch (e) { h.log(`캘린더 계정 읽기 실패: ${(e as Error).message}`); return json(200, { accounts: [], error: '캘린더 계정을 못 읽었어요' }) }
+    }
+    if (p === '/api/today' && m === 'POST') {
+      const b = await body(); const D = h.day; let note = ''
+      const s = (k: string) => (typeof b[k] === 'string' ? (b[k] as string) : ''); const line = Number(b.line), today = ymd(new Date())
+      try {
+        switch (String(b.act ?? '')) {
+          case 'add': { const r = D.add(s('text'), s('to') || undefined, s('qid').slice(0, 64)); note = r.sched === today ? '' : `${dueText(r.sched)} 할 일로 적었어요`; break }
+          case 'plan': {
+            const day = b.day === null ? null : s('day'); const at = b.at === null || b.at === undefined ? null : Number(b.at)
+            if (day !== null && !DUE_RE.test(day)) return json(400, { error: '날짜를 못 읽었어요' })
+            if (at !== null && !(Number.isInteger(at) && at >= 0 && at < 1440)) return json(400, { error: '시각을 못 읽었어요' })
+            D.plan(s('botId'), line, s('title'), day, at); break
+          }
+          case 'done': D.done(s('botId'), line, s('title'), b.on !== false); break
+          case 'accept': D.accept(s('botId'), line, s('title'), today); break
+          case 'drop': D.drop(s('botId'), line, s('title')); break
+          case 'assign': note = `${D.assign(line, s('title'), s('to'))} 로 옮겼어요`; break
+          case 'habit': D.habitLog(s('name'), Number(b.n)); break
+          case 'habit-add': D.habitAdd(s('text')); break
+          case 'cal': {
+            if (b.on === false) { D.gcal.disconnect(); break }
+            const acc = await D.gcal.accounts(); if (!acc.includes(s('account'))) return json(400, { error: '그 계정을 찾지 못했어요' })
+            D.gcal.connect(s('account')); break
+          }
+          case 'cal-refresh': await D.gcal.refresh(today); break
+          default: return json(400, { error: 'act 를 모르겠어요' })
+        }
+      } catch (e) { if (e instanceof DayError) return json(e.status, { error: e.message, today: D.data() }); throw e }
+      return json(200, { today: D.data(), note })
     }
     if (p === '/api/state') {
       const tn = await tailnetInfoCached()
@@ -627,7 +668,7 @@ export class Gateway {
         const all = readTodo(b.abs).filter((t) => !t.done)
         const open = all.filter((t) => !t.proposed)
         return { botId: b.id, name: b.name, open: open.length, proposed: all.length - open.length, next: open[0] ? { line: open[0].line, title: open[0].title } : null,
-          ...(full ? { items: open.map((t) => ({ line: t.line, title: t.title, desc: t.desc, by: t.by, ...(t.due ? { due: t.due } : {}), ...(t.ak ? { ak: t.ak } : {}) })), ak: ak?.[b.rel] ?? null } : {}) }
+          ...(full ? { items: open.map((t) => ({ line: t.line, title: t.title, desc: t.desc, by: t.by, ...(t.due ? { due: t.due } : {}), ...(t.sched ? { sched: t.sched } : {}), ...(t.ak ? { ak: t.ak } : {}) })), ak: ak?.[b.rel] ?? null } : {}) }
       }).filter((r) => r.open > 0 || r.proposed > 0)
       return json(200, { open: rows.reduce((n, r) => n + r.open, 0), rows, ...(full ? { items: true, akLive: !!ak } : {}) })
     }

@@ -37,7 +37,7 @@ export const BOARD_FILTER_LABEL: Record<BoardFilter, string> = { all: '전체', 
 /** 폴더마다 처음에 펴 두는 줄 수 — 나머지는 «더 보기 N» */
 export const BOARD_PEEK = 3
 
-export interface BoardItem { line: number; title: string; desc: string; by: 'me' | 'bot'; due?: string; ak?: string }
+export interface BoardItem { line: number; title: string; desc: string; by: 'me' | 'bot'; due?: string; /** DY · 할 날 */ sched?: string; ak?: string }
 export interface BoardRow<B> { bot: B; items: BoardItem[]; total: number }
 
 /**

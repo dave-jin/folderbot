@@ -19,6 +19,7 @@ import { Notifier } from './notify'
 import { type HostConfig, absRoot, atomicWrite, dataDir, saveConfig } from './paths'
 import { DraftStore } from './drafts'
 import { FocusStore } from './focusStore'
+import { DayService } from './day'
 import { McpAuth } from './mcpAuth'
 import { BridgeHub, type Incoming } from './bridge'
 import { INTERRUPTED_REASON, RunLog } from './runs'
@@ -68,6 +69,8 @@ export class Host {
   readonly drafts = new DraftStore(dataDir())
   /** FT · 집중 타이머 — 호스트 하나가 하나만 든다(`host/focusStore.ts`) */
   readonly focus: FocusStore
+  /** DY · «오늘» — 할 날 · 시각 · 습관 · 구글 캘린더(`host/day.ts`) */
+  readonly day: DayService
   readonly notifier: Notifier
   readonly routines: Routines
   /** BT · 로컬 MCP 세션 토큰 */
@@ -123,11 +126,13 @@ export class Host {
     this.registry = new Registry(absRoot(cfg))
     this.notifier = new Notifier(cfg)
     this.notifier.onEvent = (n) => this.broadcast({ ev: 'notify', n })
-    this.focus = new FocusStore({ dataDir: dataDir(), host: () => hostname(), botAbs: (id) => this.registry.bot(id)?.abs ?? null, log: (m) => this.log(m),
+    this.day = new DayService({ root: this.registry.root, dataDir: dataDir(), host: () => hostname(), bots: () => this.registry.bots(), inboxRel: () => this.registry.rules.roles.inbox[0],
+      broadcast: (f) => this.broadcast(f), noteTitle: (id, t) => this.noteTodoTitle(id, t), log: (m) => this.log(m) })
+    this.focus = new FocusStore({ dataDir: dataDir(), host: () => hostname(), botAbs: (id) => this.day.recordAbs(id), log: (m) => this.log(m),
       onChange: (t, why) => {
         this.broadcast({ ev: 'focus', focus: t })
         // 끝을 알린다 — 맥 배너만(폰 푸시는 «확인해 주세요» 만 · 10/19 결정). 폰은 화면에서 남은 시간과 세 단추를 본다
-        if (why === 'end' && t) this.notifier.emit('todo', t.botId, '25분 끝났어요', `${t.title} — 끝남 · 한 번 더 · 여기까지 중에 골라 주세요`)
+        if (why === 'end' && t) this.notifier.emit('todo', this.registry.bot(t.botId) ? t.botId : ORCH_ID, '25분 끝났어요', `${t.title} — 끝남 · 한 번 더 · 여기까지 중에 골라 주세요`)
         if (why === 'rest-end') this.notifier.emit('todo', ORCH_ID, '다 쉬었어요', '다음 할 일을 골라 25분 시작해 보세요')
         if (why === 'again' && t) this.notifier.emit('todo', t.botId, '다시 25분', t.title)
       } })

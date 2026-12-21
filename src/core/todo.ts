@@ -8,7 +8,7 @@ export const isDoneSection = (s: string): boolean => /^(완료|done|completed)/i
 const BOT_MARK = /\s*<!--\s*bot\s*-->\s*$/
 /**
  * 줄 끝 표식 — 보이는 마감(`📅 날짜` · CK-1)과 보이지 않는 주석들(`<!-- ak:ID -->` 짝 · `<!-- bot -->`/`<!-- bot:proposed -->` 주인).
- * 쓰는 차례는 늘 `본문 📅 날짜 <!-- ak:ID --> <!-- bot -->` 이고, 읽을 때는 주석 차례를 따지지 않는다(사람이 옵시디언에서 옮겨 적어도 읽힌다).
+ * 쓰는 차례는 늘 `본문 📅 마감 ⏳ 할 날 ✅ 끝낸 날 <!-- at --> <!-- gcal --> <!-- ak:ID --> <!-- bot -->` 이고, 읽을 때는 주석 차례를 따지지 않는다(사람이 옵시디언에서 옮겨 적어도 읽힌다).
  */
 export interface LineMeta {
   by: TodoItem['by']; due?: string; ak?: string; proposed?: boolean; /** 제안한 날(`<!-- bot:proposed YYYY-MM-DD -->`) — 7일 지난 제안을 접는다 */ proposedAt?: string
@@ -16,25 +16,36 @@ export interface LineMeta {
   note?: string
   /** TP-7 · 끝낸 날 — `✅ YYYY-MM-DD`(옵시디언 Tasks 표기). 끝난 지 30일 넘은 줄을 todo-past.md 로 접는 근거 */
   doneAt?: string
+  /** DY · 할 날 `⏳ YYYY-MM-DD` · 그날의 시각 `<!-- at:HH:MM -->` · 구글 캘린더 시간 칸 `<!-- gcal:ID -->` */
+  sched?: string
+  at?: string
+  gcal?: string
 }
 const TAIL_NOTE = /\s*<!--\s*([^>]*?)\s*-->\s*$/
 const TAIL_DUE = /\s*📅\s*(\d{4}-\d{2}-\d{2})\s*$/
 const TAIL_DONE = /\s*✅\s*(\d{4}-\d{2}-\d{2})\s*$/
+/** ⏳(U+23F3) 뒤에 글꼴 표시자(U+FE0F)가 붙어 오기도 한다 — 폰 자판이 그렇게 넣는다 */
+const TAIL_SCHED = /\s*⏳\uFE0F?\s*(\d{4}-\d{2}-\d{2})\s*$/u
+export const AT_RE = /^([01]\d|2[0-3]):[0-5]\d$/
 export function splitMeta(body: string): { text: string; meta: LineMeta } {
   const meta: LineMeta = { by: 'me' }
   let t = body
   // ⚠ 📅 가 표식 뒤에 와도 읽는다 — 옵시디언 Tasks 는 줄 맨 끝에 📅 를 붙인다(리뷰 10/16: 그때 짝 표식을 잃고 Akiflow 에 두 벌이 생겼다)
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < 10; i++) {
     const d = !meta.due ? TAIL_DUE.exec(t) : null
     if (d) { meta.due = d[1]; t = t.slice(0, d.index); continue }
     const dn = !meta.doneAt ? TAIL_DONE.exec(t) : null
     if (dn) { meta.doneAt = dn[1]; t = t.slice(0, dn.index); continue }
+    const sc = !meta.sched ? TAIL_SCHED.exec(t) : null
+    if (sc) { meta.sched = sc[1]; t = t.slice(0, sc.index); continue }
     const m = TAIL_NOTE.exec(t); if (!m) break
     const v = m[1].trim()
     if (v === 'bot') meta.by = 'bot'
     else if (/^bot:proposed(\s+\d{4}-\d{2}-\d{2})?$/.test(v)) { meta.by = 'bot'; meta.proposed = true; const d = v.slice(12).trim(); if (d) meta.proposedAt = d }
     else if (/^ak:\S+$/.test(v)) meta.ak = v.slice(3)
     else if (/^note:[a-z0-9-]+$/i.test(v)) meta.note = v.slice(5)
+    else if (v.startsWith('at:') && AT_RE.test(v.slice(3))) meta.at = v.slice(3)
+    else if (/^gcal:[A-Za-z0-9_-]+$/.test(v)) meta.gcal = v.slice(5)
     else break                                   // 모르는 주석은 본문으로 둔다
     t = t.slice(0, m.index)
   }
@@ -61,7 +72,7 @@ function stampProposed<T extends Partial<LineMeta>>(m: T, was?: boolean): T {
   return m.proposedAt || was ? m : { ...m, proposedAt: ymd(new Date()) }
 }
 export function metaTail(meta: Partial<LineMeta>): string {
-  return `${meta.due ? ` 📅 ${meta.due}` : ''}${meta.doneAt ? ` ✅ ${meta.doneAt}` : ''}${meta.ak ? ` <!-- ak:${meta.ak} -->` : ''}${meta.note ? ` <!-- note:${meta.note} -->` : ''}${meta.by === 'bot' ? (meta.proposed ? ` <!-- bot:proposed${meta.proposedAt ? ` ${meta.proposedAt}` : ''} -->` : ' <!-- bot -->') : ''}`
+  return `${meta.due ? ` 📅 ${meta.due}` : ''}${meta.sched ? ` ⏳ ${meta.sched}` : ''}${meta.doneAt ? ` ✅ ${meta.doneAt}` : ''}${meta.at ? ` <!-- at:${meta.at} -->` : ''}${meta.gcal ? ` <!-- gcal:${meta.gcal} -->` : ''}${meta.ak ? ` <!-- ak:${meta.ak} -->` : ''}${meta.note ? ` <!-- note:${meta.note} -->` : ''}${meta.by === 'bot' ? (meta.proposed ? ` <!-- bot:proposed${meta.proposedAt ? ` ${meta.proposedAt}` : ''} -->` : ' <!-- bot -->') : ''}`
 }
 
 /** `- [ ] 제목: 설명 <!-- bot -->` 줄들을 읽는다. 중첩은 평평하게. 각 줄에 위쪽 `## 제목`(절)을 붙인다. */
@@ -78,7 +89,7 @@ export function parseTodo(md: string): TodoItem[] {
     const c = body.indexOf(':')
     const title = c > 0 ? body.slice(0, c).trim() : body
     const desc = c > 0 ? body.slice(c + 1).trim() : ''
-    out.push({ line: i, done: m[2] !== ' ', title, desc, by: meta.by, section, ...(meta.due ? { due: meta.due } : {}), ...(meta.ak ? { ak: meta.ak } : {}), ...(meta.proposed ? { proposed: true, ...(meta.proposedAt ? { proposedAt: meta.proposedAt } : {}) } : {}), ...(meta.note ? { note: meta.note } : {}), ...(meta.doneAt ? { doneAt: meta.doneAt } : {}) })
+    out.push({ line: i, done: m[2] !== ' ', title, desc, by: meta.by, section, ...(meta.due ? { due: meta.due } : {}), ...(meta.ak ? { ak: meta.ak } : {}), ...(meta.proposed ? { proposed: true, ...(meta.proposedAt ? { proposedAt: meta.proposedAt } : {}) } : {}), ...(meta.note ? { note: meta.note } : {}), ...(meta.doneAt ? { doneAt: meta.doneAt } : {}), ...(meta.sched ? { sched: meta.sched } : {}), ...(meta.at ? { at: meta.at } : {}), ...(meta.gcal ? { gcal: meta.gcal } : {}) })
   })
   return out
 }

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Modal, Seg } from './Modal'
 import { botDueChip } from '../core/botName'
-import { dueChipOf, dueText } from '../core/due'
+import { dueChipOf, dueText, ymd } from '../core/due'
 import { BOARD_FILTER_LABEL, BOARD_PEEK, boardRows, folderGroup, type BoardFilter, type BoardItem, type FolderGroup } from '../core/home'
 import type { Bot, SessionInfo } from '../core/types'
 import { api } from './api'
@@ -45,6 +45,13 @@ export function TodoBoard({ onClose, onTodo, say }: { onClose: () => void; onTod
     setBusy(k)
     try { await api(`/bots/${botId}/todo/toggle`, { body: { line: t.line, done: true, title: t.title } }); say(`«${t.title}» 완료`) } catch (e) { say(errText('완료로 못 바꿨어요', e)) } finally { await load(); setBusy('') }
   }
+  /** DY · 오늘 할 일로 — 할 날을 오늘로 적는다. 이미 오늘이거나 지난 할 날이면 단추 대신 «오늘» 이라고 적는다 */
+  const today = ymd(new Date())
+  const toToday = async (botId: string, t: BoardItem) => {
+    if (busy) return
+    setBusy(`${botId}:${t.line}`)
+    try { await api('/today', { body: { act: 'plan', botId, line: t.line, title: t.title, day: today, at: null } }); say(`«${t.title}» 을 오늘 할 일로 넣었어요`) } catch (e) { say(errText('오늘로 못 넣었어요', e)) } finally { await load(); setBusy('') }
+  }
   const open = (botId: string) => { onClose(); onTodo(botId) }
   /* 거르기는 하나만 켜지는 것이라 세그먼트로 (2026-11-13 · 부품 넷 «고르기») — 종전의 알약은 여럿을 함께 켜는 거르개(세션 정리)와 같은 모양이었다 */
   return <Modal size="m" cls="board" grip raw title="할 일" sub={data ? `열린 ${data.open} · 폴더 ${folders}` : ''} onClose={onClose}>
@@ -72,6 +79,7 @@ export function TodoBoard({ onClose, onTodo, say }: { onClose: () => void; onTod
             <span className="tt">{t.title}</span>
             {dc ? <span className={`duec sm ${dc.tone}`} title={`${dueText(t.due!)} 마감`}>{dc.text}</span> : null}
             {t.by === 'bot' ? <span className="bt" title="봇이 남긴 줄">봇</span> : null}
+            {t.sched && t.sched <= today ? <span className="td-day">오늘</span> : <button className="btn sm td-day" onClick={(e) => { e.stopPropagation(); void toToday(bot.id, t) }}>오늘로</button>}
           </div> })}
           {items.length > BOARD_PEEK ? <button className="more" onClick={() => setMore((x) => { const n = new Set(x); if (n.has(bot.id)) n.delete(bot.id); else n.add(bot.id); return n })}>{all ? '접기' : `더 보기 ${items.length - BOARD_PEEK}`}</button> : null}
         </div>

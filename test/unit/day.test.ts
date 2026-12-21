@@ -1,0 +1,89 @@
+import { describe, expect, it } from 'vitest'
+import { busyOf, clashes, freeSlots, gridWindow, layoutCols, looseOf, nextDay, nowTodo, onDay, readAdd, readDesc, toDayTodo, type DayTodo } from '../../src/core/day'
+import { parseTodo, setMetaLine } from '../../src/core/todo'
+
+const D = '2026-12-21'
+const todo = (o: Partial<DayTodo>): DayTodo => ({ botId: 'a', folder: 'A', line: 0, title: 't', desc: '', memo: '', min: 25, first: '', done: false, ...o })
+
+describe('DY · 할 일 줄의 할 날 · 시각 표식', () => {
+  it('할 날 · 시각 · 캘린더 표식을 읽고, 다시 쓰면 같은 줄이 된다', () => {
+    const l = '- [ ] 강의안: 다듬기 — 약 40분 📅 2026-12-24 ⏳ 2026-12-21 <!-- at:14:00 --> <!-- gcal:abc123 --> <!-- ak:x1 -->'
+    const [t] = parseTodo(l)
+    expect(t).toMatchObject({ title: '강의안', desc: '다듬기 — 약 40분', due: '2026-12-24', sched: D, at: '14:00', gcal: 'abc123', ak: 'x1' })
+    expect(setMetaLine(l, t.line, {})).toBe(l)
+  })
+  it('시각을 떼면 시각과 캘린더 표식만 사라진다', () => {
+    const l = '- [ ] 강의안: 다듬기 ⏳ 2026-12-21 <!-- at:14:00 --> <!-- gcal:abc123 -->'
+    expect(setMetaLine(l, 0, { at: undefined, gcal: undefined })).toBe('- [ ] 강의안: 다듬기 ⏳ 2026-12-21')
+  })
+  it('할 날이 없는 옛 줄은 한 글자도 안 바뀐다', () => {
+    for (const l of ['- [ ] 가: 나 📅 2026-12-24 <!-- ak:x --> <!-- bot -->', '- [x] 가 ✅ 2026-12-20', '- [ ] 가 🔁 every week']) expect(setMetaLine(l, 0, {})).toBe(l)
+  })
+})
+
+describe('DY · 오늘 서는 일', () => {
+  const t = (o: object) => ({ done: false, ...o }) as Parameters<typeof onDay>[0]
+  it('할 날이 마감을 이긴다 — 내일로 미루면 마감이 지났어도 오늘 안 뜬다', () => {
+    expect(onDay(t({ due: '2026-12-20' }), D)).toBe(true)
+    expect(onDay(t({ due: '2026-12-20', sched: '2026-12-22' }), D)).toBe(false)
+    expect(onDay(t({ sched: '2026-12-19' }), D)).toBe(true)
+    expect(onDay(t({}), D)).toBe(false)
+    expect(onDay(t({}), D, true)).toBe(true)
+  })
+  it('제안은 안 서고, 끝낸 것은 오늘 끝낸 것만 남는다', () => {
+    expect(onDay(t({ due: D, proposed: true }), D)).toBe(false)
+    expect(onDay(t({ due: D, done: true, doneAt: D }), D)).toBe(true)
+    expect(onDay(t({ due: '2026-12-20', done: true, doneAt: '2026-12-20' }), D)).toBe(false)
+  })
+  it('설명에서 분과 첫 행동을 읽는다', () => {
+    expect(readDesc('초안 다듬기 — 약 40분 · 첫 행동: 파일 열기')).toEqual({ min: 40, first: '파일 열기', memo: '초안 다듬기' })
+    expect(readDesc('약 1시간 반 · 자료')).toMatchObject({ min: 90, memo: '자료' })
+    expect(readDesc('')).toEqual({ min: 25, first: '', memo: '' })
+  })
+  it('지난 날의 시각은 오늘 시간표에 쓰지 않는다', () => {
+    const [x] = parseTodo('- [ ] 가 ⏳ 2026-12-20 <!-- at:14:00 -->')
+    expect(toDayTodo(x, 'a', 'A', D).at).toBeUndefined()
+  })
+  it('지금 할 일은 시각이 된 일 · 마감 차례 · 뒤에 잡은 일 순이고, 다른 일 보기는 끝에서 처음으로 돈다', () => {
+    const l = [todo({ title: '다', due: '2026-12-25' }), todo({ title: '나', due: D }), todo({ title: '가', at: 600 }), todo({ title: '끝', done: true, at: 500 })]
+    expect([0, 1, 2, 3].map((i) => nowTodo(l, 600, i)!.title)).toEqual(['가', '나', '다', '가'])
+    expect([0, 1, 2].map((i) => nowTodo(l, 480, i)!.title)).toEqual(['나', '다', '가'])   // 두 시간 뒤 일은 아직 «지금» 이 아니다
+    expect(looseOf(l).map((x) => x.title)).toEqual(['나', '다'])
+    expect(nowTodo([], 600)).toBeNull()
+  })
+})
+
+describe('DY · 빈 시간과 시간표', () => {
+  const ev = (from: number, to: number, o = {}) => ({ id: `${from}`, title: 'e', from, to, ...o })
+  it('빈 자리마다 하나씩, 지금 뒤로만', () => {
+    const busy = busyOf([todo({ at: 600, min: 60 })], [ev(780, 840), ev(0, 0, { allDay: true }), ev(900, 1100, { free: true })])
+    expect(freeSlots(busy, 30, 9 * 60 + 7)).toEqual([555, 660, 840])
+    expect(freeSlots([], 25, 21 * 60)).toEqual([])
+    expect(clashes(busy, 570, 30)).toBe(false); expect(clashes(busy, 571, 30)).toBe(true)
+  })
+  it('옮기는 줄 자신은 막는 것으로 세지 않는다', () => {
+    expect(busyOf([todo({ at: 600, line: 3 })], [], { botId: 'a', line: 3 })).toEqual([])
+  })
+  it('겹치면 나란히, 넘치면 묶는다 — 빠지는 것이 없다', () => {
+    const items = Array.from({ length: 5 }, (_, i) => ev(600, 660, { id: `x${i}` }))
+    const r = layoutCols(items, 20, 3)
+    expect(r.placed.map((p) => p.col)).toEqual([0, 1]); expect(r.more[0].items).toHaveLength(3)
+    const two = layoutCols([ev(600, 660), ev(660, 700)], 20, 3); expect(two.placed.every((p) => p.cols === 1)).toBe(true)
+  })
+  it('9시 앞뒤로 무엇이 있으면 그 시까지 넓힌다', () => {
+    expect(gridWindow([{ from: 7 * 60 + 10, to: 8 * 60 }])).toEqual({ from: 420, to: 1200 })
+    expect(gridWindow([{ from: 1200, to: 1290 }])).toEqual({ from: 540, to: 1320 })
+  })
+  it('달을 넘어간다', () => { expect(nextDay('2026-12-31')).toBe('2027-01-01') })
+})
+
+describe('DY · 할 일 적기', () => {
+  const now = new Date(2026, 11, 21, 10)
+  it('아무 말이 없으면 오늘 · 날짜 말은 할 날 · «까지» 는 마감', () => {
+    expect(readAdd('우유 사기', now)).toEqual({ text: '우유 사기', sched: D })
+    expect(readAdd('우유 사기 내일', now)).toEqual({ text: '우유 사기', sched: '2026-12-22' })
+    expect(readAdd('강의안 12/24까지', now)).toEqual({ text: '강의안', sched: D, due: '2026-12-24' })
+    expect(readAdd('전화 내일 14:30', now)).toEqual({ text: '전화', sched: '2026-12-22', at: 870 })
+  })
+  it('날짜 말만 쓴 줄은 제목이다', () => { expect(readAdd('내일', now)).toEqual({ text: '내일', sched: D }) })
+})

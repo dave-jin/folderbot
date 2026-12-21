@@ -60,8 +60,10 @@ export interface StateShape {
   ghosts: Record<string, SessionInfo>
   /** FT · 집중 타이머 — 호스트가 든 값 그대로. 재접속 때는 `/api/state` 가 같이 준다(그래서 resync 에 따로 안 넣는다) */
   focus: FocusTimer | null
+  /** DY · «오늘» 을 다시 읽을 때마다 하나 오른다 — 할 일 · 습관 · 일정 · 파일 · 집중이 바뀌었거나 다시 붙었을 때 */
+  todayTick: number
 }
-const init: StateShape = { version: '', root: '', rules: null, rulesInstalled: false, bots: [], candidates: [], sessionsByBot: {}, chats: {}, tasks: {}, pending: {}, todos: {}, auth: { verdict: 'unknown', checkedAt: 0 }, inbox: 0, notifications: [], vapidPublic: '', tailnet: null, addrs: [], port: 7373, devices: [], defaults: { model: 'claude-fable-5-1', effort: 'high' }, hostName: '', device: { id: '', name: '', main: false }, online: 'off', loaded: false, syncing: false, filesTick: {}, railReorder: 0, ghosts: {}, focus: null }
+const init: StateShape = { version: '', root: '', rules: null, rulesInstalled: false, bots: [], candidates: [], sessionsByBot: {}, chats: {}, tasks: {}, pending: {}, todos: {}, auth: { verdict: 'unknown', checkedAt: 0 }, inbox: 0, notifications: [], vapidPublic: '', tailnet: null, addrs: [], port: 7373, devices: [], defaults: { model: 'claude-fable-5-1', effort: 'high' }, hostName: '', device: { id: '', name: '', main: false }, online: 'off', loaded: false, syncing: false, filesTick: {}, railReorder: 0, ghosts: {}, focus: null, todayTick: 0 }
 
 type Action = { type: 'state'; s: Partial<StateShape> } | { type: 'hydrate'; chats: Record<string, ChatItem[]> } | { type: 'frame'; f: Frame } | { type: 'chat'; sessionId: string; items: ChatItem[]; pending: PermissionRequest[] } | { type: 'tasks'; sessionId: string; tasks: BgTask[] } | { type: 'synced' } | { type: 'online'; v: 'on' | 'off' } | { type: 'todos'; botId: string; items: TodoItem[] } | { type: 'refiles' } | { type: 'ghost'; info: SessionInfo } | { type: 'unghost'; id: string }
 
@@ -99,7 +101,7 @@ function reducer(s: StateShape, a: Action): StateShape {
     case 'hydrate': { const add = Object.fromEntries(Object.entries(a.chats).filter(([k]) => !s.chats[k])); return Object.keys(add).length ? { ...s, chats: { ...s.chats, ...add } } : s }
     case 'todos': return { ...s, todos: { ...s.todos, [a.botId]: a.items } }
     // 다시 붙었다 — 파일을 읽는 화면(트리 · 문서 탭)에게 «다시 읽어라» 를 한 번에 알린다
-    case 'refiles': { const t = Date.now(); return { ...s, filesTick: Object.fromEntries(s.bots.map((b) => [b.id, t])) } }
+    case 'refiles': { const t = Date.now(); return { ...s, filesTick: Object.fromEntries(s.bots.map((b) => [b.id, t])), todayTick: s.todayTick + 1 } }
     case 'frame': {
       const f = a.f
       switch (f.ev) {
@@ -120,10 +122,11 @@ function reducer(s: StateShape, a: Action): StateShape {
         case 'permission': return { ...s, pending: { ...s.pending, [f.sessionId]: [...(s.pending[f.sessionId] ?? []).filter((p) => p.requestId !== f.req.requestId), f.req] } }
         case 'notify': return { ...s, notifications: [f.n, ...s.notifications].slice(0, 100) }
         case 'auth': return { ...s, auth: f.auth }
-        case 'todo': return { ...s, todos: { ...s.todos, [f.botId]: f.items } }
-        case 'files': return { ...s, filesTick: { ...s.filesTick, [f.botId]: Date.now() } }
+        case 'todo': return { ...s, todos: { ...s.todos, [f.botId]: f.items }, todayTick: s.todayTick + 1 }
+        case 'today': return { ...s, todayTick: s.todayTick + 1 }
+        case 'files': return { ...s, filesTick: { ...s.filesTick, [f.botId]: Date.now() }, todayTick: s.todayTick + 1 }
         case 'inbox': return { ...s, inbox: f.count }
-        case 'focus': return { ...s, focus: f.focus }
+        case 'focus': return { ...s, focus: f.focus, todayTick: s.todayTick + 1 }
         case 'draft': return { ...s, draftIn: { botId: f.botId, sid: f.sid, draft: f.draft, by: f.by, n: Date.now() } }
         // J-4 · 세션 줄에도 남긴다 — 지금 다른 봇을 보고 있어도 그 봇으로 가면 연다(`core/docReq`)
         case 'doc': {

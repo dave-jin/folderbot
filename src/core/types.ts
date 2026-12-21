@@ -290,6 +290,12 @@ export interface TodoItem {
   note?: string
   /** TP-7 · 끝낸 날(`✅ YYYY-MM-DD`) */
   doneAt?: string
+  /** DY · 할 날(`⏳ YYYY-MM-DD` · 옵시디언 Tasks 표기) — 마감(`due`)은 바깥에서 정해진 날, 이것은 내가 하기로 한 날 */
+  sched?: string
+  /** DY · 할 날의 시각 `HH:MM`(`<!-- at:14:00 -->`) — `sched` 가 있을 때만 뜻이 있다 */
+  at?: string
+  /** DY · 구글 캘린더에 만든 시간 칸의 id(`<!-- gcal:ID -->`) — 옮기고 지울 때 쓴다 */
+  gcal?: string
 }
 
 export interface AuthState {
@@ -346,6 +352,8 @@ export type Frame =
   | { ev: 'draft'; botId: string; sid: string; draft: Draft | null; by: string }
   /** FT · 집중 타이머가 바뀌었다(시작 · 멈춤 · 끝 · 고르기 · 쉬기 끝) — null 이면 꺼졌다. 재접속 때는 `/api/state` 의 `focus` 로 맞춘다 */
   | { ev: 'focus'; focus: FocusTimer | null }
+  /** DY · «오늘» 이 바뀌었다(Inbox 할 일 · 습관 · 캘린더) — 값은 안 싣는다. 화면이 `/api/today` 를 다시 읽는다 */
+  | { ev: 'today' }
 
 export const STATE_LABEL: Record<SessionState, string> = {
   idle: '쉼', running: '일하는 중', awaiting_input: '내 답 기다림', done: '끝났어요', error: '문제 있어요'

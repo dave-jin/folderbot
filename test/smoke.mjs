@@ -3572,7 +3572,7 @@ try {
          */
         {
           const navs = await pg.$$eval('.col.side.left .nav > span:nth-child(2)', (r) => r.map((x) => x.textContent))
-          if (navs[0] !== '찾기' || navs.includes('알림') || navs.includes('세션 정리')) fail('🔴 메뉴: 검색이 맨 위가 아니거나 «알림»·«세션 정리» 줄이 남았다(CJ — 네 칸이 흡수) ' + JSON.stringify(navs))
+          if (navs[0] !== '오늘' || navs[1] !== '찾기' || navs.includes('알림') || navs.includes('세션 정리')) fail('🔴 메뉴: «오늘»·검색이 맨 위가 아니거나 «알림»·«세션 정리» 줄이 남았다(CJ — 네 칸이 흡수) ' + JSON.stringify(navs))
           const back = await pg.evaluate(() => location.hash)
           await pg.keyboard.press('Meta+k'); await pg.waitForSelector('.modal.srch', { timeout: 3000 }).catch(() => {})
           if (!(await pg.$('.modal.srch'))) fail('🔴 검색: ⌘K 로 안 열린다')
@@ -7199,10 +7199,12 @@ try {
           const was = await pg.evaluate(() => new URLSearchParams(location.hash.slice(1)).get('bot'))
           if (!was) fail('마지막 폴더: 검사 전에 폴더가 안 열려 있다')
           await pg.goto(base, { waitUntil: 'domcontentloaded' })   // 해시 없이 = 앱을 새로 켠 셈
+          await pg.waitForSelector('.col.today .td-now', { timeout: 10000 }).catch(() => fail('껐다 켜면: 맥은 «오늘» 이 먼저 서야 한다'))   // DY · 2026-12-21
+          await pg.keyboard.press('Escape'); await pg.click('.side.left .brow.on, .side.left .brow[data-id="' + was + '"]')
           await pg.waitForSelector('.composer .cin', { timeout: 10000 }); await wait(700)
           const back = await pg.evaluate(() => new URLSearchParams(location.hash.slice(1)).get('bot'))
           if (back !== was) fail(`마지막 폴더: 다시 열었더니 «${back}» 로 갔다(기대 «${was}»)`)
-          ok('껐다 켜면 마지막에 보던 폴더에서 시작한다')
+          ok('껐다 켜면 맥은 «오늘» 이 먼저 서고, 폴더를 누르면 그 세션이 열린다')
         }
         if (errs.length) fail('page errors: ' + errs.join(' | '))
       }
@@ -7216,7 +7218,7 @@ try {
           if (back) { await back.click(); await wait(600) }
           // 왼쪽 목록 A안(2026-11-14) — 폰 홈의 네 칸(`.mhome .mcards`)은 바닥 묶음(`.mhome .mbar`)의 숫자 줄이 됐고, «폴더봇» 칸은 목록 머리의 «폴더 N» 이 됐다
           const labels = await pg.$$eval('.mhome .mbar .numrow .ncell .l', (r) => r.map((x) => x.textContent ?? ''))
-          for (const want of ['세션', '알림', '할 일']) if (!labels.some((l) => l.includes(want))) fail(`폰 홈 숫자 줄: «${want}» 가 없다 · ` + JSON.stringify(labels))
+          for (const want of ['세션', '알림', '오늘']) if (!labels.some((l) => l.includes(want))) fail(`폰 홈 숫자 줄: «${want}» 가 없다 · ` + JSON.stringify(labels))
           { const lf = (await pg.textContent('.mhome .lhead .lf').catch(() => null)) ?? ''; if (!/폴더\s*\d+/.test(lf)) fail('폰 홈 목록 머리: «폴더 N» 이 없다 · ' + JSON.stringify(lf)) }
           /**
            * 🔴 **CJ · 폰 알약 = 폴더 찾기** (2026-10-16 Dave · 결정 ③ A안) — 조합 중인 «재ㅁ» 에 재무 폴더 한 줄 · 엔터는 맨 위 폴더로 ·

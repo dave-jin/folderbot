@@ -90,7 +90,7 @@ export function todoMove(botAbs: string, from: number, before: number | null): T
 export function todoContext(botAbs: string): string {
   const items = readTodo(botAbs).filter((t) => !t.done)
   if (!items.length) return ''
-  return `현재 todo.md 미완료 ${items.length}건:\n` + items.map((t) => `- ${t.title}${t.desc ? `: ${t.desc}` : ''}${t.due ? ` (마감 ${t.due})` : ''}${t.proposed ? ' (봇 제안 · 사람이 아직 안 넣음)' : t.by === 'bot' ? ' (봇이 남김)' : ''}`).join('\n')
+  return `현재 todo.md 미완료 ${items.length}건:\n` + items.map((t) => `- ${t.title}${t.desc ? `: ${t.desc}` : ''}${t.due ? ` (마감 ${t.due})` : ''}${t.sched ? ` (할 날 ${t.sched}${t.at ? ` ${t.at}` : ''})` : ''}${t.proposed ? ' (봇 제안 · 사람이 아직 안 넣음)' : t.by === 'bot' ? ' (봇이 남김)' : ''}`).join('\n')
 }
 
 /* ───────── TP-3 · 할 일 세부 파일(사진 · 프롬프트 · 지난 경위) ───────── */

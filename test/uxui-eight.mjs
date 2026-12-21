@@ -420,7 +420,8 @@ export async function uxuiEight({ br, check, port = 7481, shots = '' }) {
         await p2.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
         // 왼쪽 목록 A안(2026-11-14) — 폰 홈의 네 칸(`.mhome .mcards`)은 바닥 숫자 줄(`.mhome .numrow`)이 됐고, 폴더 현황 창은 목록 머리의 «폴더 N»(`.lhead .lf`)이 연다
         await p2.goto(base + '/'); await p2.waitForSelector('.mhome .numrow .t-note', { timeout: 10000 }); await wait(400)
-        for (const [name, tile, sel] of [['알림', '.numrow .t-note', '.modal.nmodal'], ['할일', '.numrow .t-todo', '.modal.board'], ['세션', '.numrow .t-sess', '.modal.clean'], ['폴더봇', '.lhead .lf', '.modal.fsheet']]) {
+        // DY(2026-12-21) — 폰의 «할 일» 칸은 창이 아니라 «오늘» 화면이 됐다. 그 화면은 `test/today.mjs` 가 잰다
+        for (const [name, tile, sel] of [['알림', '.numrow .t-note', '.modal.nmodal'], ['세션', '.numrow .t-sess', '.modal.clean'], ['폴더봇', '.lhead .lf', '.modal.fsheet']]) {
           await p2.click('.mhome ' + tile)
           try { await p2.waitForSelector(sel, { timeout: 4000 }) } catch { badp.push(`${name}: 창이 안 열렸다`); continue }
           await wait(350)

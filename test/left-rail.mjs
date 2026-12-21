@@ -73,7 +73,7 @@ export async function leftRail({ br, check, port = 7487, shots = '' }) {
           cells: [...sb.querySelectorAll('.numrow .ncell .l')].map((x) => x.textContent), old: ['.mcards', '.rtline', '.sortbar', '.cx-fold', '.cx-sbody', '.t-fold'].filter((q) => sb.querySelector(q)), rows: sb.querySelectorAll('.sb-list .brow').length,
           sw: sb.scrollWidth, cw: sb.clientWidth, docSw: document.documentElement.scrollWidth, vw: innerWidth }
       })
-      must(JSON.stringify(o.nav) === JSON.stringify(['찾기', '폴더 선택 · 시작']), '맨 위 줄 ' + JSON.stringify(o.nav))
+      must(JSON.stringify(o.nav) === JSON.stringify(['오늘', '찾기', '폴더 선택 · 시작']), '맨 위 줄 ' + JSON.stringify(o.nav))
       must(!o.band, '기다리는 세션이 없는데 띠가 섰다')
       must(o.navT > 0 && o.navT < o.head && o.head < o.list && o.list < o.line && o.line < o.nums && o.nums < o.foot, '순서 ' + JSON.stringify(o))
       must(JSON.stringify(o.cells) === JSON.stringify(['세션', '알림', '할 일', '루틴', '설정']), '숫자 줄 칸 ' + JSON.stringify(o.cells))
@@ -177,7 +177,7 @@ export async function leftRail({ br, check, port = 7487, shots = '' }) {
         must(a.title > 0 && a.title < a.band && a.band < a.head && a.head < a.firstRow, '순서 ' + JSON.stringify(a))
         must(a.seen >= 2 && a.rows === 6 && a.firstRow < a.vh * 0.62, '첫 화면에 보이는 봇 줄 ' + JSON.stringify({ seen: a.seen, rows: a.rows }))
         must(a.line > 0 && a.line < a.nums && Math.abs(a.barB - a.vh) <= 1 && a.pillB <= a.barT && a.barT - a.pillB <= 12, '바닥 묶음과 알약 ' + JSON.stringify(a))
-        must(JSON.stringify(a.cells.map((c) => c.l).slice(0, 4)) === JSON.stringify(['세션', '알림', '할 일', '루틴']) && a.cells.every((c) => c.h >= 44 && c.w >= 44) && !a.cells.some((c) => c.l === '설정'), '숫자 줄 칸(폰의 설정은 머리줄 ⚙ 가 연다) ' + JSON.stringify(a.cells))
+        must(JSON.stringify(a.cells.map((c) => c.l).slice(0, 4)) === JSON.stringify(['세션', '알림', '오늘', '루틴']) && a.cells.every((c) => c.h >= 44 && c.w >= 44) && !a.cells.some((c) => c.l === '설정'), '숫자 줄 칸(폰의 설정은 머리줄 ⚙ 가 연다) ' + JSON.stringify(a.cells))
         must(a.bandRow.every((x) => x >= 44) && a.bandBtn.every((x) => x >= 32) && a.sortH >= 32, '손가락 크기 — 띠 줄 44 · 줄 안 단추 32 · 정렬 단추 ' + JSON.stringify({ bandRow: a.bandRow, bandBtn: a.bandBtn, sortH: a.sortH }))
         must(!a.old.length && a.sw <= a.vw, '옛 것이 남았거나 가로 넘침 ' + JSON.stringify(a))
         // 안전영역은 한 번만 — 바닥 묶음이 품고, 알약은 묶음 위에 뜬다

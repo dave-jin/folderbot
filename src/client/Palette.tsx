@@ -20,7 +20,7 @@ import type { Bot, SessionInfo } from '../core/types'
  * ⛔ 되돌리기 어려운 일(지우기·은퇴)은 여기 두지 않는다 — 팔레트는 손이 빠른 자리라,
  *    한 글자 잘못 치고 ⏎ 를 누르면 그대로 실행된다.
  */
-export type PalAct = { id: string; icon: 'folder' | 'doc' | 'sub' | 'gear' | 'bell' | 'plus' | 'search' | 'eye'; label: string; hint?: string; sub?: string; run: () => void }
+export type PalAct = { id: string; icon: 'folder' | 'doc' | 'sub' | 'gear' | 'bell' | 'plus' | 'search' | 'eye' | 'sun'; label: string; hint?: string; sub?: string; run: () => void }
 
 export interface PaletteProps {
   bots: Bot[]
@@ -33,6 +33,7 @@ export interface PaletteProps {
   newSession: () => Promise<void>
   toggle: (what: 'sb' | 'rp' | 'doc') => void
   onPresent: () => void
+  onToday: () => void
 }
 
 export function Palette(p: PaletteProps) {
@@ -58,6 +59,7 @@ export function Palette(p: PaletteProps) {
     cmd('c-notify', 'bell', '알림 센터', '⌘⇧U', () => p.setModal('notify'))
     cmd('c-routines', 'eye', '루틴 관리', '', () => p.setModal('routines'))   // RB-6
     if (!p.bot.orchestrator) cmd('c-overview', 'doc', '이 폴더 개요 한 장', '', () => p.openDoc(OVERVIEW_REL, true))   // 2026-11-15 · 폴더 개요
+    cmd('c-today', 'sun', '오늘', '', () => p.onToday())   // DY
     cmd('c-present', 'eye', present ? '보여 주기 끝내기' : '보여 주기', '⌘⇧P', () => p.onPresent())   // 2026-11-15 · 보여 주기 보기
     cmd('c-set', 'gear', '설정', '⌘,', () => p.setModal('settings'))
     cmd('c-keys', 'search', '단축키 보기', '⌘/', () => p.setModal('keys'))
