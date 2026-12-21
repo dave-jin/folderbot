@@ -30,6 +30,7 @@ import { pipeline } from 'node:stream'
 import { mark, routeLabel, slowSince } from './slow'
 import { saveConfig } from './paths'
 import { SecretPath, keepPrev, secretAt } from './outside'
+import { thumbOf } from './thumb'
 import { relUnder } from '../core/paths'
 import { handleMcp } from './mcp'
 import { NotOwner } from './context'
@@ -1202,6 +1203,19 @@ export class Gateway {
         res.writeHead(200, { 'content-type': 'application/zip', 'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}.zip`, 'cache-control': 'no-store' })
         const z = spawnZip(dirname(abs), name); z.stdout.pipe(res); z.on('error', () => { try { res.end() } catch { /* */ } }); req.on('close', () => { try { z.kill() } catch { /* */ } })
         return
+      }
+      /**
+       * DZ · 채팅 속 미리보기의 작은 그림 (`thumb.ts` 머리말). 화면은 머리말 토큰으로 받아 blob 으로 그린다 — 주소에 토큰을 싣는 길(`queryTokenOk`)을 늘리지 않는다.
+       * ⚠ 곁다리 읽기라 «없는 파일 · 못 만드는 파일» 도 404 가 아니라 204 다(`peek` 와 같은 까닭 — 콘솔의 빨간 줄). 어느 쪽인지는 `x-thumb` 이 말한다.
+       */
+      if (sub === 'thumb' && m === 'GET') {
+        const no = (why: 'gone' | 'none') => { res.writeHead(204, { 'x-thumb': why, 'cache-control': 'no-store' }); res.end() }
+        let abs: string
+        try { abs = resolveNFDeep('/', docPath(bot, join(bot.abs, url.searchParams.get('rel') ?? '')).slice(1)) } catch { return no('gone') }
+        if (!exists(abs) || !statSync(abs).isFile()) return no('gone')
+        const f = await thumbOf(abs)
+        if (!f) return no('none')
+        res.writeHead(200, { 'content-type': f.endsWith('.png') ? 'image/png' : 'image/jpeg', 'cache-control': 'private, max-age=600', 'content-length': String(statSync(f).size) }); stream(f).on('error', () => res.destroy()).pipe(res); return
       }
       /** DA · 원본 — 판 표식으로 «그대로면 304» · 조각(Range)으로 큰 PDF 첫 쪽부터 (`rawServe.ts` 머리말) */
       if (sub === 'raw') {

@@ -142,17 +142,6 @@ export function closeOpenItems(items: ChatItem[], reason: 'result' | 'exit' | 'r
 }
 
 /**
- * 접힌 기계 한 줄의 글귀 — 「도구 7회 · 파일 3개 · 12.4초」.
- *
- * ⛔ **도구 이름을 늘어놓지 않는다.** 접힌 상태에서 필요한 건 «얼마나 했나» 뿐이고,
- *    «무엇을 했나» 는 펼쳤을 때 답한다(승인된 「A · 문서처럼」).
- * ⚠ 0.1초 미만은 안 적는다 — 「0.0초」 는 정보가 아니라 잡음이다.
- */
-export function machSummary(tools: number, files: number, ms: number): string {
-  return [`도구 ${tools}회`, files ? `파일 ${files}개` : '', ms >= 100 ? `${(ms / 1000).toFixed(1)}초` : ''].filter(Boolean).join(' · ')
-}
-
-/**
  * 이 줄이 알려 주는 **CLI 가 실제로 쓰는 모델** — 없으면 null.
  * 🔴 사람이 대화에서 `/model …` 로 바꾸면 우리가 넘긴 이름과 **달라진다** (2026-09-15 Dave:
  *    *«모델이 바뀌었지만 하단에 반영이 안되네»*). 답에 찍혀 오는 이름이 지금 도는 모델의 정본이다.

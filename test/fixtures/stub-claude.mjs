@@ -381,6 +381,37 @@ rl.on('line', (raw) => {
     say({ type: 'result', subtype: 'success', duration_ms: 40, total_cost_usd: 0.001 })
     return
   }
+  /**
+   * DZ 검사용 (2026-12-21 · 질문과 답) — 진행 글과 도구가 번갈아 여섯 번 나온 뒤 답이 오는 턴. 실 CLI 처럼 글과 도구를 다른 줄로 낸다.
+   * 읽는 파일(그림 · PDF · html · 지워진 그림)은 `test/chat-turn.mjs` 가 미리 만든다. «천천히» 면 한 단계마다 쉰다(도는 중 화면을 재려고).
+   */
+  if (/과정턴/.test(text)) {
+    const at = (n) => join(process.cwd(), n); const slow = /천천히/.test(text)
+    const R = (n) => ['Read', { file_path: at(n) }]
+    const plan = [
+      ['먼저 폴더에 무엇이 있는지 봅니다.', [R('readme.md'), ['Grep', { pattern: '채팅', path: process.cwd() }]]],
+      ['지난 화면 캡처 두 장과 안내 문서를 열어 지금 화면과 견줍니다.', [R('화면-맥.png'), R('화면-폰.png'), R('안내.pdf')]],
+      ['시안의 첫 화면도 확인합니다.', [R('시안.html'), R('지운-그림.png')]],
+      ['검사를 돌립니다. 빠진 색이 하나 있어 실패할 수 있습니다.', [['Bash', { command: 'npm test', description: '검사 돌리기' }, '색 변수 하나가 없어요', true]]],
+      ['색을 채워 넣습니다.', [['Edit', { file_path: at('색.css'), old_string: 'a', new_string: 'b' }]]],
+      ['정리한 내용을 파일로 남깁니다.', [['Write', { file_path: at('정리.md'), content: '# 채팅 화면 정리\n\n질문은 오른쪽, 답은 전체 폭으로 둡니다.\n' }], ['Write', { file_path: at('state.md'), content: '# state\n' }]]],
+    ]
+    const acts = plan.flatMap(([t, tools], i) => [
+      () => say({ type: 'assistant', message: { role: 'assistant', model, content: [{ type: 'text', text: t }], stop_reason: 'tool_use' } }),
+      ...tools.map(([name, input, out, bad], j) => () => {
+        const id = `stub-p${i}${j}-${u}`
+        say({ type: 'assistant', message: { role: 'assistant', model, content: [{ type: 'tool_use', id, name, input }], stop_reason: 'tool_use' } })
+        if (name === 'Write') try { writeFileSync(input.file_path, input.content) } catch {}
+        say({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: out ?? 'ok', is_error: !!bad }] } })
+      })])
+    acts.push(() => {
+      say({ type: 'assistant', message: { role: 'assistant', model, content: [{ type: 'text', text: '질문과 답이 갈리지 않던 까닭은 **진행 글이 답과 같은 글씨**였기 때문입니다.\n\n## 바꾼 것\n\n- 질문은 오른쪽에 둡니다\n- 진행 글은 회색 한 줄로 줄입니다\n\n과정턴 끝.' }], stop_reason: 'end_turn' } })
+      say({ type: 'result', subtype: 'success', duration_ms: 134000, total_cost_usd: 0.001 })
+    })
+    const go = (k) => { if (k >= acts.length) return; acts[k](); if (slow) setTimeout(go, 250, k + 1); else go(k + 1) }
+    go(0)
+    return
+  }
   // 「대기열」 검사용 — 한 턴이 **느리게** 돌아야 그 사이에 보낸 말이 대기열에 쌓인다
   if (/느린일/.test(text)) {
     // CI-2 · «중간» 이면 끝나기 전에 답 한 줄을 먼저 낸다 — 턴 도중 저장(호스트가 그 사이 죽어도 남는가)을 잰다

@@ -266,7 +266,8 @@ export type ChatItem =
   | { id: string; t: number; kind: 'todos'; items: { content: string; status: 'pending' | 'in_progress' | 'completed'; activeForm?: string }[] }
   | { id: string; t: number; kind: 'system'; text: string }
   | { id: string; t: number; kind: 'result'; ok: boolean; durationMs: number; costUsd?: number; error?: string }
-  | { id: string; t: number; kind: 'files'; paths: string[] }
+  /** `cards` 는 화면(`core/chatRows`)만 채운다 — 이 턴이 새로 쓴 파일 중 미리보기 카드로 펼칠 것 */
+  | { id: string; t: number; kind: 'files'; paths: string[]; cards?: string[] }
   /** CL-1 B · 되감기 — `from`(멈춘 사람 말) 부터 이 줄 앞까지는 CLI 대화에서 빠졌다. 화면은 «이전 시도» 로 접는다 */
   | { id: string; t: number; kind: 'rewind'; from: string }
 

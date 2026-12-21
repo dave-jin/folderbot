@@ -2768,7 +2768,7 @@ try {
           let chatJ = await api(`/sessions/${sidJ}/chat`)
           const hostReply = chatJ.items.filter((i) => i.kind === 'assistant').pop()?.text ?? ''; if (!/origin="host"/.test(hostReply) || !/device="host"/.test(hostReply) || !/canOpenOnDevice="true"/.test(hostReply)) fail('J-1 호스트: ' + hostReply)
           const hostUser = chatJ.items.filter((i) => i.kind === 'user').pop(); if (hostUser.text !== '기기확인' || (hostUser.from && !hostUser.from.main)) fail('J-1: 채팅의 사람 글은 그대로여야 하고 호스트 표식은 없다 ' + JSON.stringify(hostUser))
-          if (await pg.$('.umsg .dev')) fail('J-4: 호스트에서 보낸 메시지에 기기 표시가 붙었다')
+          if (await pg.$('.uw .dev')) fail('J-4: 호스트에서 보낸 메시지에 기기 표시가 붙었다')
           // 원격 맥 앱(가짜 브리지 · x-fb-as macbook · sync) — origin=remote device=macbook tier=desktop canOpenOnDevice=true openMode=sync
           const rj = await br.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 })
           await rj.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark'); localStorage.removeItem('fb:docopen'); const L = { settings: { openMode: 'sync', vaultLocal: '/x' } }
@@ -2780,7 +2780,8 @@ try {
           chatJ = await api(`/sessions/${sidJ}/chat`); const remReply = chatJ.items.filter((i) => i.kind === 'assistant').pop()?.text ?? ''
           for (const w of ['origin="remote"', 'device="macbook"', 'tier="desktop"', 'canOpenOnDevice="true"', 'openMode="sync"']) if (!remReply.includes(w)) fail('J-1 원격: ' + w + ' 가 없다 · ' + remReply)
           const remUser = chatJ.items.filter((i) => i.kind === 'user').pop(); if (!remUser.from || remUser.from.main || remUser.from.device !== 'macbook') fail('J-4: 원격 메시지의 from ' + JSON.stringify(remUser.from))
-          await wait(400); const devTxt = await rj.textContent('.umsg.last .dev').catch(() => ''); if (!/원격 · macbook/.test(devTxt ?? '')) fail('J-4: 채팅에 기기 표시 «원격 · macbook» · ' + devTxt)
+          await wait(400); const devTxt = await rj.textContent('.uw:has(.umsg.last) > .dev').catch(() => ''); if (!/원격 · macbook/.test(devTxt ?? '')) fail('J-4: 채팅에 기기 표시 «원격 · macbook» · ' + devTxt)
+          if (await rj.$('.umsg .dev')) fail('DZ: 기기 이름은 말이 아니라 말풍선 밖에 있어야 한다')
           // J-3 · 원격 턴의 rondo_open → 원격 문서 창에만 열리고 호스트(pg)에는 안 뜬다
           const closeDocP = async (p) => { for (let i = 0; i < 3 && (await p.$('.docwrap')); i++) { await p.keyboard.press('Meta+Shift+D'); await wait(300) } }
           await closeDocP(pg); await closeDocP(rj)
@@ -5505,7 +5506,8 @@ try {
           }
         }
         // 🔴 채팅 외양은 **cursor 스타일**이다 (2026-09-13 Dave: «이전 스타일이 더 나»).
-        //    사람 말은 상자 안에 왼쪽으로, 봇 말은 폭 제한 없는 평범한 본문.
+        //    사람 말은 상자 안에, 봇 말은 폭 제한 없는 평범한 본문.
+        //    ⚠ DZ(2026-12-21 Dave 카드 «오른쪽 말풍선») — 상자는 이제 **오른쪽에 선다**(종전: 전체 폭). 글은 상자 안에서 그대로 왼쪽 정렬이다.
         //    ✅ 남긴 것은 기계 접기(.mach)와 문서 링크칩(.pchip)뿐 — 그 둘은 Dave 가 콕 집어 원했다.
         {
           const look = await pg.evaluate(() => {
@@ -5516,6 +5518,7 @@ try {
             return {
               umsgBg: u ? cs(u).backgroundColor : null,
               umsgAlign: u ? cs(u).textAlign : null,
+              umsgSide: u ? { r: Math.round(body.getBoundingClientRect().right - parseFloat(cs(body).paddingRight) - u.getBoundingClientRect().right), l: Math.round(u.getBoundingClientRect().left - body.getBoundingClientRect().left - parseFloat(cs(body).paddingLeft)) } : null,
               mdMax: md ? cs(md).maxWidth : null,
               lede: md ? parseFloat(getComputedStyle(md.querySelector('p') ?? md).fontSize) : 0,
               gap: body ? parseFloat(cs(body).rowGap) : null,
@@ -5526,7 +5529,8 @@ try {
           })
           const clear = (c) => !c || c === 'rgba(0, 0, 0, 0)' || c === 'transparent'
           if (clear(look.umsgBg)) fail('cursor 스타일: 사람 말의 상자가 없다 ' + JSON.stringify(look))
-          if (look.umsgAlign === 'right') fail('cursor 스타일: 사람 말이 아직 오른쪽 정렬이다 ' + JSON.stringify(look))
+          if (look.umsgAlign === 'right') fail('cursor 스타일: 상자 안의 글이 오른쪽 정렬이다 ' + JSON.stringify(look))
+          if (Math.abs(look.umsgSide.r) > 1 || look.umsgSide.l < 40) fail('DZ: 사람 말 상자가 오른쪽에 안 섰다 ' + JSON.stringify(look))
           if (look.gap !== 16) fail('cursor 스타일: 턴 사이가 16px 이 아니다 ' + JSON.stringify(look))
           if (look.mdMax !== 'none') fail('cursor 스타일: 봇 말에 읽기 폭 제한이 남아 있다 ' + JSON.stringify(look))
           if (look.sep) fail('cursor 스타일: 턴 경계선이 남아 있다 ' + JSON.stringify(look))

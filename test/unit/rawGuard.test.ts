@@ -18,6 +18,7 @@ describe('주소에 실은 토큰(?token=)은 파일 받기에만 통한다 (202
     expect(queryTokenOk('GET', '/api/bots')).toBe(false)
     expect(queryTokenOk('GET', '/api/events')).toBe(false)
     expect(queryTokenOk('GET', '/api/bots/abc123/file')).toBe(false)
+    expect(queryTokenOk('GET', '/api/bots/abc123/thumb')).toBe(false)   // DZ · 미리보기는 머리말 토큰으로만
     expect(queryTokenOk('GET', '/api/bots/abc123/raw/x')).toBe(false)
     expect(queryTokenOk('GET', '/api/bots/a/b/raw')).toBe(false)
     expect(queryTokenOk('GET', '/x/api/bots/abc123/raw')).toBe(false)

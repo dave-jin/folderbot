@@ -45,7 +45,7 @@ describe('ON · 한 줄기 오케스트레이터 — 작업 카드', () => {
   it('bot_send 는 기계 묶음에서 꺼내 제 줄로 선다 — 다른 도구는 그대로 접힌다', () => {
     const items: ChatItem[] = [{ id: 'r1', t: 1, kind: 'tool', name: 'Read', summary: 'a' }, bs('t1', 2, 'b1', '보냈어요 · 세션 s_a'), { id: 'r2', t: 3, kind: 'tool', name: 'Grep', summary: 'b' }]
     const rows = buildRows(items, null)
-    expect(rows.map((r) => r.k)).toEqual(['group', 'item', 'group'])
+    expect(rows.map((r) => r.k)).toEqual(['proc', 'item', 'proc'])
     expect(rows[1].k === 'item' && isBotSend(rows[1].it)).toBe(true)
   })
 })

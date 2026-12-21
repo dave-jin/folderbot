@@ -29,8 +29,9 @@ import { leftCount } from '../core/day'
 import { findFolders, pillEnter, weekTodo } from '../core/home'
 import { FolderSheet, TodoBoard } from './Manage'
 import { Elapsed, Panel } from './Panel'
-import { machSummary } from '../core/chat'
-import { buildRows, type ChatRow } from '../core/chatRows'
+import { answerAt, buildRows, markAt, rowId } from '../core/chatRows'
+import { mediaKind } from '../core/media'
+import { Asked, Made, Proc, Shots } from './Turn'
 import { splitAttach } from '../core/attach'
 import { chipParts } from '../core/chipName'
 import { InlineInput, type InlineInputHandle } from './InlineInput'
@@ -2129,7 +2130,8 @@ function Chat({ bot, go, oref, onOref, sessions, cur, items, loaded, phase = 're
   const relOf = (p: string) => (p.startsWith(bot.abs + '/') ? p.slice(bot.abs.length + 1) : null)
   const shown = ghost && !drill ? ghost.items : items
   const rowBot = ghost && !drill ? ghost.bot : bot   // CF ④ · 흐린 옛 대화는 줄로만 그린다 — 마지막 질문·고정 질문은 지금 세션 것(`items`)으로 센다
-  const rows = useMemo(() => buildRows(shown, drill), [shown, drill])
+  const busyTurn = !(ghost && !drill) && (running || state === 'awaiting_input')   // 도는 턴의 마지막 글은 아직 답으로 못 박지 않는다(`core/chatRows`)
+  const rows = useMemo(() => buildRows(shown, drill, busyTurn), [shown, drill, busyTurn])
   /**
    * 🔴 **CO · 안 읽은 답은 처음부터** (2026-10-16 Dave). 세션을 **열 때 한 번** «여기부터 새 답» 줄을 정하고(`core/unread.openAnchor`) 그 줄을 화면 위에 맞춘다.
    *    판정 기준은 볼트의 읽은 자리(`readAt` · 폰·맥 공유)라 새로 셀 것이 없다. 연 것만으로는 읽음이 아니다 — 맨 아래까지 내려가야 읽음(9/21).
@@ -2145,9 +2147,9 @@ function Chat({ bot, go, oref, onOref, sessions, cur, items, loaded, phase = 're
     //    표시는 처음 정한 자리에 그대로 두되 다시 굴리지는 않는다(`stay` · 리뷰 10/16 — 종전에는 표시가 사라졌다)
     const was = ANCHORED.get(cur.id)
     if (was && was.at === (cur.lastReplyAt ?? 0)) { setNewMark({ sid: cur.id, id: was.id, stay: true }); return }
-    const keyed = rows.map((r) => (r.k === 'group' ? { id: r.items[0].id, t: r.items[0].t, user: false } : r.k === 'prior' ? { id: r.id, t: r.items[0].t, user: true } : { id: r.it.id, t: r.it.t, user: r.it.kind === 'user' }))
-    const i = openAnchor(keyed, cur.lastReplyAt, cur.readAt)
-    const id = i >= 0 ? keyed[i].id : null
+    // DZ · 선은 과정이 아니라 **답 바로 위**에 선다 — 과정 줄이 골라지면 그 턴의 답으로 내려간다(`answerAt`)
+    const i = answerAt(rows, openAnchor(rows.map((r) => (r.k === 'proc' ? { t: r.steps[0].t, user: false } : r.k === 'prior' ? { t: r.items[0].t, user: true } : { t: r.it.t, user: r.it.kind === 'user' })), cur.lastReplyAt, cur.readAt))
+    const id = i >= 0 ? rowId(rows[i]) : null
     ANCHORED.set(cur.id, { at: cur.lastReplyAt ?? 0, id })
     setNewMark({ sid: cur.id, id })
   }, [cur?.id, loaded, rows, drill])
@@ -2169,6 +2171,9 @@ function Chat({ bot, go, oref, onOref, sessions, cur, items, loaded, phase = 're
     const ts = [120, 400, 800].map((ms) => window.setTimeout(place, ms))
     return () => ts.forEach((t) => window.clearTimeout(t))
   }, [newMark])
+  const markRow = newMark.sid === cur?.id && !drill ? markAt(rows, newMark.id) : -1
+  /** 과정을 펼쳤을 때의 한 줄 — 도구는 도구 줄, 생각 · 자동 허용은 평소의 줄 */
+  const procLine = (it: ChatItem) => (it.kind === 'tool' ? <ToolLine key={it.id} it={it} base={rowBot.abs} onFile={(p) => onFile(relOf(p) || p)} /> : <Item key={it.id} it={it} bot={rowBot} items={shown} onFile={(p) => onFile(p)} onReveal={onReveal} onDrill={(id) => setDrill(id)} state={state} say={say} isLastAssistant={false} isLastUser={false} userRef={lastUserRef} />)
   const drillSub = drill ? (items.find((x) => x.id === drill) as Sub | undefined) : undefined
   // 슬래시 · @ — 캐럿 앞 토큰으로 판단
   const before = text.slice(0, caret)
@@ -2474,20 +2479,20 @@ function Chat({ bot, go, oref, onOref, sessions, cur, items, loaded, phase = 're
     {bgPop && cur ? <TaskPop at={bgPop} sid={cur.id} tasks={tasks} openIds={subIds} onOpen={(id) => { setBgPop(null); setDrill(id) }} onClose={() => setBgPop(null)} say={say} /> : null}
     {routineDraft ? <RoutineSheet bot={bot} draft={routineDraft} onClose={() => setRoutineDraft(null)} /> : null}
     {/* Q-2 (2026-09-19 Dave: «이전처럼 라운드 칩이 더 좋았다 · 바로 위 질문이 항상 상단 고정 · 더 올리면 그 이전 질문») — N-2 의 흐름 안 헤더(.qhdr)는 폐기. 폰·데스크톱 모두 유리 알약 하나, 탭하면 그 질문으로 */}
-    {pinnedItem && !drill && !ghost ? <button className="pinq glassb" onClick={() => { const sc = scRef.current; const el = sc?.querySelector<HTMLElement>(`.umsg[data-id="${CSS.escape(pinnedItem.id)}"]`); if (!sc || !el) return; /* 알약 바로 아래에 질문이 오게 — 맨 위에 붙이면 알약(그 앞 질문)이 첫 줄을 가린다 */ sc.scrollTo({ top: sc.scrollTop + (el.getBoundingClientRect().top - sc.getBoundingClientRect().top) - (phone ? 56 : 48), behavior: 'smooth' }) }} title="이 질문으로">{pinnedItem.text}</button> : null}
+    {pinnedItem && !drill && !ghost ? <button className="pinq glassb" onClick={() => { const sc = scRef.current; const el = sc?.querySelector<HTMLElement>(`.umsg[data-id="${CSS.escape(pinnedItem.id)}"]`); if (!sc || !el) return; /* 알약 바로 아래에 질문이 오게 — 맨 위에 붙이면 알약(그 앞 질문)이 첫 줄을 가린다 */ sc.scrollTo({ top: sc.scrollTop + (el.getBoundingClientRect().top - sc.getBoundingClientRect().top) - (phone ? 56 : 48), behavior: 'smooth' }) }} title="이 질문으로">{splitAttach(pinnedItem.text).body.trim() || pinnedItem.text}</button> : null}
     <div className="chat-scroll" ref={scRef} data-autoscroll="1">
       <div className="chat-body">
         {!cur && !drill ? <div className="empty" style={{ flex: 1 }}><FolderBot color={bot.color} size={40} mood="idle" /><div><b>{bot.name}</b>{bot.orchestrator ? ' — 볼트 전체를 보는 봇이에요. "지금 뭐 돌고 있어?", "Inbox 정리해 줘", "X 폴더에서 시작해".' : ' 봇이에요. 이 폴더의 지침·기억·자료를 들고 일해요.'}</div></div> : null}
         {drillSub ? <div className="drill-p"><div className="meta" style={{ cursor: 'default' }}>무엇을 시켰나</div><div className="tx">{drillSub.prompt || drillSub.name}</div><hr style={{ border: 0, borderTop: '1px solid var(--line)', margin: '4px 0', width: '100%' }} /></div> : null}
         {/* CF ② A · 받는 중 0.15초(옛 대화가 흐려져 있었으면 0.4초)를 넘기면 회색 줄 · ④ A · 그 전에는 옛 대화를 흐리게(눌리지 않게) */}
         {phase === 'skel' && !drill ? <ChatSkel /> : null}
-        <Ghost on={!!ghost && !drill}><GoCtx.Provider value={go}><SidCtx.Provider value={{ sid: ghost && !drill ? ghost.sid : cur?.id ?? '', botId: (ghost && !drill ? ghost.bot : bot).id }}>{orchPrev && !drill && !ghost ? <PrevTopicLine prev={orchPrev} onOpen={() => go(bot.id, orchPrev.id)} /> : null}{rows.map((r) => { const rid = r.k === 'group' ? r.items[0].id : r.k === 'prior' ? r.id : r.it.id; return <Fragment key={rid}>
+        <Ghost on={!!ghost && !drill}><GoCtx.Provider value={go}><SidCtx.Provider value={{ sid: ghost && !drill ? ghost.sid : cur?.id ?? '', botId: (ghost && !drill ? ghost.bot : bot).id }}>{orchPrev && !drill && !ghost ? <PrevTopicLine prev={orchPrev} onOpen={() => go(bot.id, orchPrev.id)} /> : null}{rows.map((r, ri) => { return <Fragment key={rowId(r)}>
           {/* CO · 이 세션을 열 때 정한 «여기부터 새 답» — 세션을 바꾸기 전까지 그 자리에 둔다 */}
-          {newMark.id === rid && newMark.sid === cur?.id && !drill ? <div className="newmark" role="separator"><span>여기부터 새 답</span></div> : null}
+          {ri === markRow ? <div className="newmark" role="separator"><span>여기부터 새 답</span></div> : null}
           {r.k === 'prior'
           ? <PriorTry items={r.items} files={r.files} bot={rowBot} onFile={(p) => onFile(p)} />
-          : r.k === 'group'
-          ? <ToolGroup items={r.items} endT={r.endT} base={rowBot.abs} onFile={(p) => onFile(relOf(p) || p)} />
+          : r.k === 'proc'
+          ? <Proc r={r} phone={phone} line={(it) => procLine(it)} shots={r.seen.length ? <Shots paths={r.seen} at={{ botId: rowBot.id, botAbs: rowBot.abs, stamp: r.steps[0].t }} onOpen={(p) => onFile(p)} /> : null} />
           : <Item it={r.it} bot={rowBot} items={shown} onFile={(p) => onFile(p)} onReveal={onReveal} onDrill={(id) => setDrill(id)} state={state} say={say} isLastAssistant={r.it.id === lastAssistant} isLastUser={r.it.id === lastUser?.id} userRef={lastUserRef} onRetry={lastUser ? () => void sendText(lastUser.text) : undefined} />}</Fragment> })}</SidCtx.Provider></GoCtx.Provider></Ghost>
         {/* EA · 열어 보는 화면의 아래쪽 — 마지막 결과 전문 · «서브에이전트가 쓴 글 보기» */}
         {drillSub && cur ? <SubDetail sub={drillSub} sid={cur.id} botId={bot.id} onFile={(p) => onFile(p)} say={say} /> : null}
@@ -2788,26 +2793,35 @@ function Item({ it, bot, items, onFile, onReveal, onDrill, state, say, isLastAss
        *    링크에 파비콘도 없었다. 봇의 답과 같은 `Md` 로 그린다 — 화면에서 그리므로 **지난 메시지도 그대로** 바뀐다.
        *    글 속 `@이름` 칩(AW)은 자리 표시(`chipMark`)로 바꿔 두고 `Md` 가 그 자리에 칩을 세운다.
        */
+      const isPic = (f: { abs: string; dir: boolean }) => !f.dir && mediaKind(f.abs) === 'image'
       const chips: ReactNode[] = []
       const inline = new Set<string>()
       let mdText = body
       if (files.length) {
         // CB · 보낸 말도 같은 함수로 — 공백이 든 이름도 칩으로 선다
         let acc = ''; let last = 0
-        for (const h of findChips(body, files.map((x) => x.name))) {
+        const hits = findChips(body, files.map((x) => x.name))
+        // DZ · 그림은 상자 아래에 미리보기로 선다 — 줄 끝에 붙기만 한 그림 칩은 글에서 뺀다(AW «같은 파일은 한 번»). 문장 속 `@이름` 은 말이라 남긴다
+        const trail = (k: number) => { let e = hits[k].end; for (let j = k + 1; j < hits.length && !body.slice(e, hits[j].index).trim() && !body.slice(e, hits[j].index).includes('\n'); j++) e = hits[j].end; return !(body.slice(e).split('\n')[0]).trim() }
+        for (const [k, h] of hits.entries()) {
           const f = files.find((x) => x.name === h.name)!
           inline.add(f.abs)
+          if (isPic(f) && trail(k)) { acc += body.slice(last, h.index); last = h.end; continue }
           chips.push(<FileChip abs={f.abs} dir={f.dir} botAbs={bot.abs} botId={bot.id} onClick={() => openRef(f)} />)
           acc += body.slice(last, h.index) + chipMark(chips.length - 1); last = h.end
         }
         mdText = acc + body.slice(last)
       }
-      const rest = files.filter((f) => !inline.has(f.abs))
-      return <div className={`umsg ${isLastUser ? 'last' : ''}`} data-id={it.id} data-steer={it.steer ? '1' : undefined} ref={isLastUser ? userRef : undefined}>{/* J-4 · 어느 기기에서 보냈나 — 호스트가 아닌 기기만 표시 */}{it.from && !it.from.main ? <span className="dev" title={`${it.from.device} 에서 보냄`}><Icon n={it.from.tier === 'phone' ? 'phone' : 'panel'} size={10} />{it.from.tier === 'phone' ? '폰' : '원격'} · {it.from.device}</span> : null}{/* EC · 턴을 멈추지 않고 도는 중에 끼워 넣은 말 */}{it.steer ? <span className="steertag" title="하던 일을 멈추지 않고, 도는 턴에 끼워 넣은 말이에요">끼워 넣음</span> : null}<Md text={mdText} user chips={chips} botId={bot.id} onPath={onFile} onDir={onReveal} />{rest.length ? <div className="files uatt">{rest.map((f, i) => <FileChip key={`a${i}`} abs={f.abs} dir={f.dir} botAbs={bot.abs} botId={bot.id} onClick={() => openRef(f)} />)}</div> : null}</div>
+      const pics = files.filter(isPic)
+      const rest = files.filter((f) => !inline.has(f.abs) && !isPic(f))
+      const chipOf = (f: { abs: string; dir: boolean }, k: string) => <FileChip key={k} abs={f.abs} dir={f.dir} botAbs={bot.abs} botId={bot.id} onClick={() => openRef(f)} />
+      /* DZ · 질문은 오른쪽 말풍선 (2026-12-21 Dave 카드 «오른쪽 말풍선»). 기기 이름은 말이 아니라 상자 밖 아래에 둔다 */
+      return <div className="uw"><div className={`umsg ${isLastUser ? 'last' : ''}`} data-id={it.id} data-steer={it.steer ? '1' : undefined} ref={isLastUser ? userRef : undefined}>{/* EC · 턴을 멈추지 않고 도는 중에 끼워 넣은 말 */}{it.steer ? <span className="steertag" title="하던 일을 멈추지 않고, 도는 턴에 끼워 넣은 말이에요">끼워 넣음</span> : null}<Md text={mdText} user chips={chips} botId={bot.id} onPath={onFile} onDir={onReveal} />{pics.length ? <Asked files={pics} at={{ botId: bot.id, botAbs: bot.abs, stamp: it.t }} onOpen={onFile} chip={(abs) => chipOf({ abs, dir: false }, abs)} /> : null}{rest.length ? <div className="files uatt">{rest.map((f, i) => chipOf(f, `a${i}`))}</div> : null}</div>
+        {/* J-4 · 어느 기기에서 보냈나 — 호스트가 아닌 기기만 표시 */}{it.from && !it.from.main ? <span className="dev" title={`${it.from.device} 에서 보냄`}><Icon n={it.from.tier === 'phone' ? 'phone' : 'panel'} size={10} />{it.from.tier === 'phone' ? '폰' : '원격'} · {it.from.device}</span> : null}</div>
     }
     case 'assistant': return <div className="amsg"><Md text={it.text || ' '} streaming={!!it.streaming} botId={bot.id} onPath={onFile} onDir={onReveal} visual />{/* 답 아래 줄 — 🔴 **아이콘만** (2026-09-13 Dave: «복사 및 기능들을 아이콘으로»). 글자를 빼면
             답과 답 사이가 조용해지고, 무엇을 하는지는 툴팁이 말한다. ⚠ 시각은 남긴다(언제 온 답인지) */}
-        {!it.streaming && isLastAssistant ? <div className="acts-row"><button className="ib" onClick={() => void copySay(it.text, say)} title="답 복사"><Icon n="copy" size={14} /></button>{onRetry && state !== 'running' ? <button className="ib" onClick={onRetry} title="같은 질문 다시"><Icon n="undo" size={14} /></button> : null}<span>{fmtTime(it.t)}</span></div> : null}</div>
+        {!it.streaming && isLastAssistant && state !== 'running' ? <div className="acts-row"><button className="ib" onClick={() => void copySay(it.text, say)} title="답 복사"><Icon n="copy" size={14} /></button>{onRetry ? <button className="ib" onClick={onRetry} title="같은 질문 다시"><Icon n="undo" size={14} /></button> : null}<span>{fmtTime(it.t)}</span></div> : null}</div>
     case 'thinking': return <div><button className={`meta think ${open ? 'open' : ''}`} onClick={() => setOpen(!open)}><span className="lb">생각</span>{!open ? <span className="tx">· {it.text.trim() ? it.text.replace(/\s+/g, ' ').slice(0, 100) : it.streaming ? '생각 중…' : '(내용 없음)'}</span> : null}<Icon n={open ? 'chevd' : 'chev'} size={9} /></button>{open ? <div className="think">{it.text.trim() ? it.text : it.streaming ? '생각 중…' : 'Claude Code 가 headless 출력에서는 생각 내용을 주지 않아요 (서명만 와요).'}</div> : null}</div>
     /* 답한 질문은 도구 줄 대신 «내가 답한 것» 요약으로 (2026-11-12) — 못 읽는 답·취소·아직 답 전이면 종전 도구 줄 */
     /* ON · 폴더 봇에게 맡긴 일은 작업 카드로 — 맡긴 세션의 지금 상태 · 걸린 승인을 카드 안에서 바로(한 줄기 오케스트레이터 · 2026-12-03) */
@@ -2826,44 +2840,29 @@ function Item({ it, bot, items, onFile, onReveal, onDrill, state, say, isLastAss
       return <div className="sub" data-sub={it.id}><div className="l"><button className="ib" style={{ width: 18, height: 18, marginLeft: -4 }} onClick={() => setOpen(!open)}><Icon n={open ? 'chevd' : 'sub'} size={12} /></button><span className="nm">{it.name}</span>{it.status === 'run' ? <span className="spin run" /> : it.stopped ? <Icon n="stop" size={10} color="var(--t3)" /> : <Icon n={it.status === 'error' ? 'x' : 'check'} size={11} color={it.status === 'error' ? 'var(--err)' : 'var(--done)'} />}<span className="m"><span className="w">{label} · 도구 {it.tools}회</span><span className="ic" title={`도구 ${it.tools}회`}><Icon n="task" size={11} />{it.tools}</span>{it.last ? <> · <span className="mono">{it.last}</span></> : null}</span>{it.status === 'run' && it.taskId && sid ? <SubStop sid={sid} taskId={it.taskId} name={it.name} say={say} /> : null}<button className="op" onClick={() => onDrill(it.id)} title="열기"><span className="w">열기</span><Icon n="chev" size={10} /></button></div>{open ? <div className="in">{kids.slice(-4).map((k) => <ToolLine key={k.id} it={k} onFile={onFile} base={bot.abs} />)}{it.result && it.status !== 'run' ? <div className="meta subres" style={{ whiteSpace: 'pre-wrap' }}>{pv.text}</div> : null}{pv.more && it.status !== 'run' ? <button className="submore" onClick={() => onDrill(it.id)}>전체 보기<Icon n="chev" size={9} /></button> : null}{!kids.length ? <div className="meta">아직 도구를 안 썼어요</div> : null}</div> : null}</div> }
     case 'todos': return <TodoWidget it={it} stopped={state !== 'running'} />
     // 루프 6/10 — 칩 옆의 ⇄ 가 «이 턴이 손대기 전 ↔ 지금» 을 연다
-    case 'files': { const list = open ? it.paths : it.paths.slice(0, 4); return <div className="files">{list.map((p) => <span key={p} className="fpair"><FileChip abs={p} botAbs={bot.abs} botId={bot.id} onClick={() => onFile(p)} /><DiffBtn abs={p} onOpen={() => onFile(p)} /></span>)}{it.paths.length > list.length ? <button type="button" className="chip more" onClick={() => setOpen(true)} title="나머지 펼치기">+{it.paths.length - list.length}</button> : null}</div> }
+    // DZ · 이 턴이 새로 쓴 글 · 그림 · PDF · html 은 카드로 펼친다(`cards` — 무엇이 카드인지는 `core/chatRows`). 카드의 아래 줄이 같은 칩이다
+    case 'files': {
+      const pair = (p: string) => <span key={p} className="fpair"><FileChip abs={p} botAbs={bot.abs} botId={bot.id} onClick={() => onFile(p)} /><DiffBtn abs={p} onOpen={() => onFile(p)} /></span>
+      const cards = it.cards ?? []; const rest = it.paths.filter((p) => !cards.includes(p)); const list = open ? rest : rest.slice(0, 4)
+      const stamp = Math.max(0, ...items.filter((x) => x.kind === 'tool' && x.name === 'Write' && cards.includes(String(x.input?.file_path ?? ''))).map((x) => x.t))
+      return <div className="files">{cards.length ? <div className="mkcs">{cards.map((p) => <Made key={p} at={{ botId: bot.id, botAbs: bot.abs, stamp }} abs={p} onOpen={() => onFile(p)} foot={pair(p)} />)}</div> : null}{list.map(pair)}{rest.length > list.length ? <button type="button" className="chip more" onClick={() => setOpen(true)} title="나머지 펼치기">+{rest.length - list.length}</button> : null}</div>
+    }
     case 'result': return it.ok ? null : <div className="meta err" style={{ color: 'var(--err)' }}><Icon n="warn" size={11} /><span className="tx">{it.error || '오류로 끝남'}</span></div>
     default: return <div className="meta"><span className="tx">{(it as unknown as { text: string }).text}</span></div>
   }
 }
 
+/** 도구 줄의 이름 — 사람 말로(원래 이름은 올리면 보인다). 없는 도구는 이름 그대로 */
+const TOOL_KO: Record<string, string> = { Read: '읽음', Write: '새로 씀', Edit: '고침', MultiEdit: '고침', NotebookEdit: '고침', Bash: '명령', Grep: '글 찾음', Glob: '파일 찾음', LS: '목록 봄', WebSearch: '웹에서 찾음', WebFetch: '페이지 읽음', Skill: '스킬', AskUserQuestion: '질문' }
 function ToolLine({ it, onFile, base }: { it: Tool; onFile: (p: string) => void; base?: string }) {
   const rel = (t: string) => (base ? t.split(base + '/').join('').split(base).join('.') : t)
   const [open, setOpen] = useState(false)
   const kind = /^(Read|Glob|LS)$/.test(it.name) ? 'read' : /^Grep$/.test(it.name) ? 'grep' : /^(Write|Edit|MultiEdit|NotebookEdit)$/.test(it.name) ? 'edit' : /^Bash$/.test(it.name) ? 'run' : /Web/.test(it.name) ? 'web' : /^mcp__/.test(it.name) ? 'plug' : 'task'
-  const label = it.name.startsWith('mcp__') ? it.name.replace(/^mcp__(claude_ai_)?/, '').replace(/__/g, ' ') : it.name
+  const label = it.name.startsWith('mcp__') ? it.name.replace(/^mcp__(claude_ai_)?/, '').replace(/__/g, ' ') : TOOL_KO[it.name] ?? it.name
   const fp = typeof it.input?.file_path === 'string' ? (it.input.file_path as string) : null
   const diff = it.name === 'Edit' && typeof it.input?.old_string === 'string' && typeof it.input?.new_string === 'string' ? { a: (it.input.old_string as string).split('\n').length, b: (it.input.new_string as string).split('\n').length } : null
-  return <div className="tl"><button className="l" onClick={() => setOpen(!open)}>{it.result === undefined && !it.isError ? <span className="spin" /> : it.isError ? <Icon n="x" size={11} color="var(--err)" /> : <Icon n="check" size={11} color="var(--t3)" />}<Icon n={kind as 'read'} size={12} color="var(--t3)" /><span className="nm">{label}</span><span className="sm">{rel(it.summary)}</span>{diff ? <span className="diff"><span style={{ color: 'var(--done)' }}>+{diff.b}</span> <span style={{ color: 'var(--err)' }}>−{diff.a}</span></span> : null}</button>
+  return <div className="tl"><button className="l" onClick={() => setOpen(!open)}>{it.result === undefined && !it.isError ? <span className="spin" /> : it.isError ? <Icon n="x" size={11} color="var(--err)" /> : <Icon n="check" size={11} color="var(--t3)" />}<Icon n={kind as 'read'} size={12} color="var(--t3)" /><span className="nm" title={it.name}>{label}</span><span className="sm">{rel(it.summary)}</span>{diff ? <span className="diff"><span style={{ color: 'var(--done)' }}>+{diff.b}</span> <span style={{ color: 'var(--err)' }}>−{diff.a}</span></span> : null}</button>
     {open ? <div className="det">{fp ? <span className="fpair" style={{ marginBottom: 6 }}><button className="chip" onClick={() => onFile(fp)}><span>{fp.split('/').pop()}</span></button>{kind === 'edit' ? <DiffBtn abs={fp} onOpen={() => onFile(fp)} /> : null}</span> : null}{diff ? <>{(it.input?.old_string as string).split('\n').map((l, i) => <div key={`a${i}`} style={{ color: 'var(--err)' }}>- {l}</div>)}{(it.input?.new_string as string).split('\n').map((l, i) => <div key={`b${i}`} style={{ color: 'var(--done)' }}>+ {l}</div>)}</> : JSON.stringify(it.input, null, 1).slice(0, 1200)}{it.result ? `\n\n${it.result}` : ''}</div> : null}</div>
-}
-/**
- * 접힌 기계 한 줄 — 「도구 7회 · 파일 3개」. 「A · 문서처럼」의 핵심 장치다.
- *
- * ⛔ **접힌 줄에 도구 이름을 늘어놓지 않는다.** 종전에는 `Read 3 · Bash 2 · Edit 1` 까지 한 줄에
- *    적었는데, 그 줄이 길어지는 만큼 대화가 로그가 된다. 접힌 상태에서 필요한 것은
- *    **«얼마나 했나»** 뿐이고, **«무엇을 했나»** 는 펼쳤을 때 답한다.
- * ⚠ 실패만은 접힌 채로도 말한다 — 조용히 접어 버리면 사람이 실패를 영영 못 본다.
- */
-function ToolGroup({ items, onFile, base, endT }: { items: Tool[]; onFile: (p: string) => void; base?: string; endT?: number }) {
-  const [open, setOpen] = useState(false)
-  const fails = items.filter((t) => t.isError).length
-  const running = items.some((t) => t.result === undefined)
-  const files = new Set(items.map((t) => { const i = t.input ?? {}; const v = i.file_path ?? i.path ?? i.notebook_path; return typeof v === 'string' ? v : '' }).filter(Boolean))
-  // 「얼마나 했나」의 마지막 한 조각 — 걸린 시간. 도는 중에는 안 적는다(진행 줄이 이미 세고 있다)
-  const ms = !running && endT ? endT - items[0].t : 0
-  const bits = machSummary(items.length, files.size, ms)
-  return <div className="grp"><button className={`mach ${open ? 'open' : ''}`} onClick={() => setOpen(!open)}>
-    <Icon n={open ? 'chevd' : 'chev'} size={9} />
-    {running ? <span className="spin" /> : null}
-    <span className={`n${running ? ' flow' : ''}`}>{bits}</span>
-    {fails ? <span className="bad">실패 {fails}</span> : null}
-  </button>{open ? <div className="in">{items.map((t) => <ToolLine key={t.id} it={t} onFile={onFile} base={base} />)}</div> : null}</div>
 }
 function TodoWidget({ it, stopped }: { it: Extract<ChatItem, { kind: 'todos' }>; stopped: boolean }) {
   const [open, setOpen] = useState(true)

@@ -87,6 +87,8 @@ export async function presentView({ br, check, port = 7493, shots = '' }) {
       must(t0.includes(OTHER), '검사 전제 — 평소 화면에 다른 폴더 이름이 없다(왼쪽 목록이 안 보인다)')
       must(await p.vis('.col.side.left') === 1 && await p.vis('.rpwrap') === 1 && await p.vis('.sstrip, .sesstrip, .col.chat.has-strip') >= 1, '검사 전제 — 평소 화면에 왼쪽 목록 · 오른쪽 패널 · 세션 줄이 없다')
       must(t0.includes('대관 확인'), '검사 전제 — 평소 화면에 다른 세션 이름이 없다')
+      // DZ · 생각과 도구는 «과정» 한 줄 안에 접혀 있다 — 펼쳐 놓고 재야 «보여 주기» 가 펼친 것까지 숨기는지 본다
+      await pg.evaluate(() => document.querySelectorAll('.chat-body .proc .mach:not(.open)').forEach((b) => b.click())); await wait(150)
       const pre = { tl: await p.vis('.chat-body .grp'), think: await p.vis('.chat-body .meta.think'), sub: await p.vis('.chat-body .sub'), todow: await p.vis('.chat-body .todow'), cmd: await p.vis('.card[data-kind="perm"] .cmd'), cbtn: await p.vis('.composer .cbtn:not(.cplus)'), cfoot: await p.vis('.cfoot') }
       must(pre.tl >= 1 && pre.think >= 1 && pre.sub >= 1 && pre.todow >= 1 && pre.cmd === 1 && pre.cbtn >= 2 && pre.cfoot === 1, 'PRE0 ' + JSON.stringify(pre))
       must((await p.tips()).includes('stub-output.md') && /\/[^\n]*stub-output\.md/.test(await p.tips()), '검사 전제 — 평소 파일 칩에 경로 말풍선이 없다')

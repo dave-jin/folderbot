@@ -275,6 +275,26 @@ b,strong { color:var(--w); font-weight:600 }
 .newmark { display:flex; align-items:center; gap:10px; color:var(--done); font-size:12px; margin:4px 0 -4px; user-select:none }
 .newmark::before, .newmark::after { content:''; flex:1; height:1px; background:currentColor; opacity:.55 }
 .umsg { background:var(--box); border-radius:8px; padding:11px 14px; color:var(--w); white-space:pre-wrap; word-break:break-word }
+/* DZ · 질문은 오른쪽 말풍선 (2026-12-21 Dave 카드 «오른쪽 말풍선» · 9/13 의 «전체 폭 상자» 를 바꾼다). 글은 상자 안에서 왼쪽 정렬 그대로 · 기기 이름은 상자 밖 아래 */
+.uw { align-self:flex-end; max-width:82%; display:flex; flex-direction:column; align-items:flex-end; gap:4px } .uw .umsg { background:var(--sel); border-radius:12px; max-width:100%; min-width:0 }
+/* 답 앞의 과정 (`Turn.tsx` `Proc`) — 답보다 어둡고 촘촘하게. 실패도 접힌 줄에서는 회색이다(빨강은 펼친 도구 줄에서) */
+.grp.proc { gap:0; min-width:0 } .proc .mach { min-height:26px; width:fit-content; max-width:100%; gap:6px } .proc .mach .bad { color:inherit } .proc .mach .bad { margin-left:-3px } .proc .mach .bad::before { content:'· ' }
+.nt { display:flex; align-items:center; gap:8px; width:100%; min-height:26px; color:var(--t3); font-size:13px; line-height:1.5 } .nt:hover, .nt.cur { color:var(--t) } .nt.more { font-size:12px }
+.nt .tx { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis } .nt.open .tx { white-space:normal; color:var(--t2) }
+.nt .k { margin-left:auto; flex:none; display:flex; align-items:center; gap:6px; font-size:11px; color:var(--t3) }
+.tls { border:1px solid var(--line2); border-radius:8px; margin:4px 0 8px; padding:4px 12px; min-width:0; display:flex; flex-direction:column; gap:2px } .tls .gist { font-size:12px; color:var(--t2); padding:6px 0 2px } .tls .stp + .stp { border-top:1px solid var(--line); margin-top:4px; padding-top:2px }
+.tls .tl .l { min-height:26px; font-size:12px } .tls .det { margin-left:0 }
+/* 미리보기 — 자리를 먼저 잡는다(그림이 늦게 와도 답이 밀리지 않게). 지워진 파일은 자리를 접는다 */
+.shots { display:flex; gap:10px; margin-top:12px; min-width:0; overflow-x:auto; scrollbar-width:none } .shot { min-width:0; display:block; color:var(--t3) } .shot .im { display:flex; align-items:center; justify-content:center; overflow:hidden; border:1px solid var(--line2); border-radius:6px; background:var(--bg2) } .shot:hover .im { border-color:var(--t3) }
+.shot img, .mkc .pv img { display:block; width:100%; height:100%; object-fit:cover; object-position:top }
+.shots .shot { flex:0 1 160px; min-width:120px } .shots .shot.pdf { flex-basis:100px; min-width:96px } .shots .im { height:132px } .shot .nm { display:block; margin-top:4px; font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.shmore { flex:none; align-self:flex-start; height:132px; padding:0 12px; border:1px solid var(--line2); border-radius:6px; color:var(--t2); font-size:12px } .shmore:hover { color:var(--w); border-color:var(--t3) }
+.paper { display:flex; flex-direction:column; align-items:center; gap:4px; color:var(--t3) } .paper b { font-size:11px; font-weight:600 }
+.uth { display:flex; flex-wrap:wrap; max-width:434px; gap:6px; margin-top:10px } .uth[hidden] { display:none } .uth .shot { width:104px } .uth .im { aspect-ratio:16/11 } .umsg .md:has(> p:only-child:empty) + .uth { margin-top:0 }
+/* 새로 쓴 파일 카드 — 아래 줄은 평소의 파일 칩 그대로 */
+.mkcs { display:flex; flex-wrap:wrap; gap:6px; width:100%; min-width:0 } .mkc { width:calc(50% - 3px); min-width:0; display:flex; flex-direction:column; border:1px solid var(--line2); border-radius:12px; background:var(--box); overflow:hidden } .mkc:hover { border-color:var(--t3) }
+.mkc .pv, .mkc .tx { height:128px; overflow:hidden; width:100% } .mkc .pv { display:flex; align-items:center; justify-content:center; background:var(--bg2) } .mkc .tx { display:flex; flex-direction:column; align-items:stretch; justify-content:flex-start; padding:12px 14px 0; text-align:left } .mkc .tx b { flex:none; font-size:13px; line-height:1.5; color:var(--w); overflow:hidden; text-overflow:ellipsis; white-space:nowrap } .mkc .tx span { display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical; overflow:hidden; font-size:12px; line-height:1.6; color:var(--t2); margin-top:4px; flex:none }
+.mkf { display:flex; border-top:1px solid var(--line); padding:0 4px; min-width:0 } .mkf .fpair { width:100%; min-width:0 } .mkf .chip { border:0; background:none; flex:1; min-width:0; min-height:32px } .mkf .dchip { border:0 }
 .md { word-break:break-word } .md p { margin:0 0 10px } .md p:last-child { margin:0 } .md h1,.md h2,.md h3 { color:var(--w); font-size:15px; margin:10px 0 4px } .md h1 { font-size:17px } .md ul,.md ol { padding-left:20px; margin:4px 0 } .md li { margin:2px 0 } .md hr { border:0; border-top:1px solid var(--line); margin:12px 0 } .md pre { background:var(--box); border-radius:8px; padding:10px 12px; overflow:auto; font-size:12px } .md code { font-family:var(--mono); font-size:12px; background:var(--box); padding:1px 5px; border-radius:4px } .md pre code { padding:0; background:none } .md table { border-collapse:collapse; font-size:13px } .md td,.md th { border-bottom:1px solid var(--line); padding:4px 8px; text-align:left } .md th { color:var(--t3); font-weight:500 } .md blockquote { margin:0; padding-left:12px; border-left:2px solid var(--line2); color:var(--t2) } .md img { max-width:100%; border-radius:6px } .md img.wimg { display:block; max-height:360px; cursor:zoom-in; margin:4px 0 } .md img.wimg:not([src]) { display:none } .md .wlink { color:var(--w); text-decoration:underline; text-decoration-color:var(--line2); cursor:pointer } .md .wmiss { color:var(--t3); font-size:12px; border:1px dashed var(--line2); border-radius:4px; padding:1px 6px }
 .md.streaming > :last-child::after { content:''; display:inline-block; width:2px; height:14px; background:var(--w); vertical-align:-2px; margin-left:2px; animation:caret 1s steps(1) infinite }
 .meta { display:flex; align-items:center; gap:6px; font-size:13px; color:var(--t3); width:100%; min-height:22px } .meta .lb, .meta > span:first-child { white-space:nowrap; flex:none } .ic { display:none; align-items:center; gap:3px; white-space:nowrap } .meta:hover { color:var(--t2) } .meta .tx { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0 } .meta.open { color:var(--t2) }
@@ -331,7 +351,6 @@ b,strong { color:var(--w); font-weight:600 }
 .app.phone .queue .qacts { gap:6px }
 /* EC · 끼워 넣은 사람 말의 작은 표시(기기 표시 `.dev` 와 같은 자리·크기) */
 .umsg .steertag { display:block; width:fit-content; font-size:11px; color:var(--t3); border:1px solid var(--line2); border-radius:999px; padding:0 7px; margin-bottom:4px; line-height:1.6 }
-.umsg .dev + .steertag { margin-top:-2px }
 /* 🔴 큐의 글과 고치는 칸은 14 — 눈금 밖 예외다 (2026-10-02 Dave «큐 편집화면도 키워줘» · 스모크가 14 이상을 지킨다). 13 으로 모으지 않는다 */
 .queue .tx { color:var(--t); font-size:14px; line-height:1.6; text-align:left; white-space:pre-wrap; overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden }
 .queue button.tx:hover { color:var(--w) }
@@ -782,7 +801,12 @@ b,strong { color:var(--w); font-weight:600 }
   /* 키보드가 올라오면 아래는 전부 키보드가 덮는다 — `--sab`(홈 인디케이터) 를 비워 둘 이유가 없다 */
   .app.kb .cchips, .app.kb .tobot { display:none } .app.kb .chat-foot { padding-bottom:6px } .app.kb .chat-hdr { display:none }
   .app.kb .composer { box-shadow:none }
-  .umsg { border-radius:var(--r-sheet) var(--r-sheet) 6px var(--r-sheet); align-self:flex-end; max-width:88%; padding:10px 16px }
+  .umsg { align-self:flex-end; max-width:88%; padding:10px 16px } .umsg, .uw .umsg { border-radius:var(--r-sheet) var(--r-sheet) 6px var(--r-sheet) }
+  /* DZ · 과정 — 누르면 전부 펼친다. 머리 줄 44px, 진행 글 줄은 읽는 줄이라 28px(누르는 곳은 머리 줄과 같은 일을 한다) */
+  .uw { max-width:88% } .proc .mach { min-height:44px; width:100%; font-size:13px } .nt { min-height:28px; font-size:14px } .nt .k { font-size:12px } .nt.more { min-height:44px; font-size:13px }
+  .tls .tl .l { min-height:44px; font-size:13px } .tls .gist { font-size:13px }
+  .shots { margin-right:-16px; padding-right:16px } .shots::-webkit-scrollbar { display:none } .shots .shot { flex:none; width:150px } .shots .shot.pdf { width:96px } .shot .nm { font-size:12px } .shmore { flex:none; min-width:44px; margin-bottom:0 }
+  .uth { max-width:260px } .uth .shot { width:127px } .mkc { width:100% } .mkc .tx b { font-size:16px } .mkc .tx span { font-size:14px; -webkit-line-clamp:3 } .mkf .chip, .mkf .dchip { min-height:44px } .mkf .dchip { min-width:44px; justify-content:center }
   .md h1,.md h2,.md h3 { font-size:17px }
   .acts-row { font-size:13px; gap:4px }
   /* 실행 줄(생각·도구·서브에이전트·상태·묶음)은 13px — 본문(.md 16px)·내 말(.umsg)과 구분. 라벨은 한 줄 */
@@ -1505,7 +1529,7 @@ code.code-path.root { text-decoration:underline dashed color-mix(in srgb, var(--
 .chat-scroll { overflow-anchor:none }   /* O · 따라가기는 우리가 한다 — 브라우저 앵커링이 끼어들면 프레임당 10px 계약이 깨진다 */
 
 /* J-4 · 발신 기기 표시 */
-.umsg .dev { display:flex; align-items:center; gap:4px; font-size:11px; color:var(--t3); margin-bottom:4px; font-family:var(--mono) }
+.uw .dev { display:flex; align-items:center; gap:4px; font-size:11px; color:var(--t3); padding:0 4px }
 
 /* 복사 진단 결과 — 그대로 보내 주면 되는 글 (2026-09-21) */
 .diagout { max-width:min(420px, 60vw); max-height:180px; overflow:auto; white-space:pre-wrap; word-break:break-all; font-size:12px; line-height:1.5; color:var(--t2); background:var(--box); border:1px solid var(--line); border-radius:8px; padding:8px 10px; margin:0 }
@@ -2443,7 +2467,7 @@ code.code-path.root { text-decoration:underline dashed color-mix(in srgb, var(--
    ⚠ 글 자체를 바꿔야 하는 것(파일 칩의 경로 말풍선 · 승인 카드의 한 줄)만 코드가 한다(`usePresent`).
    ⚠ 문서 열은 열려 있으면 남는다(개요 한 장이나 문서 하나를 옆에 두고 보여 준다) — 탭 줄과 경로 줄만 숨긴다. */
 .app.present .cols > .col.side, .app.present .cols > .strip, .app.present .cols > .rpwrap, .app.present .cols > .divx, .app.present .cols > .dock, .app.present .cols > .scrim, .app.present .cols > .drawer, .app.present .tabbar { display:none !important }
-.app.present .chat-body .grp, .app.present .chat-body > .meta:not(.err), .app.present .chat-body > div:has(> .meta.think), .app.present .card .meta.rule, .app.present .chat-body .tl, .app.present .chat-body .meta.think, .app.present .chat-body .sub, .app.present .chat-body .todow, .app.present .chat-body .prior, .app.present .chat-body .dchip, .app.present .live .bgo, .app.present .live.bgline { display:none !important }
+.app.present .chat-body .grp, .app.present .uw .dev, .app.present .chat-body > .meta:not(.err), .app.present .chat-body > div:has(> .meta.think), .app.present .card .meta.rule, .app.present .chat-body .tl, .app.present .chat-body .meta.think, .app.present .chat-body .sub, .app.present .chat-body .todow, .app.present .chat-body .prior, .app.present .chat-body .dchip, .app.present .live .bgo, .app.present .live.bgline { display:none !important }
 .app.present .chat-foot .cbtn:not(.cplus), .app.present .chat-foot .ring, .app.present .cchips, .app.present .cfoot { display:none !important }
 .app.present .fpair .chip { border-radius:6px; border-right:1px solid var(--line2) }
 .app.present .col.doc > .hdr, .app.present .col.doc .dtb, .app.present .col.doc .dfoot { display:none !important }
