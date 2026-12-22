@@ -17,10 +17,10 @@ export function markCreating(sid: string, p: Promise<unknown>): void {
   creating.set(sid, done)
 }
 export function isCreating(sid: string): boolean { return creating.has(sid) }
-export async function api<T = unknown>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
+export async function api<T = unknown>(path: string, opts: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
   const m = /^\/sessions\/(s_[a-z0-9]+)/.exec(path); const wait = m ? creating.get(m[1]) : undefined
   if (wait) await wait
-  const r = await fetch(`/api${path}`, { method: opts.method ?? (opts.body ? 'POST' : 'GET'), headers: { 'content-type': 'application/json', authorization: `Bearer ${token()}` }, body: opts.body ? JSON.stringify(opts.body) : undefined })
+  const r = await fetch(`/api${path}`, { method: opts.method ?? (opts.body ? 'POST' : 'GET'), headers: { 'content-type': 'application/json', authorization: `Bearer ${token()}` }, body: opts.body ? JSON.stringify(opts.body) : undefined, signal: opts.signal })
   if (r.status === 401) { setToken(''); window.dispatchEvent(new Event('fb:authlost')) }
   const text = await r.text()
   let j: unknown = null
@@ -130,7 +130,7 @@ function sameKey(a: ArrayBuffer | null | undefined, b: Uint8Array): boolean {
   const x = new Uint8Array(a); return x.length === b.length && x.every((v, i) => v === b[i])
 }
 
-export async function uploadFile(botId: string, file: File, onProgress?: (pct: number) => void): Promise<{ rel: string; abs: string; size: number }> {
+export async function uploadFile(botId: string, file: File, onProgress?: (pct: number) => void, /** NT · 하루 노트에 붙인 사진 — 노트 폴더로 */ note?: boolean): Promise<{ rel: string; abs: string; size: number }> {
   const data = await new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] ?? ''); r.onerror = rej; r.readAsDataURL(file) })
   // N-3 · 진행 링 — fetch 는 올리는 진행을 못 주므로 XHR. 같은 JSON 몸통·같은 헤더
   return new Promise((res, rej) => {
@@ -138,6 +138,6 @@ export async function uploadFile(botId: string, file: File, onProgress?: (pct: n
     x.setRequestHeader('content-type', 'application/json'); const t = token(); if (t) x.setRequestHeader('authorization', `Bearer ${t}`)
     x.upload.onprogress = (e) => { if (onProgress && e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100)) }
     x.onload = () => { try { const j = JSON.parse(x.responseText || '{}'); if (x.status >= 200 && x.status < 300) res(j); else rej(new Error(j.error || `upload ${x.status}`)) } catch (e) { rej(e as Error) } }
-    x.onerror = () => rej(new Error('올리기 실패')); x.send(JSON.stringify({ name: file.name, data }))
+    x.onerror = () => rej(new Error('올리기 실패')); x.send(JSON.stringify({ name: file.name, data, ...(note ? { note: true } : {}) }))
   })
 }

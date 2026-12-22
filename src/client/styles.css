@@ -2759,3 +2759,41 @@ body:has(.app.kb) .tfull .tf-bar { padding-bottom:6px }   /* 키보드가 떠 �
 @media (hover: none) { .td-it .td-go { opacity:1 } }
 .app.phone .td-now button.t { min-height:44px; display:flex; align-items:center; margin:-8px 0 -6px } .modal.td-sheet .td-det { padding:0 8px 8px }
 .app.phone:has(.td-qa) .toast { bottom:calc(max(var(--tablift), var(--sab)) + 80px) }   /* 적기 알약을 안 덮는다 */
+
+/* ── NT · 하루 노트 · 글 내용 찾기 · 폰 글 도구 (2026-12-21) ──
+   노트는 «오늘» 오른쪽 칸 안에서 문서 칸과 같은 편집기를 쓴다. 다만 굴러가는 것은 바깥 칸이다(아래에 «봇이 남긴 기록» 이 이어진다). */
+.td-tabs { display:inline-flex; gap:2px; margin-left:-6px } .td-tabs button { min-height:28px; padding:0 10px; border-radius:6px; font-size:13px; color:var(--t2); white-space:nowrap } .td-tabs button:hover { color:var(--w) } .td-tabs button.on { background:var(--sel); color:var(--w) }
+.nt-st { font-size:12px; color:var(--t3); white-space:nowrap } .nt-st.held { color:var(--wait) }
+.nt-h { display:flex; align-items:center; gap:4px; min-height:28px; margin-bottom:8px } .nt-h b { font-size:15px; font-weight:600; color:var(--w); min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap } .nt-h .sp { flex:1 } .nt-h .ib { flex:none } .nt-h .ib:disabled { opacity:.35; cursor:default }
+.nt-ed { position:relative; --docfs:13px; --docw:none }
+.nt .lp-bul { padding-left:1.1em; text-indent:-1.1em } .nt .lp-dash { position:relative; display:inline-block; width:.8em; text-indent:0; color:transparent } .nt .lp-dash::before { content:'•'; position:absolute; left:.15em; color:var(--t2) }
+.nt .mded .lp-h1 { font-size:1.3em } .nt .mded .lp-h2 { font-size:1.15em } .nt .mded .lp-h3 { font-size:1.05em } .nt .mded :is(.lp-h1, .lp-h2, .lp-h3) span { font-size:1em }
+.nt-ph { position:absolute; left:0; top:0; font-size:13px; line-height:1.75; color:var(--t3); pointer-events:none }
+.nt .mded { height:auto; overflow:visible } .nt .mded .cm-editor { height:auto } .nt .mded .cm-scroller { padding:0; overflow:visible; line-height:1.75 } .nt .mded .cm-content { padding:0; min-height:160px }
+.nt-rec { margin-top:16px; padding-top:12px; border-top:1px solid var(--line) } .nt-rec .lab { font-size:12px; color:var(--t3); margin-bottom:2px }
+.nt-rec .ln { display:flex; align-items:center; gap:8px; width:100%; min-height:30px; border-radius:6px; font-size:13px; color:var(--t); text-align:left } .nt-rec .ln:hover { color:var(--w) } .nt-rec .ln .el { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap } .nt-rec .ln .f { flex:1 1 0; font-size:12px; color:var(--t3) } .nt-rec .ln time { flex:none; font-size:12px; color:var(--t3); font-variant-numeric:tabular-nums } .nt-rec .bad { flex:none; font-size:12px; color:var(--err) }
+.nt-row { display:flex; align-items:center; gap:12px; width:100%; min-height:52px; margin-top:8px; padding:8px 16px; background:var(--box); border-radius:8px; color:var(--t2); text-align:left } .nt-row:hover { background:var(--hover) } .nt-row .b { flex:1; min-width:0; display:flex; flex-direction:column } .nt-row b { font-weight:500; color:var(--w) } .nt-row .b .el { font-size:12px; color:var(--t3); line-height:1.5 }
+.today.nts .td-scr > .nt { max-width:640px; margin:0 auto }
+.lp-hit, .fd-hit mark { background:color-mix(in srgb, var(--wait) 32%, transparent); color:var(--w); border-radius:2px }
+/* 찾은 글 한 줄 — ⌘K 와 폰이 같이 쓴다 */
+.fd-hit { display:block; width:100%; text-align:left } .fd-hit .l1 { display:flex; align-items:center; gap:8px; color:var(--t2) } .fd-hit .l1 .n { flex:0 1 auto; min-width:0; color:var(--w); overflow:hidden; text-overflow:ellipsis; white-space:nowrap } .fd-hit .l1 .wh { margin-left:auto; flex:0 1 auto; min-width:64px; max-width:46%; font-size:12px; color:var(--t3); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:right }
+.fd-hit .l2 { display:block; padding-left:21px; font-size:12px; line-height:1.55; color:var(--t2); overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.modal.pal.srch .prow.fd-hit { display:block; padding:7px 9px } .modal.pal.srch .prow.fd-hit .n { max-width:none }
+.fd-arch { display:inline-flex; align-items:center; gap:8px; color:var(--t2); cursor:pointer } .modal.pal.srch .sfoot { align-items:center } .modal.pal.srch .sfoot .fd-arch { margin-right:auto; font-size:12px }
+/* 폰 찾기 화면 */
+.fdpage { position:fixed; left:0; right:0; top:var(--vvt, 0px); height:var(--vvh, 100dvh); max-height:100dvh; z-index:var(--z-modal); background:var(--bg); display:flex; flex-direction:column; animation:fadein var(--t-mid) var(--ease) }
+.fd-in { flex:none; display:flex; align-items:center; gap:10px; height:52px; margin:8px 16px 4px; padding:0 6px 0 18px; border:1px solid var(--line2); border-radius:999px; background:var(--box) } .fd-in input { flex:1; min-width:0; height:100%; background:none; border:0; outline:0; color:var(--w) } .app.phone .fd-in input { font-size:16px } .fd-in input::placeholder { color:var(--t3) } .fd-in .x { width:44px; height:44px; flex:none; display:inline-flex; align-items:center; justify-content:center; color:var(--t2) }
+.fd-scr { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; padding:8px 16px calc(var(--sab) + 24px) } .app.phone .fd-cap { font-size:14px; color:var(--t2); padding:6px 0 }
+.fd-scr .fd-hit { min-height:60px; padding:10px 0 } .fd-scr .fd-hit .l1 .n { font-size:15px } .fd-scr .fd-hit .l1 .wh { font-size:13px } .app.phone .fd-scr .fd-hit .l2 { font-size:14px; white-space:normal; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow-wrap:anywhere }
+.app.phone .fd-scr .fd-arch { min-height:48px; font-size:14px } .fd-scr .fd-arch .chk { width:20px; height:20px } .app.phone .fd-scr .td-none { font-size:14px; padding:8px 0 }
+/* 폰 글 도구 — 자판 바로 위. 문서 칸도 같이 쓴다 */
+.mdtools { position:fixed; left:0; right:0; bottom:var(--kbh, 0px); z-index:var(--z-menu); display:flex; align-items:center; gap:2px; height:48px; padding:0 6px; background:var(--box); border-top:1px solid var(--line2) } .mdtools .sp { flex:1 } .mdtools button { width:46px; height:44px; display:inline-flex; align-items:center; justify-content:center; border-radius:8px; color:var(--w); font-size:15px } .mdtools button:active { background:var(--sel) }
+body:has(.mdtools) .tabbar { display:none } body:has(.mdtools) .app.phone { --tablift:0px } body:has(.mdtools) .app.phone .td-scr, body:has(.mdtools) .app.phone .md-edit .cm-scroller { padding-bottom:72px } body:has(.mdtools) .mdbar { display:none }
+.app.phone .nt-h { min-height:44px; margin-bottom:4px } .app.phone .nt-h b { font-size:17px } .app.phone .nt-h .ib { width:44px; height:44px; margin-right:-6px } .app.phone .nt-st { font-size:14px }
+.app.phone .nt-ed { --docfs:16px } .app.phone .nt-ph { font-size:16px } .app.phone .nt .mded .cm-content { min-height:240px }
+.app.phone .nt-rec .lab { font-size:14px } .app.phone .nt-rec .ln { min-height:44px; font-size:15px } .app.phone .nt-rec .ln .f, .app.phone .nt-rec .ln time, .app.phone .nt-rec .bad { font-size:13px }
+.app.phone .nt-row { min-height:60px; padding:8px 14px } .app.phone .nt-row b { font-size:15px } .app.phone .nt-row .b .el { font-size:14px }
+.app.phone .td-h .rb { flex:none } .app.phone .nts .td-scr { padding-bottom:calc(var(--tablift) + 24px) }
+.td-qa .qpill { padding-left:4px } .td-qa .seg { flex:none; border-radius:999px; padding:0; border-color:var(--line2); background:transparent } .app.phone .td-qa .seg button { min-height:44px; padding:0 11px; border-radius:999px; font-size:14px } .app.phone .td-to { display:flex; align-items:center; justify-content:flex-end; gap:8px; font-size:14px; color:var(--t3); padding-bottom:6px }
+.app.phone .td-qa .tofold { max-width:200px }
+.mfind .orchrow.fdline { margin-top:0 }

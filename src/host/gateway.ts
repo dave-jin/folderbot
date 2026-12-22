@@ -39,12 +39,13 @@ import { bearer, mcpGate } from './mcpAuth'
 import { readTokenEnv } from './wake'
 import { ASK_MAX_OPEN } from './ask'
 import { DayError } from './day'
+import { findText } from './find'
 import { askTimeoutSec } from '../core/askCli'
 import { isoLocal } from '../core/fbmf'
 import { handoffLine, presetOf } from '../core/bridgeView'
 import { providers, forgetProviders } from './providers'
 import { agentModels, codexAuth, diagnose, forgetModels } from './auth'
-import { canon } from './registry'
+import { ORCH_ID, canon } from './registry'
 import { normalizeRootInput } from '../core/rootPath'
 import { searchConversations } from '../core/convSearch'
 import { sessLocked } from '../core/cleanup'
@@ -578,6 +579,25 @@ export class Gateway {
       } catch (e) { if (e instanceof DayError) return json(e.status, { error: e.message, today: D.data() }); throw e }
       return json(200, { today: D.data(), note })
     }
+    /**
+     * NT · 하루 노트 (2026-12-21) — 읽기 · 저장(`was` 로 합친다) · 한 줄 덧붙이기. 셈과 약속은 `host/note.ts`.
+     */
+    if (p === '/api/note' && (m === 'GET' || m === 'POST')) {
+      try {
+        if (m === 'GET') return json(200, h.note.data(url.searchParams.get('day') ?? undefined))
+        const b = await body(); const s = (k: string) => (typeof b[k] === 'string' ? (b[k] as string) : '')
+        if (b.act === 'add') return json(200, h.note.add(b.day, s('text'), s('qid').slice(0, 64)))
+        if (b.act === 'save') { if (typeof b.text !== 'string' || typeof b.was !== 'string') return json(400, { error: '저장할 글이 없어요' }); return json(200, h.note.save(b.day, b.text, b.was)) }
+        return json(400, { error: 'act 는 save · add 중 하나예요' })
+      } catch (e) { if (e instanceof DayError) return json(e.status, { error: e.message }); throw e }
+    }
+    /** NT · 글 내용 찾기 — 볼트 md 본문(`host/find.ts`). 화면이 새로 치면 앞 요청을 끊고, 끊기면 훑기도 멈춘다 */
+    if (p === '/api/find' && m === 'GET') {
+      const ac = new AbortController(); res.on('close', () => ac.abort())
+      const r = await findText({ root: reg.root, q: (url.searchParams.get('q') ?? '').slice(0, 200), arch: url.searchParams.get('arch') === '1', archive: reg.rules.roles.archive, bots: reg.bots(), orchId: ORCH_ID, noteDir: h.note.dir(), signal: ac.signal, names: (w) => h.names.like(reg.root, w) })
+      if (res.destroyed) return
+      return json(200, r)
+    }
     if (p === '/api/state') {
       const tn = await tailnetInfoCached()
       return json(200, { homeName: h.cfg.homeName ?? '', version: h.version, root: reg.root, rules: reg.rules, rulesInstalled: reg.rulesInstalled(), bots: reg.bots(), candidates: reg.candidates(), auth: h.auth, inbox: reg.inboxItems().length, notifications: h.notifier.events.slice(0, 100) /* CJ · 알림 칸 숫자 = 알림 창(100)과 같은 창 — 50 이면 칸이 덜 셌다 */, vapidPublic: h.notifier.vapidPublic(), tailnet: tn, addrs: this.addrs, port: h.cfg.port, devices: h.cfg.devices.filter((d) => d.name !== LOCAL_DEVICE).map((d) => ({ id: d.id, name: d.name, lastSeen: d.lastSeen })), sessionsByBot: Object.fromEntries(reg.bots().map((b) => [b.id, h.sessions.list(b.id)])), quiet: h.cfg.quiet ?? { from: '23:00', to: '07:00' }, defaults: { model: h.cfg.defaultModel ?? '', effort: h.cfg.defaultEffort ?? '', permissionMode: h.cfg.defaultPermissionMode ?? 'default', idleMinutes: h.cfg.idleMinutes ?? 60, approvalTimeoutMinutes: approvalTimeoutMin(h.cfg.approvalTimeoutMinutes), codex: { model: h.cfg.defaultCodexModel ?? '', effort: h.cfg.defaultCodexEffort ?? '', sandbox: h.cfg.codexSandbox ?? 'read-only', auth: codexAuth(h.cfg.openaiApiKey) } }, hostName: h.hostName(), device: { id: who.id, name: who.main ? h.hostName() : who.device, main: who.main }, focus: h.focus.get() })
@@ -922,10 +942,11 @@ export class Gateway {
         // 원격 기기에서 올린 파일 — <봇 폴더>/첨부/ 에 저장 (덮어쓰지 않음, 25MB 상한)
         const chunks: Buffer[] = []; let total = 0
         for await (const c of req) { total += (c as Buffer).length; if (total > 40 * 1024 * 1024) return json(413, { error: '너무 커요 (25MB 상한)' }); chunks.push(c as Buffer) }
-        const b = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { name?: string; data?: string }
+        const b = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { name?: string; data?: string; note?: boolean }
         const name = String(b.name ?? 'file').replace(/[\/\\:\u0000-\u001f]/g, '_').slice(0, 120)
         const buf = Buffer.from(String(b.data ?? ''), 'base64')
         if (buf.length > 25 * 1024 * 1024) return json(413, { error: '너무 커요 (25MB 상한)' })
+        if (b.note === true) return json(200, h.note.image(name.replace(/^\.+/, '') || 'file', buf))   // NT · 하루 노트에 붙인 사진은 노트 폴더의 `첨부/` 로
         const dir = join(bot.abs, '첨부'); if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
         let rel = `첨부/${name}`; let i = 2   // 같은 이름이면 `_2`, `_3` … — 덮어쓰지 않는다 (N-3)
         while (existsSync(join(bot.abs, rel))) { const dot = name.lastIndexOf('.'); rel = `첨부/${dot > 0 ? name.slice(0, dot) : name}_${i++}${dot > 0 ? name.slice(dot) : ''}` }
@@ -1219,7 +1240,11 @@ export class Gateway {
       }
       /** DA · 원본 — 판 표식으로 «그대로면 304» · 조각(Range)으로 큰 PDF 첫 쪽부터 (`rawServe.ts` 머리말) */
       if (sub === 'raw') {
-        const abs = resolveNFDeep('/', docPath(bot, join(bot.abs, url.searchParams.get('rel') ?? '')).slice(1)); if (!exists(abs)) return json(404, { error: 'none' })
+        let abs = resolveNFDeep('/', docPath(bot, join(bot.abs, url.searchParams.get('rel') ?? '')).slice(1))
+        // NT · md 안의 그림 경로 — 폴더 기준으로 없으면 그 글이 있는 자리 기준으로 한 번 더 본다(하루 노트 · 옵시디언처럼 쓴 글)
+        const from = url.searchParams.get('from')
+        if (from && !exists(abs)) abs = resolveNFDeep('/', docPath(bot, join(bot.abs, dirname(from), url.searchParams.get('rel') ?? '')).slice(1))
+        if (!exists(abs)) return json(404, { error: 'none' })
         const st = statSync(abs); const ct = mime(abs)
         /** DL · 문서 칸 틀(`nav=1`)로 여는 html 에만 링크 스크립트를 끼운다 — 받기·«이 기기에서 열기» 주소는 원본 그대로 (`core/docLink.ts`) */
         const nav = url.searchParams.get('nav') === '1' && /^text\/html\b/i.test(ct) && st.size <= 8 * 1024 * 1024

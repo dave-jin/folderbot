@@ -121,6 +121,7 @@ export const I = {
   fit: <><rect x="2.5" y="3.5" width="11" height="9" rx="1.5" /><path d="M5 6.5h2v-2M11 6.5H9v-2M5 9.5h2v2M11 9.5H9v2" /></>,
   actual: <><rect x="2.5" y="3.5" width="11" height="9" rx="1.5" /><rect x="6" y="6.5" width="4" height="3" rx="0.5" /></>,
   list: <><path d="M5 4h8M5 8h8M5 12h8" /><circle cx="2.5" cy="4" r=".8" /><circle cx="2.5" cy="8" r=".8" /><circle cx="2.5" cy="12" r=".8" /></>,
+  pic: <><rect x="2" y="3" width="12" height="10" rx="1.5" /><circle cx="5.5" cy="6.5" r="1.1" /><path d="M2.5 11.5 6.5 8.5l2 1.5 2.5-2.5 2.5 2.5" /></>,
   sort: <path d="M3 4h10M3 8h7M3 12h4" />,
   eye: <><path d="M1.5 8s2.5-4 6.5-4 6.5 4 6.5 4-2.5 4-6.5 4S1.5 8 1.5 8z" /><circle cx="8" cy="8" r="2" /></>,
   up: <path d="M8 13V3M4 7l4-4 4 4" />,

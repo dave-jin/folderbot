@@ -6,6 +6,7 @@ import { Float, anchorOf, type Anchor } from './Float'
 import { Modal } from './Modal'
 import { errText } from './errText'
 import { focusAct, reopenPick, startFocus, useNow } from './Focus'
+import { NotePane, NoteState, dayTitle, type NoteCtl } from './Note'
 import type { Say } from './Sheets'
 import { DEFAULT_MIN, INBOX_ID, busyOf, clashes, freeSlots, gridWindow, hm, layoutCols, leftCount, looseOf, nextDay, nowTodo, snap, timedOf, toMin, type CalEvent, type DayProposal, type DayTodo, type Span, type TodayData } from '../core/day'
 import { dueChipOf, dueText } from '../core/due'
@@ -29,7 +30,7 @@ const goOf = (go: Go, id: string) => go(id === INBOX_ID ? 'orch' : id)
 const keyOf = (t: { botId: string; title: string }) => `${t.botId}|${t.title}`   // 줄 번호는 밀린다 — 고른 것은 폴더와 제목으로 기억한다
 
 // ───────── 자료 ─────────
-interface Held { qid: string; text: string; to: string }
+interface Held { qid: string; text: string; to: string; /** NT · 할 일이 아니라 이 날의 노트에 적을 것 */ day?: string }
 const HELD = 'fb:today-held'
 const readHeld = (): Held[] => { try { const r = JSON.parse(localStorage.getItem(HELD) ?? '[]'); return Array.isArray(r) ? r : [] } catch { return [] } }
 export interface TodayCtl {
@@ -37,7 +38,7 @@ export interface TodayCtl {
   /** 못 읽은 까닭 — `old` 는 메인이 아직 옛 판 */
   err: '' | 'old' | string
   act: (body: Record<string, unknown>) => Promise<{ note: string } | null>
-  add: (text: string, to: string) => Promise<void>
+  add: (text: string, to: string, /** NT · 이 날의 노트에 */ day?: string) => Promise<void>
   /** 끊긴 사이 적어 둔 것 — 이어지면 보낸다 */
   held: Held[]
   sel: string
@@ -75,9 +76,12 @@ export function useToday(say: Say): TodayCtl {
       say(e instanceof ApiError ? e.message : errText('못 바꿨어요', e)); return null
     }
   }
-  const send = async (h: Held): Promise<string> => { const r = await api<{ today: TodayData; note: string }>('/today', { body: { act: 'add', ...h } }); gen.current++; setD(r.today); return r.note }
-  const add: TodayCtl['add'] = async (text, to) => {
-    const h = { qid: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`, text, to }
+  const send = async (h: Held): Promise<string> => {
+    if (h.day) { await api('/note', { body: { act: 'add', day: h.day, text: h.text, qid: h.qid } }); return '오늘 노트에 적었어요' }
+    const r = await api<{ today: TodayData; note: string }>('/today', { body: { act: 'add', ...h } }); gen.current++; setD(r.today); return r.note
+  }
+  const add: TodayCtl['add'] = async (text, to, day) => {
+    const h = { qid: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`, text, to, ...(day ? { day } : {}) }
     try { const note = await send(h); if (note) say(note) }
     catch (e) { if (e instanceof ApiError) { say(e.message); return } setHeld([...heldRef.current, h]); say('적어 뒀어요 — 이어지면 보내요') }
   }
@@ -96,7 +100,6 @@ export function useToday(say: Say): TodayCtl {
 }
 
 // ───────── 작은 부품 ─────────
-const dayTitle = (day: string) => { const [y, m, dd] = day.split('-').map(Number); return `${m}월 ${dd}일 ${'일월화수목금토'[new Date(y, m - 1, dd).getDay()]}요일` }
 const minOfDay = (t: number) => { const x = new Date(t); return x.getHours() * 60 + x.getMinutes() }
 const minText = (n: number) => (n < 60 ? `${n}분` : `${Math.floor(n / 60)}시간${n % 60 ? ` ${n % 60}분` : ''}`)
 function Due({ due }: { due?: string }) { const c = due ? dueChipOf(due) : null; return c ? <span className={`duec sm ${c.tone}`} title={`${dueText(due!)} 마감`}>{c.tone === 'today' ? '오늘 마감' : c.text}</span> : null }
@@ -297,18 +300,20 @@ function Loose({ a, phone }: { a: Acts; phone?: boolean }) {
 /** 할 일 적기 — 적는 동안 폴더마다의 열린 일에서 같은 말을 찾아 «오늘로» 올릴 수 있다 */
 function AddBox({ a, phone, off }: { a: Acts; phone?: boolean; off: boolean }) {
   const { s } = useStore()
+  /** NT · 폰의 적기 칸은 할 일과 노트 둘 다 받는다 */
+  const [note, setNote] = useState(false)
   const [v, setV] = useState(''); const [to, setTo] = useState<{ id: string; name: string }>({ id: INBOX_ID, name: 'Inbox' }); const [pop, setPop] = useState<Anchor | null>(null)
   const [open, setOpen] = useState<{ botId: string; name: string; items: BoardItem[] }[]>([])
   const load = () => { if (!off) void api<{ rows: { botId: string; name: string; items?: BoardItem[] }[] }>('/todos?items=1').then((r) => setOpen(r.rows.map((x) => ({ botId: x.botId, name: x.name, items: x.items ?? [] })))).catch(() => { /* 없으면 찾아 주지 않을 뿐 */ }) }
   const q = v.trim().normalize('NFC').toLowerCase()
   const onDay = new Set(a.d.todos.map(keyOf))
-  const hits = q.length < 2 ? [] : open.flatMap((r) => r.items.filter((t) => t.title.normalize('NFC').toLowerCase().includes(q) && !onDay.has(keyOf({ botId: r.botId, title: t.title }))).map((t) => ({ ...t, botId: r.botId, folder: s.bots.find((b) => b.id === r.botId)?.displayName || r.name }))).slice(0, 3)
-  const submit = (e: React.FormEvent) => { e.preventDefault(); const t = v.trim(); if (!t) return; setV(''); void a.c.add(t, to.id) }
+  const hits = note || q.length < 2 ? [] : open.flatMap((r) => r.items.filter((t) => t.title.normalize('NFC').toLowerCase().includes(q) && !onDay.has(keyOf({ botId: r.botId, title: t.title }))).map((t) => ({ ...t, botId: r.botId, folder: s.bots.find((b) => b.id === r.botId)?.displayName || r.name }))).slice(0, 3)
+  const submit = (e: React.FormEvent) => { e.preventDefault(); const t = v.trim(); if (!t) return; setV(''); void a.c.add(t, to.id, note ? a.d.day : undefined) }
   const list = hits.length ? <div className="td-hits"><div className="lab">이미 있는 일</div>{hits.map((t) => <div key={`${t.botId}:${t.line}`} className="td-near"><span className="el">{t.title}</span><span className="f el">{t.folder}</span><button className="btn sm" onClick={() => { setV(''); void a.c.act({ act: 'plan', botId: t.botId, line: t.line, title: t.title, day: a.d.day, at: null }) }}>오늘로</button></div>)}</div> : null
-  const chip = v || to.id !== INBOX_ID ? <button type="button" className="tofold" onClick={(e) => setPop(anchorOf(e.currentTarget, { right: true }))} title="넣을 폴더"><span className="el">{to.name}</span><Icon n="chevd" size={9} /></button> : null
+  const chip = !note && (v || to.id !== INBOX_ID) ? <button type="button" className="tofold" onClick={(e) => setPop(anchorOf(e.currentTarget, { right: true }))} title="넣을 폴더"><span className="el">{to.name}</span><Icon n="chevd" size={9} /></button> : null
   const folder = pop ? <FolderPop at={pop} inbox onClose={() => setPop(null)} onPick={(id, name) => { setTo({ id, name }); setPop(null) }} /> : null
   return phone
-    ? <form className="td-qa" onSubmit={submit}>{list}<div className="qpill"><input value={v} onChange={(e) => setV(e.target.value)} onFocus={load} placeholder="할 일 · 떠오른 생각 적기" aria-label="할 일 적기" enterKeyHint="done" />{chip}<button className="snd" disabled={!v.trim()} aria-label="적기"><Icon n="up" size={18} /></button></div>{folder}</form>
+    ? <form className="td-qa" onSubmit={submit}>{list}{chip ? <div className="td-to"><span>넣을 곳</span>{chip}</div> : null}<div className="qpill"><span className="seg" role="group" aria-label="무엇으로 적을지" onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()}>{([[false, '할 일'], [true, '노트']] as const).map(([k, t]) => <button key={t} type="button" className={note === k ? 'on' : ''} aria-pressed={note === k} onClick={() => setNote(k)}>{t}</button>)}</span><input value={v} onChange={(e) => setV(e.target.value)} onFocus={load} placeholder={note ? '떠오른 생각 적기' : '할 일 적기'} aria-label={note ? '오늘 노트에 적기' : '할 일 적기'} enterKeyHint="done" /><button className="snd" disabled={!v.trim()} aria-label="적기"><Icon n="up" size={18} /></button></div>{folder}</form>
     : <form className="td-add" onSubmit={submit}><div className="r"><Icon n="plus" size={14} color="var(--t3)" /><input value={v} onChange={(e) => setV(e.target.value)} onFocus={load} placeholder="할 일 적기 — 폴더를 안 정하면 Inbox 로" aria-label="할 일 적기" />{chip}</div>{list}{folder}</form>
 }
 
@@ -367,10 +372,10 @@ function EventDetail({ e }: { e: CalEvent }) {
 }
 const picked = (d: TodayData | null, sel: string): { t?: DayTodo; e?: CalEvent } => (!d || !sel ? {} : sel.startsWith('e:') ? { e: d.cal.events.find((e) => `e:${e.id}` === sel) } : { t: d.todos.find((t) => keyOf(t) === sel) })
 
-/** 오른쪽 칸 — 고른 일. 안 골랐으면 지금 할 일 */
-export function TodaySide({ c, go, say, openDoc, onCollapse }: { c: TodayCtl; go: Go; say: Say; openDoc: (botId: string, rel: string) => void; onCollapse: () => void }) {
+/** 오른쪽 칸 — 오늘 노트 | 고른 일. 할 일이나 일정을 누르면 «고른 일» 로 넘어간다 */
+export function TodaySide({ c, n, go, say, openDoc, onCollapse }: { c: TodayCtl; n: NoteCtl; go: Go; say: Say; openDoc: (botId: string, rel: string) => void; onCollapse: () => void }) {
   const now = useMinute(); const body = c.d ? <SideBody c={c} d={c.d} now={now} go={go} say={say} openDoc={openDoc} /> : null
-  return <div className="col side td-side" style={{ flex: 1 }}><div className="hdr"><span className="ttl">고른 일</span><span className="sp" /><button className="ib" onClick={onCollapse} title="접기 (⌘⇧B)"><Icon n="panelr" size={14} /></button></div><div className="td-sb">{body}</div></div>
+  return <div className="col side td-side" style={{ flex: 1 }}><div className="hdr"><span className="td-tabs" role="tablist">{([['note', '오늘 노트'], ['pick', '고른 일']] as const).map(([k, t]) => <button key={k} role="tab" aria-selected={n.tab === k} className={n.tab === k ? 'on' : ''} onClick={() => n.setTab(k)}>{t}</button>)}</span><span className="sp" />{n.tab === 'note' ? <NoteState n={n} /> : null}<button className="ib" onClick={onCollapse} title="접기 (⌘⇧B)"><Icon n="panelr" size={14} /></button></div><div className="td-sb">{n.tab === 'note' ? <NotePane n={n} go={go} say={say} openDoc={openDoc} /> : body}</div></div>
 }
 function SideBody({ c, d, now, go, say, openDoc }: { c: TodayCtl; d: TodayData; now: number; go: Go; say: Say; openDoc: (botId: string, rel: string) => void }) {
   const a = useActs(c, d, now, go, say); const { t, e } = picked(d, c.sel)
@@ -380,35 +385,44 @@ function useMinute(): number { const [n, set] = useState(() => minOfDay(Date.now
 
 // ───────── 화면 ─────────
 export interface TodayViewP {
-  c: TodayCtl; go: Go; say: Say; phone?: boolean
+  c: TodayCtl; n: NoteCtl; go: Go; say: Say; phone?: boolean
   /** 오른쪽 칸이 서 있는가 — 없으면 고른 일을 창으로 연다 */
   side: boolean
   onList?: () => void
   onBoard: () => void
+  onFind: () => void
   openDoc: (botId: string, rel: string) => void
 }
 export function TodayView(p: TodayViewP) {
-  const { s } = useStore(); const { c, phone } = p; const { d } = c; const now = useMinute()
-  const off = s.online === 'off'
-  const head = <div className="hdr td-h">{p.onList ? <button className={phone ? 'rb glassb' : 'ib'} onClick={p.onList} title="목록" aria-label="목록"><Icon n="list" size={phone ? 20 : 14} /></button> : null}<span className="ttl">오늘</span><span className="dd">{d ? dayTitle(d.day) : ''}</span><span className="sp" /><button className="btn ghost sm" onClick={p.onBoard}>모든 할 일</button></div>
-  return <div className={`col today ${phone ? 'ph' : ''}`} data-today={d?.day ?? ''}>
-    {head}
-    {off || c.held.length ? <div className="td-off" role="status"><b>{off ? '연결이 끊겼어요' : '보내는 중이에요'}</b> — {c.held.length ? `적어 둔 ${c.held.length}개는 이어지면 보내요` : `적은 것은 ${phone ? '폰' : '여기'}에 두었다가 이어지면 보내요`}</div> : null}
-    {d ? <TodayBody p={p} d={d} now={now} off={off} /> : <div className="empty" style={{ flex: 1 }}><div>{c.err === 'old' ? '«오늘»은 메인의 앱이 새 판이어야 보여요. 메인에서 왼쪽 아래 버전을 눌러 주세요.' : c.err || '오늘을 읽는 중…'}</div></div>}
-  </div>
-}
-function TodayBody({ p, d, now, off }: { p: TodayViewP; d: TodayData; now: number; off: boolean }) {
-  const { c, go, say, phone, openDoc } = p; const a = useActs(c, d, now, go, say)
-  const { t, e } = picked(d, c.sel); const close = () => c.setSel('')
+  const { s } = useStore(); const { c, n, phone } = p; const { d } = c; const now = useMinute()
+  const off = s.online === 'off', held = c.held.length + n.waiting
+  const find = phone ? <button className="rb glassb" onClick={p.onFind} title="글 찾기" aria-label="글 찾기"><Icon n="search" size={20} /></button> : null
   // 오른쪽 칸에 떠 있던 일은 칸이 접히거나 창이 좁아질 때 창으로 튀어나오지 않는다 — 좁은 화면의 창은 새로 누른 것만 연다
+  // (여기서 센다 — 노트 화면을 거치면 아래 몸통은 새로 서서 «칸이 있었다» 를 모른다)
   const hadSide = useRef(p.side); const folded = hadSide.current && !p.side
   useEffect(() => { if (hadSide.current && !p.side) c.setSel(''); hadSide.current = p.side }, [p.side]) // eslint-disable-line react-hooks/exhaustive-deps
+  // 오른쪽 칸이 없으면 노트가 가운데 칸을 다 쓴다 — ‹ 는 «오늘» 로
+  if (!p.side && n.screen) return <div className={`col today nts ${phone ? 'ph' : ''}`} data-today={d?.day ?? ''}>
+    <div className="hdr td-h"><button className={phone ? 'rb glassb' : 'ib'} onClick={() => n.setScreen(false)} title="오늘로" aria-label="오늘로"><Icon n="back" size={phone ? 20 : 14} /></button><span className="ttl">노트</span><NoteState n={n} /><span className="sp" />{find}</div>
+    <div className="td-scr"><NotePane n={n} go={p.go} say={p.say} openDoc={p.openDoc} phone={phone} /></div>
+  </div>
+  const head = <div className="hdr td-h">{p.onList ? <button className={phone ? 'rb glassb' : 'ib'} onClick={p.onList} title="목록" aria-label="목록"><Icon n="list" size={phone ? 20 : 14} /></button> : null}<span className="ttl">오늘</span><span className="dd">{d ? dayTitle(d.day) : ''}</span><span className="sp" /><button className="btn ghost sm" onClick={p.onBoard}>모든 할 일</button>{find}</div>
+  return <div className={`col today ${phone ? 'ph' : ''}`} data-today={d?.day ?? ''}>
+    {head}
+    {off || held ? <div className="td-off" role="status"><b>{off ? '연결이 끊겼어요' : '보내는 중이에요'}</b> — {held ? `적어 둔 ${held}개는 이어지면 보내요` : `적은 것은 ${phone ? '폰' : '여기'}에 두었다가 이어지면 보내요`}</div> : null}
+    {d ? <TodayBody p={p} d={d} now={now} off={off} folded={folded} /> : <div className="empty" style={{ flex: 1 }}><div>{c.err === 'old' ? '«오늘»은 메인의 앱이 새 판이어야 보여요. 메인에서 왼쪽 아래 버전을 눌러 주세요.' : c.err || '오늘을 읽는 중…'}</div></div>}
+  </div>
+}
+function TodayBody({ p, d, now, off, folded }: { p: TodayViewP; d: TodayData; now: number; off: boolean; folded: boolean }) {
+  const { c, n, go, say, phone, openDoc } = p; const a = useActs(c, d, now, go, say)
+  const { t, e } = picked(d, c.sel); const close = () => c.setSel('')
   // 고른 일이 사라졌으면(끝내고 내려감 · 다른 데서 지움) 고른 표시도 걷는다
   useEffect(() => { if (c.sel && !t && !e) c.setSel('') }, [d]) // eslint-disable-line react-hooks/exhaustive-deps
   return <>
     <div className="td-scr"><div className="td-two">
       <div className="td-l"><Timetable a={a} phone={phone} say={say} /></div>
-      <div className="td-n"><NowCard a={a} phone={phone} go={go} /></div>
+      <div className="td-n"><NowCard a={a} phone={phone} go={go} />
+        {p.side ? null : <button className="nt-row" onClick={() => n.setScreen(true)}><Icon n="doc" size={phone ? 18 : 14} /><span className="b"><b>오늘 노트</b><span className="el">{n.peek || '떠오른 것을 적어 두세요'}</span></span><Icon n="chev" size={phone ? 16 : 12} /></button>}</div>
       <div className="td-r">
         <Loose a={a} phone={phone} />
         {phone ? null : <AddBox a={a} off={off} />}

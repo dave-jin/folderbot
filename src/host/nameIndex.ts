@@ -66,6 +66,12 @@ export class NameIndex {
     ent.building = p; ent.buildGen = startGen
     return p
   }
+  /** 이름에 이 말이 든 md 파일들 — 글 내용 찾기(`host/find`)가 제목만 맞는 글도 보이게 */
+  async like(base: string, word: string, max = 200): Promise<string[]> {
+    const w = key(word), out: string[] = []
+    for (const [k, l] of await this.table(base)) { if (!k.endsWith('.md') || !k.includes(w)) continue; out.push(...l); if (out.length >= max) break }
+    return out
+  }
   /** 바탕 폴더 아래에서 이 이름인 파일들(절대 경로 · 앞 5개) */
   async find(base: string, name: string): Promise<string[]> {
     return (await this.table(base)).get(key(name)) ?? []

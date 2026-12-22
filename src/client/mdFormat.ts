@@ -53,6 +53,20 @@ export function setBlockPrefix(view: EditorView, prefix: string): boolean {
   return true
 }
 
+/**
+ * 목록 ↔ 체크 칸 (NT · 폰 글 도구) — 줄마다 앞의 목록 표시를 읽어 그 꼴로 바꾸고, 이미 그 꼴이면 걷는다.
+ * `setBlockPrefix` 는 글자 그대로만 견줘서 체크 칸 줄에 «목록» 을 누르면 `[ ]` 가 글로 남는다.
+ */
+const LIST_RE = /^(\s*)(?:[-*+] (\[[ xX]\] )?|\d+\. )?/
+export function setListKind(view: EditorView, kind: 'list' | 'check'): boolean {
+  const { state } = view; const lines = new Set<number>()
+  for (const r of state.selection.ranges) for (let n = state.doc.lineAt(r.from).number; n <= state.doc.lineAt(r.to).number; n++) lines.add(n)
+  const all = [...lines].map((n) => { const l = state.doc.line(n), m = LIST_RE.exec(l.text)!; return { l, len: m[0].length, pad: m[1], now: m[2] ? 'check' : m[0].length > m[1].length ? 'list' : '' } })
+  const off = all.every((x) => x.now === kind), mark = off ? '' : kind === 'check' ? '- [ ] ' : '- '
+  view.dispatch({ changes: all.map(({ l, len, pad }) => ({ from: l.from, to: l.from + len, insert: pad + mark })), selection: undefined, scrollIntoView: true, userEvent: 'input.format' })
+  return true
+}
+
 /** 제목 — 누를 때마다 H1 → H2 → H3 → 없음 */
 export function cycleHeading(view: EditorView): boolean {
   const line = view.state.doc.lineAt(view.state.selection.main.head)

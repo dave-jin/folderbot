@@ -20,6 +20,7 @@ import { type HostConfig, absRoot, atomicWrite, dataDir, saveConfig } from './pa
 import { DraftStore } from './drafts'
 import { FocusStore } from './focusStore'
 import { DayService } from './day'
+import { NoteService } from './note'
 import { McpAuth } from './mcpAuth'
 import { BridgeHub, type Incoming } from './bridge'
 import { INTERRUPTED_REASON, RunLog } from './runs'
@@ -71,6 +72,7 @@ export class Host {
   readonly focus: FocusStore
   /** DY · «오늘» — 할 날 · 시각 · 습관 · 구글 캘린더(`host/day.ts`) */
   readonly day: DayService
+  readonly note: NoteService
   readonly notifier: Notifier
   readonly routines: Routines
   /** BT · 로컬 MCP 세션 토큰 */
@@ -128,6 +130,7 @@ export class Host {
     this.notifier.onEvent = (n) => this.broadcast({ ev: 'notify', n })
     this.day = new DayService({ root: this.registry.root, dataDir: dataDir(), host: () => hostname(), bots: () => this.registry.bots(), inboxRel: () => this.registry.rules.roles.inbox[0],
       broadcast: (f) => this.broadcast(f), noteTitle: (id, t) => this.noteTodoTitle(id, t), log: (m) => this.log(m) })
+    this.note = new NoteService({ root: this.registry.root, orchId: ORCH_ID, bots: () => this.registry.bots(), events: () => this.runs.events(), hasSession: (id) => !!this.sessions.get(id), book: this.clashes, broadcast: (f) => this.broadcast(f) })
     this.focus = new FocusStore({ dataDir: dataDir(), host: () => hostname(), botAbs: (id) => this.day.recordAbs(id), log: (m) => this.log(m),
       onChange: (t, why) => {
         this.broadcast({ ev: 'focus', focus: t })

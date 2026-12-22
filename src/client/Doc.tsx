@@ -8,6 +8,7 @@ import { ImageView } from './ImageView'
 import { copyImageWhy } from './clip'
 
 /** ⚠ 지연 로드 — CodeMirror 와 마크다운 파서는 문서를 열 때만 받는다 (번들 계약) */
+import { takeJump, useJump, type EditorApi } from './jump'
 const loadMdEditor = () => import('./MdEditor')
 const MdEditor = lazy(loadMdEditor)
 /** CF-1 · 데스크톱에서 한가할 때 편집기 조각을 미리 받는다 — 원격에서 문서 처음 열기 844ms 의 대부분이 이 600KB 였다.
@@ -351,10 +352,11 @@ export function DocPane({ bot, docs, filesTick, onHide, wide, onWide, onAttach, 
   useEffect(() => { localStorage.setItem('fb:docfs', String(fs)) }, [fs])
   useEffect(() => { localStorage.setItem('fb:docw', wideText ? '1' : '0') }, [wideText])
   const heads = useMemo(() => (/\.(md|markdown)$/i.test(rel ?? '') ? normalizeDepth(outline(draft)) : []), [draft, rel])
-  const edApi = useRef<{ goToLine: (n: number) => void } | null>(null)
+  const edApi = useRef<EditorApi | null>(null)
   /** DW · 이 문서(봇+파일)의 읽던 자리 — 편집기는 줄, 원문은 픽셀 */
   const posKey = doc ? keyOf(doc) : ''
   const linePos = useMemo(() => { if (!posKey) return undefined; const p = readPos(posKey); return p && 'l' in p ? p : undefined }, [posKey])
+  useJump(posKey, edApi)   // NT · 찾은 글을 눌러 왔으면 그 줄로
   const pxRef = useMemo(() => pxMem(posKey), [posKey])
   const idx = rel ? sibs.indexOf(rel) : -1
   const ovw = isOverviewRel(rel); const name = ovw ? '개요' : rel?.split('/').pop() ?? ''; const dir0 = rel && rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : (bot.orchestrator ? '볼트' : bot.name)
@@ -476,8 +478,8 @@ export function DocPane({ bot, docs, filesTick, onHide, wide, onWide, onAttach, 
               {/* ⛔ `key` 를 빼지 마라 — 문서(**봇+파일**)마다 편집기를 따로 둬야 떠날 때의 저장이 옛 문서로 간다
                   (되돌리기 기록이 문서를 넘나드는 것도 함께 막는다). BF · 종전 `key={rel}` 은 봇만 바꾸면(같은 state.md)
                   편집기가 그대로 남아 옛 봇의 글을 새 봇의 파일에 냈다. 저장 주소도 화면이 아니라 이 문서(`doc`)에서 온다. */}
-              <MdEditor key={keyOf(doc)} value={doc.text ?? ''} onChange={(v) => { setDraft(v); dirtyRef.current = true }} onCommit={(t) => void saveTo({ botId: doc.botId, rel: doc.rel }, t)} onOpen={(target) => docs.open(target.endsWith('.md') ? target : `${target}.md`)} rawUrl={(p) => (/^(https?:|data:)/.test(p) ? p : raw(p.replace(/^\.\//, '')))}
-                files={wikiFiles} onPasteImage={pasteImage} onReady={(a) => { edApi.current = a }} pos={linePos} onPos={(p) => writePos(keyOf(doc), p)} />
+              <MdEditor key={keyOf(doc)} value={doc.text ?? ''} onChange={(v) => { setDraft(v); dirtyRef.current = true }} onCommit={(t) => void saveTo({ botId: doc.botId, rel: doc.rel }, t)} onOpen={(target) => docs.open(target.endsWith('.md') ? target : `${target}.md`)} rawUrl={(p) => (/^(https?:|data:)/.test(p) ? p : `${raw(p.replace(/^\.\//, ''))}&from=${encodeURIComponent(doc.rel)}`)} bar={phone}
+                files={wikiFiles} onPasteImage={pasteImage} onReady={(a) => { edApi.current = a; takeJump(keyOf(doc), a) }} pos={linePos} onPos={(p) => writePos(keyOf(doc), p)} />
             </Suspense>
           </div>
         : doc.truncated || ro

@@ -8,6 +8,8 @@ import { STATE_LABEL, type Bot, type SessionInfo } from '../core/types'
 import { api } from './api'
 import { FolderBot, Icon, Mid } from './FolderBot'
 import { useStore } from './store'
+import { ArchCheck, HitBody, findNote, useFind, type OpenHit } from './Find'
+import type { FindHit } from '../core/find'
 
 /**
  * 검색 ⌘K (2026-10-02 Dave: «전체 폴더 리스트가 늘어나면서 찾기가 어렵네. 검색하면 폴더봇 리스트 그리고 폴더봇 하단에는
@@ -15,6 +17,8 @@ import { useStore } from './store'
  *
  * ⚠ 순위는 `core/search` 하나(초성·가운데 일치) — 명령 팔레트·폴더 고르기와 같은 판정이다.
  * ⚠ 세션 이름만 맞은 봇도 목록에 선다(«부가세» 를 치면 그 세션이 있는 재무_CFO 가 나온다) — 맞은 세션은 그 봇 아래에 펼친 채로.
+ * 🔴 **NT · 글 내용** (2026-12-21 Dave «이대로 만들기») — 두 글자부터 볼트 md 의 본문도 찾는다(`Find.tsx`). 이름과 세션 아래에 서고,
+ *    누르면 그 글의 그 줄로 간다. 보관함은 발판의 «보관함도 찾기» 를 켠 사람만.
  * ⚠ 「지난 대화」(말 내용까지 · `/api/search`)는 두 글자부터 맨 아래에.
  *
  * 🔴 **DE · A안** (2026-10-19 Dave · 목업 `03_디자인/2026-10-18_폴더찾기-PARA-목업`) — 검색어가 없으면 오케스트레이터 → «최근»
@@ -29,15 +33,16 @@ import { useStore } from './store'
  *    움직이는 세션에서 → 는 같은 폴더의 쉬는 세션을 흐리게 편다.
  */
 type Head = { key: string; label: string; n: number; para: Para | null; live?: number }
-type Kind = 'bot' | 'live' | 'sess' | 'idle' | 'hit' | 'more'
+type Kind = 'bot' | 'live' | 'sess' | 'idle' | 'hit' | 'more' | 'text' | 'tmore'
 type Row = {
   key: string; kind: Kind; botId: string; sid?: string; label: string; sub?: string; color?: string; para?: Para | null; tm?: string
-  head?: Head; sh?: string; grp?: string; v?: LiveView; chip?: { name: string; para: Para | null; color: string }; routine?: boolean; flash?: boolean; n?: number
+  head?: Head; sh?: string; grp?: string; v?: LiveView; chip?: { name: string; para: Para | null; color: string }; routine?: boolean; flash?: boolean; n?: number; fh?: FindHit
 }
 const SHOW = 5
+const TEXTS = 6
 const FLASH_MS = 1700
 
-export function Search({ go, onClose }: { go: (botId: string, sid?: string) => void; onClose: () => void }) {
+export function Search({ go, onClose, openHit }: { go: (botId: string, sid?: string) => void; onClose: () => void; openHit: OpenHit }) {
   useEsc(onClose)
   const { s } = useStore()
   const [q, setQ] = useState('')
@@ -51,6 +56,7 @@ export function Search({ go, onClose }: { go: (botId: string, sid?: string) => v
   const sessOf = (id: string): SessionInfo[] => s.sessionsByBot[id] ?? []
   const nameOf = (b: Bot) => b.displayName || b.name
   const qq = q.trim()
+  const find = useFind(qq); const [allText, setAllText] = useState(false)
 
   // ⚠ 채팅 세션만 센다 — 알림 «모두 읽음» 은 루틴·소통 세션의 읽음까지 올려, 새벽 루틴이 돈 폴더가 위로 올라온다(리뷰 10/19)
   const readOf = (id: string) => lastReadOf((s.sessionsByBot[id] ?? []).filter((x) => sessArea(x) === 'chat'))
@@ -162,10 +168,12 @@ export function Search({ go, onClose }: { go: (botId: string, sid?: string) => v
       }
     } else for (const b of bots) folder(b)
     if (hits.q === qq) out.push(...hits.rows)
+    for (const h of allText ? find.hits : find.hits.slice(0, TEXTS)) out.push({ key: `t-${h.botId}|${h.rel}`, kind: 'text', botId: h.botId, label: h.name, fh: h })
+    if (!allText && find.hits.length > TEXTS) out.push({ key: 'tmore', kind: 'tmore', botId: '', label: `글 ${find.hits.length - TEXTS}개 더 보기…` })
     return out
-  }, [orch, bots, heads, recent, live, open, aopen, qq, more, hits, now, s.sessionsByBot])
+  }, [orch, bots, heads, recent, live, open, aopen, qq, more, hits, now, s.sessionsByBot, find.hits, allText])
 
-  useEffect(() => { setSelKey(''); setMore(null); setOpen(null); setAopen(null) }, [qq])
+  useEffect(() => { setSelKey(''); setMore(null); setOpen(null); setAopen(null); setAllText(false) }, [qq])
   // 처음 고른 줄 — 움직이는 세션이 있으면 그 첫 줄, 없으면 맨 위
   const found = rows.findIndex((r) => r.key === selKey)
   const i = found >= 0 ? found : Math.max(0, rows.findIndex((r) => r.kind === 'live'))
@@ -186,6 +194,8 @@ export function Search({ go, onClose }: { go: (botId: string, sid?: string) => v
   const pick = (r?: Row, meta = false) => {
     if (!r) return
     if (r.kind === 'more') { setMore(r.botId); return }
+    if (r.kind === 'tmore') { setAllText(true); return }
+    if (r.fh) { onClose(); openHit(r.fh, find.words); return }
     if (r.kind !== 'bot') { enter(r); return }
     if (meta || (r.n ?? 0) <= 1) { enter(r.n === 1 ? { ...r, sid: sessOf(r.botId)[0]?.id } : r); return }
     if (open === r.botId) { setOpen(null); setSelKey(r.key) } else expand(r)
@@ -219,11 +229,11 @@ export function Search({ go, onClose }: { go: (botId: string, sid?: string) => v
       : cur.kind === 'sess' || cur.kind === 'idle' ? <><span>⏎ 이 세션으로</span><span>← 접기</span><span>↑↓ 세션 사이</span></>
         : cur.kind === 'bot' ? ((cur.n ?? 0) <= 1 ? <><span>↑↓ 폴더</span><span>⏎ {cur.n ? '세션이 하나라 바로 들어가기' : '들어가기'}</span></>
           : <><span>↑↓ 폴더</span><span>→ · ⏎ 세션 펼치기</span><span>⌘⏎ · 두 번 클릭 폴더째 들어가기</span></>)
-          : <><span>↑↓ 고르기</span><span>⏎ 들어가기</span></>
+          : <><span>↑↓ 고르기</span><span>⏎ {cur.kind === 'text' ? '그 줄로 열기' : cur.kind === 'tmore' ? '더 보기' : '들어가기'}</span></>
 
   return <><div className="backdrop" onClick={onClose} /><div className="modal pal srch">
     <div className="pq"><Icon n="search" size={14} color="var(--t3)" />
-      <input autoFocus placeholder="폴더봇 · 세션 찾기 — 이름 · 초성 · 세션에 쓴 글" value={q} onChange={(e) => setQ(e.target.value)}
+      <input autoFocus placeholder="폴더봇 · 세션 찾기 — 이름 · 초성 · 글 내용" value={q} onChange={(e) => setQ(e.target.value)}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing) return
           if (e.key === 'Escape') { e.preventDefault(); if (!fold()) onClose(); return }
@@ -245,10 +255,12 @@ export function Search({ go, onClose }: { go: (botId: string, sid?: string) => v
         const on = n === i ? 'on' : ''
         return <div key={r.key} style={{ display: 'contents' }}>
           {firstHit ? <div className="sgrp">세션에 쓴 글</div> : null}
+          {r.kind === 'text' && rows[n - 1]?.kind !== 'text' ? <div className="sgrp" data-head="text">글 내용 {find.hits.length}{find.more ? '+' : ''}</div> : null}
           {r.head ? <div className="sgrp fhd" data-head={r.head.para ?? r.head.key}>{r.head.para ? <i className={`fsq p-${r.head.para}`} /> : null}<span>{r.head.label}</span>
             {r.head.live ? <span className="lv">일하는 중 {r.head.live}</span> : null}<span className="n">{r.head.n}</span></div> : null}
           {r.sh ? <div className="sgrp fsub" data-sub={r.kind === 'live' ? 'live' : 'recent'}>{r.sh}</div> : null}
-          {r.kind === 'live' && r.v ? <button className={`prow lrow ${on} ${r.flash ? 'flash' : ''}`} data-sid={r.sid} data-cls={r.v.cls} onMouseMove={(e) => hover(e, r.key)} onClick={() => pick(r)}>
+          {r.fh ? <button className={`prow fd-hit ${on}`} data-rel={r.fh.rel} onMouseMove={(e) => hover(e, r.key)} onClick={() => pick(r)}><HitBody h={r.fh} words={find.words} /></button>
+            : r.kind === 'live' && r.v ? <button className={`prow lrow ${on} ${r.flash ? 'flash' : ''}`} data-sid={r.sid} data-cls={r.v.cls} onMouseMove={(e) => hover(e, r.key)} onClick={() => pick(r)}>
             <span className="l1"><i className={`ldot ${r.v.cls}`} /><span className="n"><Mid s={r.label} /></span>{r.routine ? <span className="rt">루틴</span> : null}
               {r.chip ? <span className="fc">{r.chip.para ? <span className={`fpara p-${r.chip.para}`}>{r.chip.para}</span> : <FolderBot color={r.chip.color} size={12} mono />}<Mid s={r.chip.name} /></span> : null}
               <span className={`ftm c-${r.v.cls}`}>{r.v.tm}</span></span>
@@ -267,8 +279,8 @@ export function Search({ go, onClose }: { go: (botId: string, sid?: string) => v
             </button>}
         </div>
       })}
-      {!rows.length ? <div className="kv" style={{ color: 'var(--t3)' }}>찾는 게 없어요</div> : null}
+      {find.live && findNote(find) ? <div className="kv" style={{ color: 'var(--t3)' }}>{findNote(find)}</div> : !rows.length ? <div className="kv" style={{ color: 'var(--t3)' }}>찾는 게 없어요</div> : null}
     </div>
-    <div className="sfoot">{foot}<span>⎋ {open || aopen ? '접기' : '닫기'}</span></div>
+    <div className="sfoot">{find.live ? <ArchCheck f={find} /> : null}{foot}<span>⎋ {open || aopen ? '접기' : '닫기'}</span></div>
   </div></>
 }

@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { openExternal } from './openSheet'
 import { EditorSelection, EditorState, StateEffect, StateField, Transaction, type Extension, type Range } from '@codemirror/state'
 import { EditorView, Decoration, ViewPlugin, WidgetType, keymap, type DecorationSet } from '@codemirror/view'
@@ -10,7 +11,9 @@ import { syntaxTree, syntaxHighlighting, defaultHighlightStyle, HighlightStyle }
 import { tags as t } from '@lezer/highlight'
 import { BARE_URL_RE } from '../core/favicon'
 import { GLOBE, faviconNow, onFavicon } from './favicons'
-import { formatKeymap, selectionBar, setWikiFiles, slashMenu } from './mdFormat'
+import { cycleHeading, formatKeymap, selectionBar, setListKind, setWikiFiles, slashMenu, toggleWrap } from './mdFormat'
+import { Icon } from './FolderBot'
+import type { EditorApi } from './jump'
 
 /**
  * 라이브 프리뷰 마크다운 편집기 — 서식이 보이는 채로 그 자리에서 고친다.
@@ -665,28 +668,32 @@ const HIDE = Decoration.replace({})
  * ⚠ 실패하면 자리표시자를 **지운다** — 남겨 두면 문서에 «올리는 중…» 이 박혀 저장된다.
  */
 const pasteRef: { current?: ((f: File) => Promise<string | null>) | undefined } = {}
-function imageDrop(): Extension {
-  const put = async (view: EditorView, files: File[], at: number) => {
-    const up = pasteRef.current
-    if (!up) return
-    for (const f of files) {
-      const mark = `![올리는 중… ${f.name}]()`
-      view.dispatch({ changes: { from: at, insert: mark }, selection: { anchor: at + mark.length }, userEvent: 'input.paste' })
-      const rel = await up(f).catch(() => null)
-      const cur = view.state.doc.toString().indexOf(mark)
-      if (cur < 0) continue                            // 사람이 그 사이에 지웠다 — 건드리지 않는다
-      const done = rel ? `![${f.name.replace(/\.[^.]+$/, '')}](${rel})` : ''
-      view.dispatch({ changes: { from: cur, to: cur + mark.length, insert: done }, userEvent: 'input.paste' })
-      at = cur + done.length
-    }
+async function putImages(view: EditorView, files: File[], at: number): Promise<void> {
+  const up = pasteRef.current
+  if (!up) return
+  for (const f of files) {
+    const mark = `![올리는 중… ${f.name}]()`
+    // NT · 그림은 한 줄을 다 쓸 때만 그림으로 보인다 — 글이 있는 줄이면 그 아래 새 줄에 넣는다
+    const ln = view.state.doc.lineAt(Math.min(at, view.state.doc.length)), own = !ln.text.trim(); at = own ? ln.from : ln.to
+    view.dispatch({ changes: { from: at, to: own ? ln.to : at, insert: own ? mark : `\n${mark}` }, selection: { anchor: at + mark.length + (own ? 0 : 1) }, userEvent: 'input.paste' })
+    const rel = await up(f).catch(() => null)
+    const cur = view.state.doc.toString().indexOf(mark)
+    if (cur < 0) continue                            // 사람이 그 사이에 지웠다 — 건드리지 않는다
+    const done = rel ? `![${f.name.replace(/\.[^.]+$/, '')}](${rel})` : ''
+    view.dispatch({ changes: { from: cur, to: cur + mark.length, insert: done }, userEvent: 'input.paste' })
+    at = cur + done.length
+    // 커서가 그 줄에 있으면 원문이 보인다 — 아랫줄로 내려 두면 바로 그림이 보이고 이어 적을 수 있다
+    if (rel && view.state.selection.main.head === at) view.dispatch({ ...(view.state.doc.lineAt(at).number === view.state.doc.lines ? { changes: { from: at, insert: '\n' } } : {}), selection: { anchor: at + 1 }, userEvent: 'input.paste' })
   }
+}
+function imageDrop(): Extension {
   return EditorView.domEventHandlers({
     paste(e, view) {
       const imgs = Array.from(e.clipboardData?.items ?? []).filter((i) => i.type.startsWith('image/')).map((i) => i.getAsFile()).filter((f): f is File => !!f)
       if (!imgs.length || !pasteRef.current) return false
       e.preventDefault()
       const d = new Date()
-      void put(view, imgs.map((f, i) => new File([f], `스크린샷_${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}_${d.getHours()}${String(d.getMinutes()).padStart(2, '0')}${i ? `-${i + 1}` : ''}.${(f.type.split('/')[1] ?? 'png').replace('jpeg', 'jpg')}`, { type: f.type })), view.state.selection.main.from)
+      void putImages(view, imgs.map((f, i) => new File([f], `스크린샷_${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}_${d.getHours()}${String(d.getMinutes()).padStart(2, '0')}${i ? `-${i + 1}` : ''}.${(f.type.split('/')[1] ?? 'png').replace('jpeg', 'jpg')}`, { type: f.type })), view.state.selection.main.from)
       return true
     },
     drop(e, view) {
@@ -694,11 +701,23 @@ function imageDrop(): Extension {
       if (!imgs.length || !pasteRef.current) return false
       e.preventDefault()
       const at = view.posAtCoords({ x: e.clientX, y: e.clientY }) ?? view.state.selection.main.from
-      void put(view, imgs, at)
+      void putImages(view, imgs, at)
       return true
     }
   })
 }
+
+/** NT · 찾은 말을 칠한다 — 사람이 고르거나 고치기 시작하면 걷는다 */
+const setHit = StateEffect.define<{ from: number; to: number }[]>()
+const hitField = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(v, tr) {
+    for (const e of tr.effects) if (e.is(setHit)) return Decoration.set(e.value.map((r) => Decoration.mark({ class: 'lp-hit' }).range(r.from, r.to)), true)
+    if (v.size && tr.annotation(Transaction.userEvent) !== undefined) return Decoration.none
+    return tr.docChanged ? v.map(tr.changes) : v
+  },
+  provide: (f) => EditorView.decorations.from(f)
+})
 
 interface BuildOpts { onOpen?: (t: string) => void; rawUrl?: (rel: string) => string }
 let opts: BuildOpts = {}
@@ -748,6 +767,11 @@ function build(state: EditorState): { deco: DecorationSet; atoms: Atom[] } {
       }
       if (n.name === 'Blockquote') {
         for (let p = n.from; p <= n.to;) { const l = state.doc.lineAt(p); marks.push(Decoration.line({ class: 'lp-quote' }).range(l.from)); p = l.to + 1 }
+        return
+      }
+      // NT · 목록 점 — 글자는 그대로 두고 표시만 단다(`.nt` 가 점으로 그린다 · 문서 칸은 종전 그대로)
+      if (n.name === 'ListMark') {
+        if (/^[-*+]$/.test(state.doc.sliceString(n.from, n.to)) && !/^ \[[ xX]\]/.test(state.doc.sliceString(n.to, n.to + 4))) { marks.push(Decoration.mark({ class: 'lp-dash' }).range(n.from, n.to), Decoration.line({ class: 'lp-bul' }).range(state.doc.lineAt(n.from).from)) }
         return
       }
       if (!MARK_NODES.has(n.name)) return
@@ -966,7 +990,9 @@ export interface MdEditorProps {
    * 편집기가 준비되면 **밖에서 쓸 손잡이**를 넘긴다 — 지금은 «그 줄로 가기» 하나뿐이다(목차가 쓴다).
    * ⛔ 편집기 인스턴스를 통째로 넘기지 않는다 — 밖에서 아무 `dispatch` 나 하면 churn 0 계약이 샌다.
    */
-  onReady?: (api: { goToLine: (n: number) => void }) => void
+  onReady?: (api: EditorApi) => void
+  /** NT · 폰 — 글을 쓰는 동안 자판 위에 글 도구를 띄운다 */
+  bar?: boolean
   /** 위키링크를 눌렀을 때 — 문서 탭에서 연다 */
   onOpen?: (target: string) => void
   /** 이미지 경로 → 실제로 받을 수 있는 주소 */
@@ -1005,7 +1031,8 @@ function scrollToPos(v: EditorView, p: { l: number; c?: number }): void {
  */
 function eolOf(s: string): '\r\n' | '\n' { return /\r\n/.test(s) && !/(^|[^\r])\n/.test(s) ? '\r\n' : '\n' }
 
-export default function MdEditor({ value, onCommit, onChange, readOnly, onOpen, rawUrl, files, onPasteImage, onReady, pos, onPos }: MdEditorProps) {
+export default function MdEditor({ value, onCommit, onChange, readOnly, onOpen, rawUrl, files, onPasteImage, onReady, pos, onPos, bar }: MdEditorProps) {
+  const [typing, setTyping] = useState(false); const barRef = useRef(bar); barRef.current = bar; const pic = useRef<HTMLInputElement>(null)
   setEditorOpts({ onOpen, rawUrl })
   // ⚠ 자동완성·붙여넣기는 CodeMirror 확장 안에서 돈다 — React 클로저가 아니라 **모듈 한 곳**을 본다
   //    (편집기는 한 번만 만들어지므로, 여기서 최신 것을 계속 갈아 끼워야 한다)
@@ -1064,7 +1091,9 @@ export default function MdEditor({ value, onCommit, onChange, readOnly, onOpen, 
        *    밖에서 넣은 글(문서 열기·봇이 고친 것 받기)은 `userEvent` 가 없다 — 종전엔 그것까지 0.8초 뒤 **되써서**,
        *    읽기만 해도 파일이 바뀌었고, 봇이 그새 또 고쳤으면 봇의 새 글을 옛 글로 덮었다.
        */
+      hitField, EditorView.scrollMargins.of(() => (barRef.current ? { bottom: 64 } : null)),   // 글 도구에 안 가리게
       EditorView.updateListener.of((u) => {
+        if (u.focusChanged) setTyping(u.view.hasFocus)
         if (!u.docChanged) return
         if (!u.transactions.some((tr) => tr.docChanged && tr.annotation(Transaction.userEvent) !== undefined)) return
         const text = u.state.doc.toString()
@@ -1095,12 +1124,26 @@ export default function MdEditor({ value, onCommit, onChange, readOnly, onOpen, 
      * ⚠ 커서도 함께 옮긴다 — 안 옮기면 곧바로 타이핑했을 때 글이 **딴 곳에** 들어간다.
      */
     onReady?.({
-      goToLine: (n: number) => {
+      goToLine: (n, o) => {
         const v = viewRef.current
-        if (!v || n < 1 || n > v.state.doc.lines) return
+        if (!v || n < 1) return false
+        /**
+         * NT · 찾은 글에서 온 것 — 맞은 말을 칠하고 그 줄을 가운데로. **포커스와 커서는 안 건드린다**(폰에서는 자판이 튀어나온다).
+         * 읽던 자리(DW)로 옮기는 일은 이번에는 하지 않는다. 칸이 아직 안 그려졌을 수 있어 다음 프레임에 한 번 더 옮긴다.
+         */
+        if (o?.words) {
+          const line = v.state.doc.line(Math.min(n, v.state.doc.lines)), low = line.text.normalize('NFC').toLowerCase()
+          const at = low.length === line.text.length ? o.words.flatMap((w) => { const out: { from: number; to: number }[] = []; for (let i = low.indexOf(w); w && i >= 0; i = low.indexOf(w, i + w.length)) out.push({ from: line.from + i, to: line.from + i + w.length }); return out }) : []
+          pos0.current = undefined
+          const jump = () => { if (viewRef.current === v) v.dispatch({ effects: EditorView.scrollIntoView(Math.min(at[0]?.from ?? line.from, v.state.doc.length), { y: 'center' }) }) }
+          v.dispatch({ effects: setHit.of(at) }); jump(); requestAnimationFrame(jump)
+          return true
+        }
+        if (n > v.state.doc.lines) return false
         const line = v.state.doc.line(n)
         v.dispatch({ selection: { anchor: line.from }, effects: EditorView.scrollIntoView(line.from, { y: 'center' }) })
         v.focus()
+        return true
       }
     })
     /**
@@ -1170,5 +1213,16 @@ export default function MdEditor({ value, onCommit, onChange, readOnly, onOpen, 
     if (top >= 0) v.dispatch({ effects: EditorView.scrollIntoView(tr.changes.mapPos(top, -1), { y: 'start', yMargin: 0 }) })
   }, [value])
 
-  return <div className="mded" ref={box} />
+  /** 글 도구 — 누를 때 초점을 안 가져간다(자판이 안 내려간다). 사진 고르는 칸은 늘 붙어 있다: 고르는 동안 초점이 빠져 도구줄은 사라진다 */
+  const tool = (f: (v: EditorView) => unknown) => () => { const v = viewRef.current; if (v) { f(v); v.focus() } }
+  return <><div className="mded" ref={box} />
+    {bar ? <input ref={pic} type="file" accept="image/*" multiple hidden onChange={(e) => { const v = viewRef.current, l = [...(e.target.files ?? [])]; e.target.value = ''; if (v && l.length) void putImages(v, l, v.state.selection.main.head) }} /> : null}
+    {bar && typing && !readOnly ? createPortal(<div className="mdtools" role="toolbar" aria-label="글 도구" onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()}>
+      <button onClick={tool(cycleHeading)} aria-label="제목"><b>T</b></button>
+      <button onClick={tool((v) => toggleWrap(v, '**'))} aria-label="굵게"><b>가</b></button>
+      <button onClick={tool((v) => setListKind(v, 'list'))} aria-label="목록"><Icon n="list" size={18} /></button>
+      <button onClick={tool((v) => setListKind(v, 'check'))} aria-label="체크 칸"><Icon n="task" size={18} /></button>
+      {onPasteImage ? <button onClick={() => pic.current?.click()} aria-label="사진"><Icon n="pic" size={18} /></button> : null}
+      <span className="sp" /><button onClick={() => viewRef.current?.contentDOM.blur()} aria-label="자판 내리기"><Icon n="chevd" size={18} /></button>
+    </div>, document.body) : null}</>
 }
