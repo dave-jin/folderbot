@@ -86,6 +86,9 @@ function openDeepLink(url) {
 function navigate(hash) {
   if (!win) { pendingNav = hash; showWin(); return }
   showWin()
+  /* 🔴 아직 여는 중이면 주소를 따로 놓지 않는다 — 화면이 `#token=` 을 떼며 한 번 새로고침하고, 그 직전에 놓은 자리는 옛 주소로 다시 열리며 사라진다
+     (`nav.js` 머리말의 경합 · 12/23 실측: qa:mac ㉒ 여덟 번 중 다섯 번 «오늘» 로 갔다). 자리를 첫 주소에 실어 다시 연다. */
+  if (win.webContents.isLoadingMainFrame() && /^https?:/.test(win.webContents.getURL())) { const id = settings.switchMode === 'window' ? winMac.get(win) : settings.activeMac; void loadMac(macList().find((m) => m.id === id) || activeMac(), hash.replace(/^#/, '')); return }
   /* BH · `__fbNavVia` — 배너로 옮겼다는 표식. 화면은 가리킨 세션이 목록에 없으면 호스트 로그에 발자국을 남긴다
      AQ · `location.hash=` 는 기록을 한 칸 쌓는다(뒤로 쓸기가 걷어 갈 곳이 생긴다) — 같은 자리에 덮어쓰고
      화면에는 직접 알린다(`replaceState` 는 `hashchange` 를 안 쏜다). */

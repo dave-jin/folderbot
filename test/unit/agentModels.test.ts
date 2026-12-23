@@ -43,7 +43,7 @@ describe('AF · 모델 목록은 깔려 있는 CLI 가 정본이다 (2026-09-23)
     const base = (v: string) => v.replace(/\[.*\]$/, '')                 // `sonnet-5[1m]` 의 문맥 꼬리표를 뗀다
     const unknown = AGENT_MODELS.claude.map((m) => base(m.v)).filter((v) => !known.has(v) && !known.has(v.replace(/-\d{8}$/, '')))
     expect(unknown, `CLI 가 모르는 모델: ${unknown.join(', ')}`).toEqual([])
-  })
+  }, 60000)   // CLI 한 파일이 340MB 라 훑는 데만 맥미니에서 8초가 걸린다(12/23 실측) — 기본 5초로는 내용과 상관없이 빨갛다
 })
 
 describe('AH · 모델 이름표와 목록 주워 오기 (2026-09-24)', () => {
