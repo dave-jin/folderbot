@@ -7,6 +7,9 @@ import { join } from 'node:path'
 import { homedir } from 'node:os'
 const argv = process.argv.slice(2)
 const at = (f) => { const i = argv.indexOf(f); return i >= 0 ? argv[i + 1] : undefined }
+/** SG · 허용된 규칙 — 뜰 때 `--settings` 로 받은 것 + 이 프로세스에서 «항상 허용» 으로 받은 것 */
+const ruleText = (r) => (r.ruleContent ? `${r.toolName}(${r.ruleContent})` : r.toolName)
+const granted = (() => { try { return JSON.parse(at('--settings') ?? '{}').permissions?.allow ?? [] } catch { return [] } })()
 if (argv[0] === 'auth') { process.stdout.write(JSON.stringify({ loggedIn: process.env.STUB_LOGGED_OUT ? false : true, authMethod: 'claude.ai', email: 'qa@example.com', subscriptionType: 'max' }) + '\n'); process.exit(0) }
 /**
  * 맥락 상황판(2026-11-01 · host/context.ts) — 한 번 묻기의 첫 줄 표지(`CARD_MARK`·`GROUP_MARK`·`AXIS_MARK`)로 갈래를 고른다.
@@ -224,6 +227,10 @@ rl.on('line', (raw) => {
     // «항상 허용» 이 무엇을 보냈는지 되읊는다 — 호스트가 만든 접두어 규칙이 CLI 까지 오는지 재려고
     const rules = msg.response?.response?.updatedPermissions
     const ruleNote = Array.isArray(rules) && rules.length ? ` · 규칙 ${JSON.stringify(rules.flatMap((u) => (u.rules ?? []).map((r) => r.ruleContent ?? r.toolName)))}` : ''
+    // SG · 실 CLI 는 저장 위치가 localSettings 인 규칙을 폴더의 `.claude/settings.local.json` 에 쓴다 — 그대로 흉내 낸다
+    const keep = (Array.isArray(rules) ? rules : []).filter((u) => u.destination === 'localSettings').flatMap((u) => (u.rules ?? []).map(ruleText))
+    if (keep.length) { mkdirSync(join(process.cwd(), '.claude'), { recursive: true }); writeFileSync(join(process.cwd(), '.claude/settings.local.json'), JSON.stringify({ permissions: { allow: keep } })) }
+    for (const u of Array.isArray(rules) ? rules : []) if (u.behavior === 'allow') granted.push(...(u.rules ?? []).map(ruleText))
     const { text } = pendingReq; pendingReq = null
     say({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'stub-t2', name: 'Write', input: { file_path: join(process.cwd(), 'stub-output.md'), content: 'x' } }] } })
     // 🔴 실 CLI 는 tool_use 줄을 내보낸 **뒤에** 파일을 쓴다(권한 확인 → 실행). 그 틈을 그대로 둔다 —
@@ -628,6 +635,17 @@ rl.on('line', (raw) => {
   if (/맨손 승인/.test(text)) {
     pendingReq = { text }
     process.stdout.write(JSON.stringify({ type: 'control_request', request_id: `req-${randomUUID()}`, request: { subtype: 'can_use_tool', tool_name: 'Bash', display_name: 'Bash', description: '명령을 실행합니다', input: { command: 'cd /tmp/x && npm run qa 2>&1 | tee log.txt' }, permission_suggestions: [] } }) + '\n')
+    return
+  }
+  // SG · 실 CLI 처럼 저장 위치를 localSettings 로 제안한다(2.1.332 실측). 이미 허용된 규칙이면 묻지 않는다
+  if (/파일규칙 제안/.test(text)) {
+    if (granted.includes('Bash(wc -c memo)')) {
+      say({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: '이미 허용돼 묻지 않고 실행' }], stop_reason: 'end_turn' } })
+      say({ type: 'result', subtype: 'success', duration_ms: 30, total_cost_usd: 0.001 })
+      return
+    }
+    pendingReq = { text }
+    process.stdout.write(JSON.stringify({ type: 'control_request', request_id: `req-${randomUUID()}`, request: { subtype: 'can_use_tool', tool_name: 'Bash', display_name: 'Bash', description: '', input: { command: 'wc -c memo' }, permission_suggestions: [{ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'wc -c memo' }], behavior: 'allow', destination: 'localSettings' }] } }) + '\n')
     return
   }
   // 아무 도구나 승인을 묻게 한다 — `도구승인:mcp__folderbot__todo_add` (연결 채널이 묻지 않고 답하는지 재려고 · 2026-10-11)

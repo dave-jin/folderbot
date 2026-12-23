@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { autoAllows, fallbackRules, rulesLabel } from '../../src/core/permPolicy'
+import { autoAllows, fallbackRules, mergeGrants, rulesLabel, sessionOnly } from '../../src/core/permPolicy'
 
 /**
  * 권한 정책 (2026-09-18 Dave: «중간에 권한을 바꿨는데 그 이후에도 계속 실행하기 전에 물어보네 …
@@ -57,5 +57,45 @@ describe('rulesLabel — 무엇을 허용하는지 사람 말로', () => {
   it('CLI 가 준 제안(모양이 다를 수 있다)도 읽는다 · 못 읽으면 빈 문자열', () => {
     expect(rulesLabel([{ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'npm run qa:*' }] }])).toBe('Bash(npm run qa:*)')
     expect(rulesLabel([{ foo: 1 }])).toBe('')
+  })
+})
+
+/**
+ * SG · «이 세션에서 항상 허용» 은 이 세션에만 (2026-11-30 사용자 제보 · 12/22 Dave «세션 안에서만 기억»).
+ * 실 CLI(2.1.332)는 Bash 규칙을 `destination: localSettings` 로 제안한다 — 그대로 돌려주면 폴더의 설정 파일에 영구로 남는다.
+ */
+describe('sessionOnly — CLI 제안의 저장 위치를 이 세션으로 바꾼다', () => {
+  const real = [
+    { type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'wc -c /etc/hosts' }], behavior: 'allow', destination: 'localSettings' },
+    { type: 'addRules', rules: [{ toolName: 'Read', ruleContent: '//private/etc/**' }], behavior: 'allow', destination: 'session' },
+    { type: 'addDirectories', directories: ['/private/etc'], destination: 'userSettings' },
+    { type: 'setMode', mode: 'acceptEdits', destination: 'projectSettings' }
+  ]
+  it('파일에 쓰는 자리(local · project · user)가 하나도 안 남고 나머지 값은 그대로', () => {
+    const out = sessionOnly(real) as { destination: string }[]
+    expect(out.map((u) => u.destination)).toEqual(['session', 'session', 'session', 'session'])
+    expect(out[0]).toMatchObject({ type: 'addRules', rules: real[0].rules, behavior: 'allow' })
+    expect(real[0].destination).toBe('localSettings')   // 받은 값은 안 건드린다
+  })
+  it('저장 위치가 없는 제안에도 붙이고, 객체가 아닌 것은 버린다', () => {
+    expect(sessionOnly([{ type: 'addRules', rules: [] }, null, 'x'])).toEqual([{ type: 'addRules', rules: [], destination: 'session' }])
+  })
+})
+
+describe('mergeGrants — 워커가 다시 떠도 이 세션에서 허용한 것을 기억한다', () => {
+  it('허용 규칙과 폴더만 모으고 같은 것은 한 번', () => {
+    const a = mergeGrants(undefined, [
+      { type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'npm:*' }, { toolName: 'Edit' }], behavior: 'allow' },
+      { type: 'addDirectories', directories: ['/tmp/a'] }
+    ])
+    expect(a).toEqual({ allow: ['Bash(npm:*)', 'Edit'], additionalDirectories: ['/tmp/a'] })
+    expect(mergeGrants(a, fallbackRules('Edit', {}))).toEqual(a)
+  })
+  it('막는 규칙 · 지우는 규칙 · 모드는 허용으로 기억하지 않는다', () => {
+    expect(mergeGrants(undefined, [
+      { type: 'addRules', rules: [{ toolName: 'Bash' }], behavior: 'deny' },
+      { type: 'removeRules', rules: [{ toolName: 'Bash' }], behavior: 'allow' },
+      { type: 'setMode', mode: 'bypassPermissions' }
+    ])).toBeUndefined()
   })
 })

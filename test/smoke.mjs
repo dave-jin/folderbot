@@ -350,6 +350,33 @@ try {
   const echo = chat.items.filter((i) => i.kind === 'assistant').pop(); if (!echo || !/규칙 .*npm:\*/.test(echo.text)) fail('bare: updatedPermissions not sent ' + JSON.stringify(echo?.text))
   if (!chat.items.some((i) => i.kind === 'system' && /항상 허용 · Bash\(cd:\*\)/.test(i.text))) fail('bare: system record lacks rule label')
   ok('empty CLI suggestions → host-made prefix rules → sent as updatedPermissions')
+  /**
+   * SG · «이 세션에서 항상 허용» 은 이 세션에만 (11/30 사용자 제보) — ① 폴더 설정 파일에 안 남는다 ② 쉬다 다시 뜬 워커도 기억한다 ③ 같은 폴더의 다른 세션은 다시 묻는다
+   */
+  {
+    const localFile = join(root, '3. Area/제품_Rondo/.claude/settings.local.json')
+    if (existsSync(localFile)) fail('SG: settings.local.json already there before the test')
+    await api(`/sessions/${s1.sessionId}/send`, { text: '파일규칙 제안' }); await wait(700)
+    chat = await api(`/sessions/${s1.sessionId}/chat`)
+    const g = chat.info.pending[0]; if (!g) fail('SG: should ask the first time ' + chat.info.state)
+    await api(`/sessions/${s1.sessionId}/permission`, { requestId: g.requestId, allow: true, always: true }); await wait(700)
+    if (existsSync(localFile)) fail('SG-1: rule was written to settings.local.json ' + readFileSync(localFile, 'utf8'))
+    // 노력을 바꾸면 쉬는 워커가 내려간다 — 한 시간 쉬어 절전된 것과 같은 길
+    const eff = (await api(`/sessions/${s1.sessionId}/chat`)).info.effort
+    await api(`/sessions/${s1.sessionId}/settings`, { effort: 'low' })
+    if ((await api(`/sessions/${s1.sessionId}/chat`)).info.alive) fail('SG: worker should be down after the settings change')
+    await api(`/sessions/${s1.sessionId}/send`, { text: '파일규칙 제안' }); await wait(900)
+    chat = await api(`/sessions/${s1.sessionId}/chat`)
+    const last = chat.items.filter((i) => i.kind === 'assistant').pop()
+    if (chat.info.pending.length || !/이미 허용돼/.test(last?.text ?? '')) fail('SG-2: a fresh worker of the same session asked again ' + JSON.stringify({ p: chat.info.pending.length, t: last?.text }))
+    await api(`/sessions/${s1.sessionId}/settings`, { effort: eff ?? '' })
+    const other = await api(`/bots/${bot.id}/sessions`, { name: 'SG 다른 세션', permissionMode: 'default' }); const oid = other.id
+    await api(`/sessions/${oid}/send`, { text: '파일규칙 제안' }); await wait(1200)
+    const oc = await api(`/sessions/${oid}/chat`); if (oc.info.pending.length !== 1) fail('SG-3: another session in the same folder must still ask ' + JSON.stringify(oc.info.state))
+    await api(`/sessions/${oid}/permission`, { requestId: oc.info.pending[0].requestId, allow: false }); await wait(300)
+    await api(`/sessions/${oid}`, undefined, 'DELETE')
+    ok('«이 세션에서 항상 허용» stays in the session: no settings.local.json · survives a worker restart · other sessions still ask')
+  }
   // 파일 시트
   const f = await api(`/bots/${bot.id}/file?rel=stub-output.md`); if (!/스텁 산출물/.test(f.text)) fail('file read')
   await api(`/bots/${bot.id}/file`, { rel: 'stub-output.md', text: f.text + '\n추가\n', force: true })

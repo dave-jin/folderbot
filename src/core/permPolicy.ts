@@ -13,9 +13,12 @@ import type { PermissionMode } from './types'
  *     Bash(`cd x && npm test | tee`) 는 제안이 **비어 와서 단추 자체가 없었고**, 있어도 `npm run qa:*`
  *     처럼 좁아 다음 명령에서 또 물었다. → 비면 **호스트가 만든다**(`fallbackRules`). 조각마다 첫 낱말
  *     접두어(`cd:*` · `npm:*`)라 CLI 제안보다 넓다 — 사람이 «항상» 을 눌렀을 때 기대하는 넓이다.
+ *  3. SG · CLI 제안에는 저장 위치가 `localSettings` 로 적혀 온다 — 그대로 돌려주면 «이 세션» 이라는 단추가
+ *     폴더의 `.claude/settings.local.json` 에 영구로 남겼다(11/30 사용자 제보). → 늘 이 세션으로 바꾸고
+ *     (`sessionOnly`), 워커가 다시 떠도 같은 대화가 또 묻지 않게 세션 기록이 기억한다(`mergeGrants`).
  */
 
-/** Claude Code 의 PermissionUpdate 와 같은 모양 — `updatedPermissions` 로 그대로 돌려준다 */
+/** Claude Code 의 PermissionUpdate 와 같은 모양 — `updatedPermissions` 로 돌려준다 */
 export interface PermRule { toolName: string; ruleContent?: string }
 export interface PermUpdate { type: 'addRules'; rules: PermRule[]; behavior: 'allow'; destination: 'session' }
 
@@ -121,16 +124,33 @@ export function fallbackRules(toolName: string, input: Record<string, unknown>):
   return one([{ toolName }])
 }
 
+/** SG · 이 세션에서 «항상 허용» 한 것 — Claude Code 설정의 `permissions` 와 같은 모양이라 `--settings` 에 그대로 싣는다 */
+export interface SessionGrants { allow: string[]; additionalDirectories: string[] }
+
+/** SG · 저장 위치를 이 세션으로 바꾼다. ⛔ 파일에 쓰는 자리(local · project · user)로 돌려주지 않는다 — 단추는 «이 세션에서» 다 */
+export function sessionOnly(suggestions: unknown[]): unknown[] {
+  return suggestions.filter((u): u is object => !!u && typeof u === 'object').map((u) => ({ ...u, destination: 'session' }))
+}
+
+/** SG · 허용한 규칙과 폴더를 기억에 더한다. 막는 규칙 · 지우는 규칙 · 모드는 여기 것이 아니다. 기억할 것이 없으면 undefined */
+export function mergeGrants(prev: SessionGrants | undefined, suggestions: unknown[]): SessionGrants | undefined {
+  const allow = new Set(prev?.allow), dirs = new Set(prev?.additionalDirectories)
+  for (const u of suggestions as { type?: unknown; behavior?: unknown; directories?: unknown }[]) {
+    if (u?.type === 'addRules' && u.behavior === 'allow') for (const t of ruleTexts(u)) allow.add(t)
+    if (u?.type === 'addDirectories' && Array.isArray(u.directories)) for (const d of u.directories) if (typeof d === 'string') dirs.add(d)
+  }
+  return allow.size || dirs.size ? { allow: [...allow], additionalDirectories: [...dirs] } : undefined
+}
+
+/** 제안 하나의 규칙들을 설정 파일 글자로 — `Bash(npm:*)` · `Edit` */
+function ruleTexts(u: unknown): string[] {
+  const rules = (u as { rules?: unknown } | null)?.rules
+  if (!Array.isArray(rules)) return []
+  return (rules as { toolName?: unknown; ruleContent?: unknown }[]).filter((r) => typeof r?.toolName === 'string')
+    .map((r) => (typeof r.ruleContent === 'string' ? `${r.toolName}(${r.ruleContent})` : String(r.toolName)))
+}
+
 /** 규칙 목록을 사람 말로 — `Bash(cd:*) · Bash(npm:*)`. CLI 제안도 같은 모양이면 읽고, 아니면 빈 문자열 */
 export function rulesLabel(suggestions: unknown[]): string {
-  const out: string[] = []
-  for (const u of suggestions) {
-    const rules = (u as { rules?: unknown }).rules
-    if (!Array.isArray(rules)) continue
-    for (const r of rules as { toolName?: unknown; ruleContent?: unknown }[]) {
-      if (typeof r.toolName !== 'string') continue
-      out.push(typeof r.ruleContent === 'string' ? `${r.toolName}(${r.ruleContent})` : r.toolName)
-    }
-  }
-  return out.join(' · ')
+  return suggestions.flatMap(ruleTexts).join(' · ')
 }

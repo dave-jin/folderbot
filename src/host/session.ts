@@ -18,7 +18,7 @@ import { llmTitle } from './titleLLM'
 import { llmTaskSum } from './taskSumLLM'
 import { ORCH_ID } from './registry'
 import { isModelRejected } from '../core/codexMap'
-import { autoAllows, autoRejected, fallbackRules, isPermMode, modeDrift, permModeLabel, rulesLabel, spawnMode } from '../core/permPolicy'
+import { autoAllows, autoRejected, fallbackRules, isPermMode, mergeGrants, modeDrift, permModeLabel, rulesLabel, sessionOnly, spawnMode, type SessionGrants } from '../core/permPolicy'
 import { DEFAULT_APPROVAL_TIMEOUT_MIN, approvalDenyMessage, approvalNote, approvalTimeoutApplies } from '../core/approvalTimeout'
 import type { Bot, ChatItem, PermissionMode, PermissionRequest, QueuedMsg, SessionInfo, SessionState } from '../core/types'
 import type { TurnFrom } from '../core/turnGuard'
@@ -147,6 +147,8 @@ export interface SpawnSpec {
   disallowed?: string[]
   /** 묻지 않고 쓰게 할 도구 — 채널 세션 허용 목록(core/bridges.CHANNEL_ALLOW) */
   allowed?: string[]
+  /** SG · 이 세션에서 «항상 허용» 한 것 — 다시 뜬 워커도 기억하게 `--settings` 로 싣는다(파일에는 안 쓴다) */
+  grants?: SessionGrants
   /** CL-1 B · 되감기 — 이 답 uuid 직후로 갈라 새 세션으로 이어간다(`--resume-session-at` · `--fork-session`) */
   resumeAt?: string
 }
@@ -187,7 +189,7 @@ export class ClaudeWorker extends EventEmitter {
     if (spec.effort) args.push('--effort', spec.effort)
     if (spec.name) args.push('--name', spec.name.replace(/[^\p{L}\p{N}_-]+/gu, '-').slice(0, 60))
     if (spec.appendSystemPrompt) args.push('--append-system-prompt', spec.appendSystemPrompt)
-    args.push('--settings', JSON.stringify({ crossSessionInbound: 'accept' }))
+    args.push('--settings', JSON.stringify({ crossSessionInbound: 'accept', ...(spec.grants ? { permissions: spec.grants } : {}) }))
     if (spec.resume && transcriptExists(spec.cwd, spec.resume)) { args.push('--resume', spec.resume); if (spec.resumeAt) args.push('--resume-session-at', spec.resumeAt, '--fork-session') }
     this.proc = spawn(claudeBin(spec.bin), args, { cwd: spec.cwd, env: cleanClaudeEnv() })
     this.proc.stderr.on('data', (d: Buffer) => { this.stderrBuf = (this.stderrBuf + d.toString()).slice(-4000); this.lastError = this.stderrBuf })
@@ -324,7 +326,7 @@ export class ClaudeWorker extends EventEmitter {
       this.write({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: requestId, is_error: true, content: why ?? '사용자가 질문을 취소했습니다. 반복하지 말고 진행하세요.' }] } })
       return true
     }
-    const inner = allow ? { behavior: 'allow', updatedInput: p?.input ?? {}, ...(always && p && p.suggestions.length ? { updatedPermissions: p.suggestions } : {}) } : { behavior: 'deny', message: why ?? '사용자가 Folder Bot 에서 거부했습니다' }
+    const inner = allow ? { behavior: 'allow', updatedInput: p?.input ?? {}, ...(always && p && p.suggestions.length ? { updatedPermissions: sessionOnly(p.suggestions) } : {}) } : { behavior: 'deny', message: why ?? '사용자가 Folder Bot 에서 거부했습니다' }
     this.write({ type: 'control_response', response: { subtype: 'success', request_id: requestId, response: inner } })
     return false
   }
@@ -422,6 +424,8 @@ export interface SessionRec {
    * 없으면(ED · 11/11) 값이 `default`·빈 세션은 설정의 «새 채팅 기본 권한» 을 따른다 — `spawnMode`. 호스트는 어느 쪽이든 늘 모드를 인자로 넘긴다.
    */
   modeExplicit?: boolean
+  /** SG · 이 세션에서 «항상 허용» 한 것 — 워커가 쉬다 다시 떠도 같은 것을 또 묻지 않게. 이 대화에만 있고 폴더 설정에는 안 남는다 */
+  grants?: SessionGrants
   /** EB · 도는 중에 모드를 바꿨다 — `now` 워커에 바로 적용 · `next` 이 턴은 호스트가 대신 답하고 다음 워커부터. 턴이 끝나면 지운다 */
   modeApplied?: 'now' | 'next'
   /** 이 세션을 도는 에이전트 — 없으면 봇의 것. 벤더는 폴더가 아니라 세션의 성질이다 */
@@ -1227,7 +1231,7 @@ export class SessionManager extends EventEmitter {
       // ⚠ 모델 이름은 CLI 마다 다르다 — Claude 이름(claude-opus-5)을 Codex 에 넘기면 그 자리에서 죽는다.
       //    Codex 것처럼 보이는 이름만 넘기고 아니면 CLI 의 기본값에 맡긴다.
       ? new CodexWorker({ cwd: r.cwd, resume: r.cliSessionId, model: fitsProvider('codex', r.model) ? r.model : undefined, effort: r.effort, sandbox: this.codexSandbox, apiKey: this.openaiApiKey, addDirs: extraDirs(bot) })
-      : new ClaudeWorker({ cwd: r.cwd, resume: r.cliSessionId, ...(r.rewindAt ? { resumeAt: r.rewindAt } : {}), permissionMode: this.modeFor(r), explicitMode: true /* 🔴 늘 넘긴다 — 안 넘기면 CLI 가 그 맥의 설정(맥미니는 auto)을 따른다 */, addDirs: extraDirs(bot), mcpConfig: this.mcpUrl(r.id, bot.id), model: r.model, effort: r.effort, name: `${bot.name}-${r.name}`, appendSystemPrompt: this.systemPromptFor(bot) || undefined, bin: this.bin, ...(r.channel ? channelWorkerSpec(r.trust ?? 'propose', r.daveMay) : {}) })
+      : new ClaudeWorker({ cwd: r.cwd, resume: r.cliSessionId, ...(r.rewindAt ? { resumeAt: r.rewindAt } : {}), permissionMode: this.modeFor(r), explicitMode: true /* 🔴 늘 넘긴다 — 안 넘기면 CLI 가 그 맥의 설정(맥미니는 auto)을 따른다 */, addDirs: extraDirs(bot), mcpConfig: this.mcpUrl(r.id, bot.id), model: r.model, effort: r.effort, grants: r.channel ? undefined : r.grants, name: `${bot.name}-${r.name}`, appendSystemPrompt: this.systemPromptFor(bot) || undefined, bin: this.bin, ...(r.channel ? channelWorkerSpec(r.trust ?? 'propose', r.daveMay) : {}) })
     this.workers.set(r.id, w)
     /**
      * 🔴 CL-1 B · 갈아 끼운 옛 워커(되감기가 죽인 것)의 줄·종료는 버린다 — 늦게 온 `exit` 가 새 워커를 띄운 뒤
@@ -1672,7 +1676,9 @@ export class SessionManager extends EventEmitter {
   }
   respondPermission(r: SessionRec, requestId: string, allow: boolean, always = false): void {
     const w = this.workers.get(r.id); if (!w) return
-    const label = always ? rulesLabel(w.pending.get(requestId)?.suggestions ?? []) : ''
+    const rules = allow && always ? w.pending.get(requestId)?.suggestions ?? [] : []
+    const label = rulesLabel(rules)
+    if (rules.length) r.grants = mergeGrants(r.grants, rules)   // 아래 setState 가 기록에 쓴다
     if (w.respondPermission(requestId, allow, always)) this.closeTool(r, requestId, '질문을 취소했어요', true)
     this.push(r, { id: itemId('s'), t: Date.now(), kind: 'system', text: allow ? (always ? `이 세션에서 항상 허용${label ? ` · ${label}` : ''}` : '허용') : '거부' })
     this.setState(r, { kind: 'input_provided' })
