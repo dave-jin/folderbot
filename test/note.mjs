@@ -46,29 +46,29 @@ const hit = (pg) => pg.evaluate(() => { const e = document.querySelector('.lp-hi
 const mac = await open({ width: 1440, height: 900 }, false)
 
 await step('맥 첫 모양', async () => {
-  await mac.waitForSelector('.td-side .nt .cm-content', { timeout: 15000 }); await wait(400)
+  await mac.waitForSelector('.td-side .ntpane .cm-content', { timeout: 15000 }); await wait(400)
   const v = await mac.evaluate(() => ({ tabs: [...document.querySelectorAll('.td-tabs button')].map((b) => `${b.textContent}${b.classList.contains('on') ? '*' : ''}`).join(), h: document.querySelector('.nt-h b').textContent, ph: document.querySelector('.nt-ph')?.textContent, rec: [...document.querySelectorAll('.nt-rec .ln')].map((x) => x.textContent), more: document.querySelector('.nt-rec .td-more')?.textContent, next: document.querySelectorAll('.nt-h .ib')[1].disabled, tools: !!document.querySelector('.mdtools') })); 
   check('맥 첫 모양', { ...v, ok: v.tabs === '오늘 노트*,고른 일' && /^오늘 · /.test(v.h) && !!v.ph && v.rec.length === 3 && v.rec.some((x) => /영수증.*못 끝냈어요/.test(x)) && v.more === '더 보기 1' && v.next && !v.tools && !existsSync(file(today)) })
 })
 await step('적기', async () => {
-  await mac.click('.nt .cm-content'); await mac.keyboard.type('- 떠오른 것 하나'); await mac.keyboard.press('Enter'); await mac.keyboard.type('둘째'); await mac.keyboard.press('Enter'); await mac.keyboard.press('Enter'); await mac.keyboard.type('## 오후 통화')
+  await mac.click('.ntpane .cm-content'); await mac.keyboard.type('- 떠오른 것 하나'); await mac.keyboard.press('Enter'); await mac.keyboard.type('둘째'); await mac.keyboard.press('Enter'); await mac.keyboard.press('Enter'); await mac.keyboard.type('## 오후 통화')
   const saved = await until(() => md() === '- 떠오른 것 하나\n- 둘째\n## 오후 통화'); const st = await until(async () => (await txt(mac, '.td-side .nt-st')).join() === '저장됨'); await shot(mac, '01_맥-오늘-노트')
   check('적기', { saved, md: md(), st, ok: !!saved && !!st })
 })
 await step('다른 데서 고친 줄과 합치기', async () => {
   // 화면이 새 글을 받기 전에 겹치게 — 적자마자 파일의 다른 줄을 고친다
   await end(mac); await mac.keyboard.type(' 끝'); writeFileSync(file(today), md().replace('- 떠오른 것 하나', '- 떠오른 것 하나(봇이 고침)'))
-  const both = await until(() => /봇이 고침/.test(md()) && /오후 통화 끝/.test(md())); const h2 = await mac.evaluate(() => [...document.querySelectorAll('.nt .cm-line')].map((x) => `${x.className} ${getComputedStyle(x.lastElementChild ?? x).fontSize}`)); const seen = await until(async () => /봇이 고침/.test(await doc(mac)) && /오후 통화 끝/.test(await doc(mac)))
+  const both = await until(() => /봇이 고침/.test(md()) && /오후 통화 끝/.test(md())); const h2 = await mac.evaluate(() => [...document.querySelectorAll('.ntpane .cm-line')].map((x) => `${x.className} ${getComputedStyle(x.lastElementChild ?? x).fontSize}`)); const seen = await until(async () => /봇이 고침/.test(await doc(mac)) && /오후 통화 끝/.test(await doc(mac)))
   const files = readdirSync(join(root, DIR)); check('다른 데서 고친 줄과 합치기', { both, seen, files, h2, ok: !!both && !!seen && files.length === 1 })
 })
 await step('고른 일과 탭', async () => {
   await mac.locator('.td-it .b').first().click(); const pick = await until(async () => (await txt(mac, '.td-side .tt')).join() === '강의안 보내기'); await mac.click('.td-tabs button:has-text("오늘 노트")')
-  const back = await until(async () => !!(await mac.$('.td-side .nt'))); await mac.locator('.td-it .b').first().click(); const again = await until(async () => !!(await mac.$('.td-side .td-det'))); await mac.click('.td-tabs button:has-text("오늘 노트")')
+  const back = await until(async () => !!(await mac.$('.td-side .ntpane'))); await mac.locator('.td-it .b').first().click(); const again = await until(async () => !!(await mac.$('.td-side .td-det'))); await mac.click('.td-tabs button:has-text("오늘 노트")')
   check('고른 일과 탭', { pick, back, again, ok: !!pick && !!back && !!again })
 })
 await step('날짜 앞뒤', async () => {
   await mac.click('.nt-h .ib >> nth=0'); const h = await until(async () => { const t = (await txt(mac, '.nt-h b')).join(); return /^어제 · /.test(t) && t }); const empty = await until(async () => (await txt(mac, '.nt-ph')).join())
-  await mac.waitForSelector('.nt .cm-content'); await mac.click('.nt .cm-content'); await mac.keyboard.type('어제 적은 것'); await mac.click('.nt-h .ib >> nth=1')   // 0.8초를 안 기다리고 떠나도 저장된다
+  await mac.waitForSelector('.ntpane .cm-content'); await mac.click('.ntpane .cm-content'); await mac.keyboard.type('어제 적은 것'); await mac.click('.nt-h .ib >> nth=1')   // 0.8초를 안 기다리고 떠나도 저장된다
   const y = await until(() => md(yest) === '어제 적은 것'); const t = await until(async () => /^오늘 · /.test((await txt(mac, '.nt-h b')).join()) && /오후 통화/.test(await doc(mac)))
   check('날짜 앞뒤', { h, empty, y, t, ok: !!h && !!empty && !!y && !!t && !/어제 적은/.test(md()) })
 })
@@ -91,9 +91,9 @@ await step('하루 노트 찾기', async () => {
   const on = await until(async () => /^어제 · /.test((await txt(mac, '.td-side .nt-h b')).join()) && (await hit(mac))); check('하루 노트 찾기', { n, on, ok: /^노트 · /.test(n?.[0] ?? '') && !!on })
 })
 await step('좁은 창과 밝은 화면', async () => {
-  await mac.click('.nt-h .ib >> nth=1'); await mac.setViewportSize({ width: 1000, height: 800 }); await wait(500); if (await mac.$('.nts')) await mac.click('.nts .td-h .ib'); await mac.waitForSelector('.nt-row'); const row = (await txt(mac, '.nt-row')).join(); await mac.click('.nt-row'); await mac.waitForSelector('.nts .nt .cm-content')
+  await mac.click('.nt-h .ib >> nth=1'); await mac.setViewportSize({ width: 1000, height: 800 }); await wait(500); if (await mac.$('.nts')) await mac.click('.nts .td-h .ib'); await mac.waitForSelector('.nt-row'); const row = (await txt(mac, '.nt-row')).join(); await mac.click('.nt-row'); await mac.waitForSelector('.nts .ntpane .cm-content')
   const over = await mac.evaluate(() => document.documentElement.scrollWidth > innerWidth); await shot(mac, '04_좁은-창-노트'); await mac.click('.nts .td-h .ib'); const back = await until(async () => !!(await mac.$('.td-now'))); await mac.setViewportSize({ width: 1440, height: 900 })
-  if (SHOTS) { const lt = await open({ width: 1440, height: 900 }, false, 'light'); await lt.waitForSelector('.nt .cm-content'); await wait(500); await shot(lt, '05_맥-밝은-화면'); await lt.close() }
+  if (SHOTS) { const lt = await open({ width: 1440, height: 900 }, false, 'light'); await lt.waitForSelector('.ntpane .cm-content'); await wait(500); await shot(lt, '05_맥-밝은-화면'); await lt.close() }
   check('좁은 창과 밝은 화면', { row, over, back, ok: /오늘 노트/.test(row) && /떠오른 것 하나/.test(row) && !over && !!back })
 })
 
@@ -107,7 +107,7 @@ await step('폰 노트와 글 도구', async () => {
   await ph.keyboard.press('Enter'); await ph.keyboard.type('폰에서'); await ph.tap('.mdtools [aria-label="체크 칸"]'); const f1 = await ph.evaluate(() => window.__fbEditor.hasFocus); await ph.tap('.mdtools [aria-label="목록"]'); await ph.tap('.mdtools [aria-label="굵게"]'); await ph.keyboard.type('굵은 말'); await shot(ph, '11_폰-노트-글-도구')
   const s1 = await small(ph, '.mdtools button, .nts button:not(.mdbar button)'); const tab = await ph.evaluate(() => { const t = document.querySelector('.tabbar'); return !!t && getComputedStyle(t).display !== 'none' })
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
-  await end(ph); await ph.setInputFiles('.nt input[type=file]', { name: '사진.png', mimeType: 'image/png', buffer: png }); const pic = await until(() => /!\[사진\]\(첨부\/사진\.png\)/.test(md()) && existsSync(join(root, DIR, '첨부/사진.png')))
+  await end(ph); await ph.setInputFiles('.ntpane input[type=file]', { name: '사진.png', mimeType: 'image/png', buffer: png }); const pic = await until(() => /!\[사진\]\(첨부\/사진\.png\)/.test(md()) && existsSync(join(root, DIR, '첨부/사진.png')))
   const img = await until(() => ph.evaluate(() => { const i = document.querySelector('.nts .lp-img img'); return !!i && i.naturalWidth > 0 }))
   await ph.evaluate(() => window.__fbEditor.focus()); await ph.waitForSelector('.mdtools'); await ph.tap('.mdtools [aria-label="자판 내리기"]'); const gone = await until(async () => !(await ph.$('.mdtools')))
   const line = await until(() => md().split('\n').find((l) => /폰에서/.test(l))); check('폰 노트와 글 도구', { s0, hd, before, f1, s1, tab, pic, img, gone, line, ok: !s0.length && !hd.over && !hd.cut && !before && f1 && !s1.length && !tab && !!pic && !!img && !!gone && line === '- 폰에서**굵은 말**' })

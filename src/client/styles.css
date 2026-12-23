@@ -2772,14 +2772,14 @@ body:has(.app.kb) .tfull .tf-bar { padding-bottom:6px }   /* 키보드가 떠 �
 .nt-st { font-size:12px; color:var(--t3); white-space:nowrap } .nt-st.held { color:var(--wait) }
 .nt-h { display:flex; align-items:center; gap:4px; min-height:28px; margin-bottom:8px } .nt-h b { font-size:15px; font-weight:600; color:var(--w); min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap } .nt-h .sp { flex:1 } .nt-h .ib { flex:none } .nt-h .ib:disabled { opacity:.35; cursor:default }
 .nt-ed { position:relative; --docfs:13px; --docw:none }
-.nt .lp-bul { padding-left:1.1em; text-indent:-1.1em } .nt .lp-dash { position:relative; display:inline-block; width:.8em; text-indent:0; color:transparent } .nt .lp-dash::before { content:'•'; position:absolute; left:.15em; color:var(--t2) }
-.nt .mded .lp-h1 { font-size:1.3em } .nt .mded .lp-h2 { font-size:1.15em } .nt .mded .lp-h3 { font-size:1.05em } .nt .mded :is(.lp-h1, .lp-h2, .lp-h3) span { font-size:1em }
+.ntpane .lp-bul { padding-left:1.1em; text-indent:-1.1em } .ntpane .lp-dash { position:relative; display:inline-block; width:.8em; text-indent:0; color:transparent } .ntpane .lp-dash::before { content:'•'; position:absolute; left:.15em; color:var(--t2) }
+.ntpane .mded .lp-h1 { font-size:1.3em } .ntpane .mded .lp-h2 { font-size:1.15em } .ntpane .mded .lp-h3 { font-size:1.05em } .ntpane .mded :is(.lp-h1, .lp-h2, .lp-h3) span { font-size:1em }
 .nt-ph { position:absolute; left:0; top:0; font-size:13px; line-height:1.75; color:var(--t3); pointer-events:none }
-.nt .mded { height:auto; overflow:visible } .nt .mded .cm-editor { height:auto } .nt .mded .cm-scroller { padding:0; overflow:visible; line-height:1.75 } .nt .mded .cm-content { padding:0; min-height:160px }
+.ntpane .mded { height:auto; overflow:visible } .ntpane .mded .cm-editor { height:auto } .ntpane .mded .cm-scroller { padding:0; overflow:visible; line-height:1.75 } .ntpane .mded .cm-content { padding:0; min-height:160px }
 .nt-rec { margin-top:16px; padding-top:12px; border-top:1px solid var(--line) } .nt-rec .lab { font-size:12px; color:var(--t3); margin-bottom:2px }
 .nt-rec .ln { display:flex; align-items:center; gap:8px; width:100%; min-height:30px; border-radius:6px; font-size:13px; color:var(--t); text-align:left } .nt-rec .ln:hover { color:var(--w) } .nt-rec .ln .el { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap } .nt-rec .ln .f { flex:1 1 0; font-size:12px; color:var(--t3) } .nt-rec .ln time { flex:none; font-size:12px; color:var(--t3); font-variant-numeric:tabular-nums } .nt-rec .bad { flex:none; font-size:12px; color:var(--err) }
 .nt-row { display:flex; align-items:center; gap:12px; width:100%; min-height:52px; margin-top:8px; padding:8px 16px; background:var(--box); border-radius:8px; color:var(--t2); text-align:left } .nt-row:hover { background:var(--hover) } .nt-row .b { flex:1; min-width:0; display:flex; flex-direction:column } .nt-row b { font-weight:500; color:var(--w) } .nt-row .b .el { font-size:12px; color:var(--t3); line-height:1.5 }
-.today.nts .td-scr > .nt { max-width:640px; margin:0 auto }
+.today.nts .td-scr > .ntpane { max-width:640px; margin:0 auto }
 .lp-hit, .fd-hit mark { background:color-mix(in srgb, var(--wait) 32%, transparent); color:var(--w); border-radius:2px }
 /* 찾은 글 한 줄 — ⌘K 와 폰이 같이 쓴다 */
 .fd-hit { display:block; width:100%; text-align:left } .fd-hit .l1 { display:flex; align-items:center; gap:8px; color:var(--t2) } .fd-hit .l1 .n { flex:0 1 auto; min-width:0; color:var(--w); overflow:hidden; text-overflow:ellipsis; white-space:nowrap } .fd-hit .l1 .wh { margin-left:auto; flex:0 1 auto; min-width:64px; max-width:46%; font-size:12px; color:var(--t3); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:right }
@@ -2796,7 +2796,7 @@ body:has(.app.kb) .tfull .tf-bar { padding-bottom:6px }   /* 키보드가 떠 �
 .mdtools { position:fixed; left:0; right:0; bottom:var(--kbh, 0px); z-index:var(--z-menu); display:flex; align-items:center; gap:2px; height:48px; padding:0 6px; background:var(--box); border-top:1px solid var(--line2) } .mdtools .sp { flex:1 } .mdtools button { width:46px; height:44px; display:inline-flex; align-items:center; justify-content:center; border-radius:8px; color:var(--w); font-size:15px } .mdtools button:active { background:var(--sel) }
 body:has(.mdtools) .tabbar { display:none } body:has(.mdtools) .app.phone { --tablift:0px } body:has(.mdtools) .app.phone .td-scr, body:has(.mdtools) .app.phone .md-edit .cm-scroller { padding-bottom:72px } body:has(.mdtools) .mdbar { display:none }
 .app.phone .nt-h { min-height:44px; margin-bottom:4px } .app.phone .nt-h b { font-size:17px } .app.phone .nt-h .ib { width:44px; height:44px; margin-right:-6px } .app.phone .nt-st { font-size:14px }
-.app.phone .nt-ed { --docfs:16px } .app.phone .nt-ph { font-size:16px } .app.phone .nt .mded .cm-content { min-height:240px }
+.app.phone .nt-ed { --docfs:16px } .app.phone .nt-ph { font-size:16px } .app.phone .ntpane .mded .cm-content { min-height:240px }
 .app.phone .nt-rec .lab { font-size:14px } .app.phone .nt-rec .ln { min-height:44px; font-size:15px } .app.phone .nt-rec .ln .f, .app.phone .nt-rec .ln time, .app.phone .nt-rec .bad { font-size:13px }
 .app.phone .nt-row { min-height:60px; padding:8px 14px } .app.phone .nt-row b { font-size:15px } .app.phone .nt-row .b .el { font-size:14px }
 .app.phone .td-h .rb { flex:none } .app.phone .nts .td-scr { padding-bottom:calc(var(--tablift) + 24px) }

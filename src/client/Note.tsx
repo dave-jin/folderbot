@@ -109,7 +109,7 @@ export function useNote(say: Say, on: boolean, today: string, openCopy: (rel: st
 
   // 자정 — 오늘 노트를 보고 있었으면 새 날로 옮긴다. 쓰는 중이면 그대로 둔다(글이 딴 날로 가지 않게)
   const prev = useRef(today)
-  useEffect(() => { const p = prev.current; prev.current = today; if (p !== today && day === p && !draftsRef.current[p] && !document.activeElement?.closest('.nt')) setDay(today) }, [today]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const p = prev.current; prev.current = today; if (p !== today && day === p && !draftsRef.current[p] && !document.activeElement?.closest('.ntpane')) setDay(today) }, [today]) // eslint-disable-line react-hooks/exhaustive-deps
   // «오늘» 을 떠나면 다음에는 오늘 노트부터
   useEffect(() => { if (!on) { setDay(prev.current); setScreenS(false) } }, [on])
   const cur = drafts[day], note = notes[day]
@@ -142,7 +142,7 @@ export function NotePane({ n, go, say, openDoc, phone }: { n: NoteCtl; go: (botI
   const files = useCallback(async () => (await api<{ rel: string; dir: boolean }[]>('/bots/orch/files?depth=4').catch(() => [])).filter((x) => !x.dir && /\.md$/i.test(x.rel)).map((x) => x.rel), [])
   const image = async (f: File) => { try { return (await uploadFile('orch', f, undefined, true)).rel } catch (e) { say(errText('사진을 못 올렸어요', e)); return null } }
   const rec = note?.records ?? []
-  return <div className="nt" data-day={day}>
+  return <div className="ntpane" data-day={day}>
     <div className="nt-h"><b>{day === today ? '오늘 · ' : day === move(today, -1) ? '어제 · ' : ''}{dayTitle(day)}</b><span className="sp" />
       <button className="ib" onClick={() => n.shift(-1)} title="하루 앞 노트" aria-label="하루 앞 노트"><Icon n="back" size={phone ? 18 : 13} /></button>
       <button className="ib" onClick={() => n.shift(1)} disabled={day >= today} title="하루 뒤 노트" aria-label="하루 뒤 노트"><Icon n="chev" size={phone ? 18 : 13} /></button></div>
