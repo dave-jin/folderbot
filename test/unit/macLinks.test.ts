@@ -10,7 +10,7 @@ const require_ = createRequire(import.meta.url)
 const { createLinks } = require_('../../desktop/macLinks.js') as { createLinks: (o: Opt) => Links }
 
 /** 가짜 호스트 — 토큰 하나만 받는다. `/api/events` 는 SSE, `/api/state` 는 JSON */
-type Fake = { url: string; push(f: unknown): void; hits: { events: number; state: number }; open: Set<ServerResponse>; srv: Server; close(): Promise<void>; state: Record<string, unknown> }
+type Fake = { url: string; push(f: unknown): void; hits: { events: number; state: number }; /** 있으면 `/api/state` 답을 이것이 풀릴 때까지 붙든다 */ hold?: Promise<void>; open: Set<ServerResponse>; srv: Server; close(): Promise<void>; state: Record<string, unknown> }
 async function fake(token: string, port = 0): Promise<Fake> {
   const open = new Set<ServerResponse>(); const hits = { events: 0, state: 0 }
   const f = { open, hits, state: { hostName: '집 미니', version: '0.3.9', sessionsByBot: {} } } as unknown as Fake
@@ -21,7 +21,7 @@ async function fake(token: string, port = 0): Promise<Fake> {
       if (!ok) { res.writeHead(401); res.end(); return }
       res.writeHead(200, { 'content-type': 'text/event-stream' }); res.write(': hi\n\n'); open.add(res); req.on('close', () => open.delete(res)); return
     }
-    if (req.url === '/api/state') { hits.state++; if (!ok) { res.writeHead(401); res.end(); return } res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(f.state)); return }
+    if (req.url === '/api/state') { hits.state++; if (!ok) { res.writeHead(401); res.end(); return } const old = JSON.stringify(f.state); void Promise.resolve(f.hold).then(() => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(old) }); return }
     res.writeHead(404); res.end()
   })
   await new Promise<void>((r) => srv.listen(port, '127.0.0.1', () => r()))
@@ -44,9 +44,20 @@ describe('macLinks', () => {
     links = createLinks(r.o); links.sync([{ id: 'A', url: A.url }, { id: 'B', url: B.url }], (id) => (id === 'A' ? 'TA' : 'TB'))
     await until(() => A.open.size === 1 && B.open.size === 1)
     A.push({ ev: 'state', sessionId: 's1', state: 'awaiting_input' })
-    await until(() => links!.waiting('A') === 1, 5000)   // 맥미니에 스모크가 함께 돌면 2초를 넘겼다(11/19)
+    await until(() => links!.waiting('A') === 1)
     expect(links.waiting('B')).toBe(0); expect(r.ev).toContain('change:A')
-  }, 15000)   // 검사 전체 기본 시한(5초)이 안쪽 대기보다 먼저 끊는다 — 부하 걸린 맥에서(11/19)
+  })
+  it('붙는 순간 온 신호를 뒤늦게 온 옛 상태가 덮지 않는다', async () => {
+    // 12/10 부터 위 검사가 가끔 빨갰던 까닭(12/23) — 상태 답(옛것)이 신호보다 늦게 오면 답 대기가 지워졌다. 순서를 붙들어 늘 재현한다
+    const A = await fake('TA'); servers.push(A); const r = rec(); let free = () => {}
+    A.hold = new Promise<void>((x) => { free = x }); A.state.sessionsByBot = { b1: [{ id: 's0', state: 'running' }, { id: 's1', state: 'running' }] }
+    links = createLinks(r.o); links.sync([{ id: 'A', url: A.url }], () => 'TA')
+    await until(() => A.open.size === 1 && A.hits.state === 1)
+    A.push({ ev: 'state', sessionId: 's1', state: 'awaiting_input' })
+    await until(() => links!.waiting('A') === 1)
+    free(); await until(() => r.states.length === 1)
+    expect(links.waiting('A')).toBe(1); expect(links.working('A')).toBe(1)
+  })
   it('알림은 그 맥 id 로 올라온다', async () => {
     const B = await fake('TB'); servers.push(B); const r = rec()
     links = createLinks(r.o); links.sync([{ id: 'B', url: B.url }], () => 'TB')

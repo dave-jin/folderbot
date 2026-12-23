@@ -23,8 +23,13 @@ function createLinks(opt) {
   const lost = (L, id) => { if (L.auth) return; L.auth = true; L.dead = true; try { L.req?.destroy() } catch {} opt.onAuthLost(id) }
   const retry = (L, id) => { if (L.dead || L.timer) return; L.timer = setTimeout(() => { L.timer = null; open(L, id) }, retryMs) }
 
+  // 🔴 상태 답은 다른 연결로 와서 신호(SSE)보다 늦을 수 있다. 묻고 답이 오는 사이에 온 신호가 더 새것이다 —
+  //    그대로 덮으면 «답 대기» 가 지워져 배지가 안 떴다(12/23). 묻는 동안 온 신호를 모아 두었다가 상태 위에 얹는다.
+  const put = (L, sid, st) => { L.states.set(sid, st); for (const m of L.asking) m.set(sid, st) }
   function syncState(L, id) {
+    const newer = new Map(); L.asking.add(newer); const done = () => L.asking.delete(newer)
     const req = mod(L.url).get(L.url + '/api/state', { headers: { authorization: `Bearer ${L.token}` } }, (r) => {
+      r.on('close', done)
       if (r.statusCode === 401) { r.resume(); lost(L, id); return }
       if (r.statusCode !== 200) { r.resume(); return }
       let s = ''; r.setEncoding('utf8'); r.on('data', (d) => (s += d))
@@ -33,17 +38,18 @@ function createLinks(opt) {
         try {
           const st = JSON.parse(s); L.states.clear()
           for (const list of Object.values(st.sessionsByBot || {})) for (const x of list) L.states.set(x.id, x.state)
+          for (const [sid, x] of newer) L.states.set(sid, x)
           opt.onState(id, { hostName: st.hostName, version: st.version, auth: st.auth && st.auth.verdict })
           opt.onChange(id)
         } catch {}
       })
     })
-    req.on('error', () => {})
+    req.on('error', done)
   }
 
   function onFrame(L, id, f) {
-    if (f.ev === 'state') { L.states.set(f.sessionId, f.state); opt.onChange(id) }
-    if (f.ev === 'sessions') { for (const x of f.sessions) L.states.set(x.id, x.bg ? 'running' : x.state); opt.onChange(id) }
+    if (f.ev === 'state') { put(L, f.sessionId, f.state); opt.onChange(id) }
+    if (f.ev === 'sessions') { for (const x of f.sessions) put(L, x.id, x.bg ? 'running' : x.state); opt.onChange(id) }
     if (f.ev === 'notify') opt.onNotify(id, f.n)
     if (f.ev === 'hello') syncState(L, id)
   }
@@ -87,7 +93,7 @@ function createLinks(opt) {
       for (const m of macs) {
         if (links.has(m.id)) continue
         const token = tokenOf(m.id); if (!token) continue
-        const L = { url: m.url.replace(/\/$/, ''), token, req: null, timer: null, states: new Map(), reach: null, auth: false, dead: false }
+        const L = { url: m.url.replace(/\/$/, ''), token, req: null, timer: null, states: new Map(), asking: new Set(), reach: null, auth: false, dead: false }
         links.set(m.id, L); open(L, m.id)
       }
     },
