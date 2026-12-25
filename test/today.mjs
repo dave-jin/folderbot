@@ -2,7 +2,8 @@
 // ① 맥 1440: 주소 없이 켜면 «오늘» 이 먼저 선다 · 레일 맨 위 줄이 켜져 있고 폴더 줄은 안 켜진다 · 마감 오늘인 일과 Inbox 일이 서고 제안은 따로
 // ② 적기 → 볼트 Inbox 의 todo.md 에 할 날이 오늘로 한 줄 · [시간 잡기] → 시간표에 서고 줄에 시각 표식
 // ③ 구글 캘린더(가짜 gog): 계정 둘 중 하나를 고르면 일정이 서고, 시각을 정한 일은 캘린더에 한 칸 · 옮기면 고치고 · 내일로 미루면 지운다 · 만든 칸이 일정으로 한 번 더 서지 않는다
-// ④ 끌어다 놓기: 빈 자리에는 들어가고, 겹치는 자리에는 안 들어간다
+// ④ 끌어다 놓기: 겹쳐도 들어가고 겹친 일정 이름과 가까운 빈 시각이 뜬다 · 칸에 캘린더 상태 · [되돌리기] 와 ⌘Z 로 구글에서도 빠진다 · 목록으로 끌어내리면 시각이 빠진다
+// ④-2 칸 메뉴(길이 · 내일로 · 캘린더에서 열기 · 시간 빼기) · 못 넣음 → [다시 넣기] · 로그인 풀림 → [다시 잇기] · 여섯 개가 사라지면 묻기 · 구글에서 옮긴 것 되돌리기
 // ⑤ 습관: 한 줄로 더하고 누르면 채워지고 되돌리기가 된다 · 25분 시작 → 그 폴더로 가고 «오늘» 에 남은 시간
 // ⑥ 폰 390: 홈의 «오늘» 칸 → 화면 · 시작 단추 없음 · 누를 것 44px · 가로로 안 넘친다 · 아래 알약이 탭 막대에 안 가린다 · 아래 시트 · 끊긴 사이 적은 것이 이어지면 한 번만 간다
 // 고치기 전 판(main 0c59db5)에는 /api/today · 화면이 없어 모두 빨갛다. `npm run qa` 끝에서 돈다. 실패면 exit 1.
@@ -34,6 +35,7 @@ const br = await chromium.launch({ executablePath: PW_CHROMIUM, args: ['--no-san
 const until = async (f, n = 24) => { for (let i = 0; i < n; i++) { const v = await Promise.resolve(f()).catch(() => null); if (v) return v; await wait(200) } return null }
 const md = (d) => { try { return readFileSync(join(root, d, 'todo.md'), 'utf8') } catch { return '' } }
 const calls = () => { try { return readFileSync(join(gog, 'calls.log'), 'utf8').trim().split('\n').map((x) => JSON.parse(x)) } catch { return [] } }
+const evs = () => JSON.parse(readFileSync(join(gog, 'events.json'), 'utf8')), saveEvs = (x) => writeFileSync(join(gog, 'events.json'), JSON.stringify(x)), setMode = (m) => writeFileSync(join(gog, 'mode'), m)
 const out = {}; let ok = true
 const check = (k, v) => { out[k] = v; if (!v || v.ok === false) ok = false }
 const step = async (k, f) => { try { await f() } catch (e) { check(k, { ok: false, err: String(e.message ?? e).split('\n')[0] }) } }
@@ -41,7 +43,7 @@ const shot = async (pg, n) => { if (SHOTS) { await wait(250); await pg.screensho
 const open = async (vp, mobile, theme = 'dark') => { const cx = await br.newContext({ viewport: vp, deviceScaleFactor: mobile ? 2 : 1, ...(mobile ? { isMobile: true, hasTouch: true } : {}) }); await cx.addInitScript((t) => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', t) }, theme); const pg = await cx.newPage(); pg.setDefaultTimeout(6000); await pg.goto(base + '/'); return pg }
 const txt = (pg, sel) => pg.$$eval(sel, (l) => l.map((x) => x.textContent))
 const mac = await open({ width: 1440, height: 900 })
-const row = (t) => mac.locator('.td-it', { hasText: t })
+const row = (t) => mac.locator('.td-it', { hasText: t }), blk = (t) => mac.locator('.blk[data-kind=t]', { hasText: t })
 
 await step('맥 첫 화면', async () => {
   await mac.waitForSelector('.col.today .td-now', { timeout: 15000 })
@@ -66,7 +68,7 @@ await step('캘린더 잇기', async () => {
 await step('시간 잡기', async () => {
   const r = row('배포 메모 쓰기'); await r.hover(); await r.locator('.td-go').click(); await mac.waitForSelector('.td-pop'); await shot(mac, '02_맥-시간-잡기')
   await mac.fill('.td-pop input[type=time]', '15:00'); await mac.click('.td-pop .own .btn')
-  const put = await until(() => /배포 메모 쓰기 ⏳ \S+ <!-- at:15:00 --> <!-- gcal:made\d+ -->/.test(md(R)))
+  const put = await until(() => /배포 메모 쓰기 ⏳ \S+ <!-- at:15:00 --> <!-- gcal:made\d+ --> <!-- t:\w{8} -->/.test(md(R)))
   await mac.locator('.blk[data-kind=t]', { hasText: '배포 메모 쓰기' }).waitFor(); await mac.click('.blk[data-kind=t]')
   await until(async () => (await txt(mac, '.td-side .tt')).join() === '배포 메모 쓰기'); await shot(mac, '03_맥-오늘')
   const c = calls().find((x) => x[1] === 'create') ?? []; await wait(500); const dup = (await txt(mac, '.blk.ev .el:first-child')).includes('배포 메모 쓰기')
@@ -76,14 +78,69 @@ await step('끌어다 놓기', async () => {
   // 눈금 하나(한 시간)의 자리를 재서 그 시각에 떨군다
   const y = async (h) => mac.evaluate((h) => { const e = [...document.querySelectorAll('.td-grid .hr')].find((x) => x.textContent === `${h}:00`).getBoundingClientRect(); return { x: e.left + 60, y: e.top + 1 } }, h)
   const drag = async (h) => { const a = await row('강의안 보내기').boundingBox(), b = await y(h); await mac.mouse.move(a.x + 120, a.y + 12); await mac.mouse.down(); await mac.mouse.move(a.x + 100, a.y + 20, { steps: 3 }); await mac.mouse.move(b.x, b.y, { steps: 6 }); await wait(120); const g = await mac.$eval('.td-grid .gh', (e) => e.className).catch(() => ''); await mac.mouse.up(); return g }
-  const bad = await drag(12); await wait(300); const refused = !md(L).includes('at:12') && !md(L).includes('at:11')
-  const good = await drag(17); const put = await until(() => /강의안 보내기.*<!-- at:17:00 -->/.test(md(L)))
-  check('끌어다 놓기', { bad, refused, good, put, line: md(L).split('\n')[3], ok: /bad/.test(bad) && refused && !/bad/.test(good) && !!put })
+  const over = await drag(12); const hitPut = await until(() => /강의안 보내기.*<!-- at:12:00 -->/.test(md(L)))
+  const warn = await until(async () => (await txt(mac, '.td-ask[data-k=clash]')).join()); await shot(mac, '21_맥-겹칠-때')
+  await mac.click('.td-ask[data-k=clash] .btn'); const freed = await until(() => { const m = /강의안 보내기.*<!-- at:(\d\d):(\d\d) -->/.exec(md(L)); const v = m && Number(m[1]) * 60 + Number(m[2]); return v && (v + 40 <= 720 || v >= 780) ? m[0].slice(-40) : null })
+  const quiet = await until(async () => !(await mac.$('.td-ask[data-k=clash]')))
+  const dragBlk = async (h) => { const a = await blk('강의안 보내기').boundingBox(), b = await y(h); await mac.mouse.move(a.x + 40, a.y + 3); await mac.mouse.down(); await mac.mouse.move(a.x + 44, a.y + 12, { steps: 3 }); await mac.mouse.move(b.x, b.y + 3, { steps: 6 }); await wait(120); await mac.mouse.up() }
+  await dragBlk(17); const put = await until(() => /강의안 보내기.*<!-- at:17:00 -->/.test(md(L)))
+  check('끌어다 놓기', { over, hitPut, warn, freed, quiet, put, line: md(L).split('\n')[3], ok: /over/.test(over) && !!hitPut && /점심 약속|겹친 회의/.test(warn ?? '') && /겹쳐요/.test(warn ?? '') && !!freed && !!quiet && !!put })
+})
+await step('들어감과 되돌리기', async () => {
+  const evOf = () => evs().find((e) => e.summary === '강의안 보내기' && e.status !== 'cancelled')
+  const inn = await until(async () => evOf()?.start.dateTime === iso(17 * 60) && (await blk('강의안 보내기').getAttribute('data-cal')) === 'ok', 40)
+  const toast = await until(async () => /17:00 · 캘린더에 들어갔어요/.test((await txt(mac, '.toast')).join())); await shot(mac, '22_맥-들어감')
+  // 되돌리기 — 끌기 앞의 시각으로
+  await mac.click('.toast button:has-text("되돌리기")'); const undone = await until(() => /강의안 보내기/.test(md(L)) && !md(L).includes('at:17:00'))
+  // 글 칸에 있을 때 ⌘Z 는 건드리지 않는다
+  await until(async () => (await blk('강의안 보내기').getAttribute('data-cal')) === 'ok', 40); await blk('강의안 보내기').click(); await mac.click('.td-slot .btn:has-text("시간 빼기")'); const off = await until(() => !/강의안 보내기.*at:/.test(md(L))); const gone = await until(() => !evOf(), 40)
+  await mac.click('.td-add input'); await mac.keyboard.press('Meta+z'); await wait(500); const typed = !/강의안 보내기.*at:/.test(md(L))
+  await mac.evaluate(() => document.activeElement.blur()); await mac.keyboard.press('Meta+z'); const back = await until(() => /강의안 보내기.*at:/.test(md(L))); const again = await until(() => !!evOf(), 40)
+  check('들어감과 되돌리기', { inn, toast, undone, off, gone, typed, back, again, ok: !!inn && !!toast && !!undone && !!off && !!gone && typed && !!back && !!again })
+})
+await step('칸 메뉴', async () => {
+  await blk('강의안 보내기').click(); await mac.waitForSelector('.td-slot'); await shot(mac, '23_맥-칸-메뉴'); const b0 = await txt(mac, '.td-slot button, .td-slot a')
+  const st = (await txt(mac, '.td-slot .cs')).join(); const href = await mac.getAttribute('.td-slot a', 'href')
+  await mac.click('.td-slot button[aria-label="15분 길게"]'); const longer = await until(() => /약 45분/.test(md(L))); const same = await mac.$('.td-slot'); await mac.click('.td-slot button[aria-label="15분 짧게"]'); const shorter = await until(() => /약 30분/.test(md(L)))
+  const gl = await until(() => { const e = evs().find((x) => x.summary === '강의안 보내기' && x.status !== 'cancelled'); return e && Date.parse(e.end.dateTime) - Date.parse(e.start.dateTime) === 30 * 60000 }, 40)
+  await mac.keyboard.press('Escape'); const a = await blk('강의안 보내기').boundingBox(), l = await mac.locator('.td-loose').boundingBox()
+  await mac.mouse.move(a.x + 40, a.y + 3); await mac.mouse.down(); await mac.mouse.move(a.x + 50, a.y + 14, { steps: 3 }); await mac.mouse.move(l.x + 60, l.y + 40, { steps: 6 }); await wait(120); const lit = await until(async () => { await mac.mouse.move(l.x + 60 + Math.random() * 6, l.y + 40); return !!(await mac.$('.td-loose.drop')) }, 6); await mac.mouse.up(); const out1 = await until(() => !/강의안 보내기.*at:/.test(md(L)))
+  check('칸 메뉴', { b0, st, href, longer, same: !!same, shorter, gl, lit: !!lit, out1, ok: /들어감/.test(st) && /^https:/.test(href ?? '') && ['내일로', '캘린더에서 열기'].every((x) => b0.join().includes(x)) && b0.join().includes('시간 빼기') && !!longer && !!same && !!shorter && !!gl && !!lit && !!out1 })
+})
+await step('못 넣었을 때', async () => {
+  setMode('fail'); await api('/today', { act: 'plan', botId: lec.id, line: 3, title: '강의안 보내기', day: today, at: 990 })
+  const late = await until(async () => (await txt(mac, '.td-ask[data-k=late]')).join()); const mark = await until(async () => (await blk('강의안 보내기').getAttribute('data-cal')) === 'late'); await shot(mac, '24_맥-못-넣음'); const kept = md(L).includes('at:16:30')
+  setMode(''); await mac.click('.td-ask[data-k=late] .btn'); const ok1 = await until(async () => (await blk('강의안 보내기').getAttribute('data-cal')) === 'ok' && !(await mac.$('.td-ask[data-k=late]')), 40)
+  setMode('fail'); await api('/today', { act: 'plan', botId: lec.id, line: 3, title: '강의안 보내기', day: today, at: 1005 }); await until(async () => !!(await mac.$('.td-ask[data-k=late]'))); setMode(''); const self = await until(async () => (await blk('강의안 보내기').getAttribute('data-cal')) === 'ok', 60)
+  setMode('auth'); await api('/today', { act: 'plan', botId: lec.id, line: 3, title: '강의안 보내기', day: today, at: 990 }); const auth = await until(async () => (await txt(mac, '.td-ask[data-k=auth]')).join()); await shot(mac, '25_맥-로그인-풀림')
+  setMode(''); await mac.click('.td-ask[data-k=auth] .btn'); const ok2 = await until(async () => (await blk('강의안 보내기').getAttribute('data-cal')) === 'ok' && !(await mac.$('.td-ask[data-k=auth]')), 40)
+  check('못 넣었을 때', { late, mark, kept, ok1, self, auth, ok2, ok: /1개가 아직 안 들어갔어요/.test(late ?? '') && !!mark && kept && !!ok1 && !!self && /로그인/.test(auth ?? '') && !!ok2 })
+})
+await step('구글에서 옮긴 일', async () => {
+  const e = evs(); const i = e.findIndex((x) => x.summary === '강의안 보내기' && x.status !== 'cancelled'); e[i] = { ...e[i], start: { dateTime: iso(870) }, end: { dateTime: iso(900) }, updated: new Date(Date.now() + 1000).toISOString() }; saveEvs(e)
+  await api('/today', { act: 'cal-refresh' }); const moved = await until(() => md(L).includes('at:14:30'), 40); const news = await until(async () => (await txt(mac, '.td-ask[data-k=news]')).join()); await shot(mac, '26_맥-구글에서-옮김')
+  await mac.click('.td-ask[data-k=news] .btn'); const back = await until(() => md(L).includes('at:16:30') && evs()[i].start.dateTime === iso(990), 40)
+  check('구글에서 옮긴 일', { moved, news, back, ok: !!moved && /14:30/.test(news ?? '') && /16:30/.test(news ?? '') && !!back })
+})
+await step('한꺼번에 사라짐', async () => {
+  const was = md(R); writeFileSync(join(root, R, 'todo.md'), was + Array.from({ length: 6 }, (_, i) => `- [ ] 묶음${i} ⏳ ${tom} <!-- at:1${i}:00 -->`).join('\n') + '\n')
+  const six = () => evs().filter((e) => /^묶음/.test(e.summary) && e.status !== 'cancelled').length; const inn = await until(() => six() === 6, 80)
+  const cur = md(R); writeFileSync(join(root, R, 'todo.md'), cur.split('\n').filter((l) => !/묶음/.test(l)).join('\n'))
+  const ask = await until(async () => (await txt(mac, '.td-ask[data-k=held]')).join(), 110); const still = six(); await shot(mac, '27_맥-묻기'); await mac.click('.td-ask[data-k=held] .btn:has-text("빼기")'); const cleared = await until(() => six() === 0, 80)
+  check('한꺼번에 사라짐', { inn, ask, still, cleared, ok: !!inn && /6개/.test(ask ?? '') && still === 6 && !!cleared })
+})
+await step('폴더 할 일 화면에서 고치기', async () => {
+  const line = md(L).split('\n').findIndex((l) => l.includes('강의안 보내기')); await api(`/bots/${lec.id}/todo/edit`, { line, title: '강의안 보내고 전화', desc: '약 45분' })
+  const ren = await until(() => evs().some((e) => e.summary === '강의안 보내고 전화' && e.status !== 'cancelled' && Date.parse(e.end.dateTime) - Date.parse(e.start.dateTime) === 45 * 60000), 40)
+  await api(`/bots/${lec.id}/todo/delete`, { line }); await wait(2000); const wait10 = evs().some((e) => e.summary === '강의안 보내고 전화' && e.status !== 'cancelled'); const gone = await until(() => !evs().some((e) => e.summary === '강의안 보내고 전화' && e.status !== 'cancelled'), 80)
+  writeFileSync(join(root, L, 'todo.md'), md(L).replace('## 할 일\n', `## 할 일\n- [ ] 강의안 보내기: 표 하나 더 — 약 40분 · 첫 행동: 강의안.pdf 열기 📅 ${today}\n`)); await row('강의안 보내기').waitFor()
+  check('폴더 할 일 화면에서 고치기', { ren, wait10, gone, ok: !!ren && wait10 && !!gone })
 })
 await step('내일로', async () => {
-  await mac.locator('.blk[data-kind=t]', { hasText: '배포 메모 쓰기' }).click(); await mac.click('.td-side .btn:has-text("내일로")')
-  const moved = await until(() => new RegExp(`- \\[ \\] 배포 메모 쓰기 ⏳ ${tom}$`, 'm').test(md(R))); const del = await until(() => calls().some((x) => x[1] === 'delete'))
-  check('내일로', { moved, del, ok: !!moved && !!del })
+  await blk('배포 메모 쓰기').click(); await mac.click('.td-slot .btn:has-text("내일로")'); const keep = await until(() => new RegExp(`- \\[ \\] 배포 메모 쓰기 ⏳ ${tom} <!-- at:15:00 -->`).test(md(R)))
+  await mac.click('.toast button:has-text("되돌리기")'); await blk('배포 메모 쓰기').waitFor(); await blk('배포 메모 쓰기').click(); await mac.click('.td-slot .btn:has-text("시간 빼기")'); await row('배포 메모 쓰기').locator('.b').click(); await mac.click('.td-side .btn:has-text("내일로")')
+  const moved = await until(() => new RegExp(`- \\[ \\] 배포 메모 쓰기 ⏳ ${tom} <!-- t:\\w+ -->$`, 'm').test(md(R))); const del = await until(() => calls().some((x) => x[1] === 'delete'))
+  check('내일로', { keep, moved, del, ok: !!keep && !!moved && !!del })
 })
 await step('제안과 폴더', async () => {
   await mac.click('.td-it.pr .btn:has-text("넣기")'); const put = await until(() => md(L).includes(`사진 고르기: 표지 후보 — 약 10분 ⏳ ${today}`))
@@ -112,7 +169,7 @@ await step('집중', async () => {
   check('집중', { t, chat, clk, idle, left, back, ok: !!chat && !!clk && !!idle && !!left && !!back })
 })
 await step('좁은 창', async () => {
-  await mac.setViewportSize({ width: 1000, height: 800 }); await wait(400); await row('강의안').first().waitFor({ timeout: 1000 }).catch(() => {})
+  await api('/today', { act: 'plan', botId: lec.id, line: 3, title: '강의안 보내기', day: today, at: 1020 }); await blk('강의안 보내기').waitFor(); await mac.setViewportSize({ width: 1000, height: 800 }); await wait(400); await row('강의안').first().waitFor({ timeout: 1000 }).catch(() => {})
   const v = await mac.evaluate(() => ({ over: document.documentElement.scrollWidth > innerWidth, strip: !!document.querySelector('.strip.left .ib.on'), dock: !!document.querySelector('.dock'), popped: !!document.querySelector('.td-sheet') })); await shot(mac, '06_좁은-창'); await mac.locator('.blk[data-kind=t]').first().click(); const sheet = await until(async () => !!(await mac.$('.td-sheet'))); await shot(mac, '06_좁은-창')
   check('좁은 창', { ...v, sheet, ok: !v.over && v.strip && !v.dock && !v.popped && !!sheet })
 })
@@ -133,6 +190,13 @@ await step('폰 시트', async () => {
   await ph.tap('.td-sheet .btn:has-text("시간 잡기")'); await wait(200); await shot(ph, '12_폰-고른-일'); const v = await ph.evaluate(() => { const r = document.querySelector('.modal.td-sheet').getBoundingClientRect(); return { bottom: Math.round(innerHeight - r.bottom), over: document.documentElement.scrollWidth > innerWidth } })
   await ph.tap('.td-sheet .btn:has-text("내일로")'); const moved = await until(() => md('1. Inbox').includes(`장보기 ⏳ ${tom}`)); const shut = await until(async () => !(await ph.$('.td-sheet')))
   check('폰 시트', { ...v, moved, shut, ok: v.bottom <= 8 && !v.over && !!moved && !!shut })
+})
+await step('폰 칸 시트', async () => {
+  await api('/today', { act: 'add', text: `전화하기 ${p2(Math.min(23, T.getHours()))}:${p2(Math.floor(T.getMinutes() / 15) * 15)}` }); await until(() => evs().some((e) => e.summary === '전화하기'), 40)
+  await ph.locator('.blk[data-kind=t]', { hasText: '전화하기' }).tap(); await ph.waitForSelector('.td-sheet .td-slot'); await until(async () => /들어감/.test((await txt(ph, '.td-slot .cs')).join())); await wait(300); const cover = await ph.evaluate(() => { const t = document.querySelector('.toast')?.getBoundingClientRect(); if (!t) return ['알림 없음']; return [...document.querySelectorAll('.td-sheet button')].filter((b) => { const r = b.getBoundingClientRect(); return r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top }).map((b) => b.textContent) }); await shot(ph, '14_폰-칸-시트')
+  const v = await ph.evaluate(() => ({ small: [...document.querySelectorAll('.td-sheet button, .td-sheet a')].filter((b) => b.offsetParent && b.getBoundingClientRect().height < 43.5).map((b) => b.textContent), over: document.documentElement.scrollWidth > innerWidth }))
+  await ph.tap('.td-slot .btn:has-text("시간 빼기")'); const off = await until(() => md('1. Inbox').includes('전화하기') && !/전화하기.*at:/.test(md('1. Inbox'))); const undo = await until(async () => !!(await ph.$('.toast button:has-text("되돌리기")'))); await shot(ph, '15_폰-시간-뺀-뒤')
+  check('폰 칸 시트', { ...v, off, undo, cover, ok: !cover.length && !v.small.length && !v.over && !!off && !!undo })
 })
 await step('폰 끊김', async () => {
   await ph.context().setOffline(true); await ph.fill('.td-qa input', '끊긴 채 적은 일'); await ph.press('.td-qa input', 'Enter')

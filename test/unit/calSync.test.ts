@@ -36,8 +36,8 @@ describe('CS · 사라진 줄', () => {
     const q = gone({ goneAt: now }, { at: now + GONE_MS - 1 }); expect(q.ops).toEqual([]); expect(q.gone).toEqual({ a: now })
     expect(gone({ goneAt: now }, { at: now + GONE_MS }).ops).toEqual([{ k: 'remove', id: 'a', gid: 'g1' }])
   })
-  it('지난 칸과 끝낸 일은 캘린더에 남긴다', () => {
-    expect(gone({ at: 540, goneAt: 1 }).ops).toEqual([{ k: 'forget', id: 'a' }]); expect(gone({ done: true, goneAt: 1 }).ops).toEqual([{ k: 'forget', id: 'a' }])
+  it('어제까지의 칸과 끝낸 일은 캘린더에 남기고, 오늘 지나간 칸은 뺀다', () => {
+    expect(gone({ day: '2026-12-27', goneAt: 1 }).ops).toEqual([{ k: 'forget', id: 'a' }]); expect(kinds(gone({ at: 540, goneAt: 1 }))).toEqual(['remove']); expect(gone({ done: true, goneAt: 1 }).ops).toEqual([{ k: 'forget', id: 'a' }])
   })
   it('그 폴더를 못 읽었으면 아무것도 안 한다', () => { const p = gone({ goneAt: 1 }, { read: [] }); expect(p.ops).toEqual([]); expect(p.hold).toEqual([]) })
   it('폴더를 옮긴 줄은 사라진 것이 아니다', () => expect(plan([want({ botId: 'b2' })], [link({ goneAt: 1 })], null, { read: ['b1', 'b2'] })).toMatchObject({ ops: [], gone: {} }))

@@ -2736,8 +2736,18 @@ body:has(.app.kb) .tfull .tf-bar { padding-bottom:6px }   /* 키보드가 떠 �
 .td-grid .blk.ev { background:var(--bg); border-color:var(--line2); color:var(--t2) } .td-grid .blk:hover, .td-grid .blk.on { border-color:var(--t3) } .td-grid .blk.fin .el:first-child { text-decoration:line-through; color:var(--t3) }
 .td-grid .blk.more { justify-content:center; padding:0 }
 .td-grid .nl { position:absolute; left:-4px; right:0; height:1px; background:var(--run); z-index:2; pointer-events:none } .td-grid .nl::before { content:''; position:absolute; left:0; top:-3px; width:7px; height:7px; border-radius:50%; background:var(--run) }
-.td-grid .gh { position:absolute; left:6px; right:4px; z-index:3; pointer-events:none; border:1px dashed var(--t2); border-radius:6px; padding:2px 8px; font-size:12px; color:var(--w); background:var(--box) } .td-grid .gh.bad { border-color:var(--err); color:var(--err) }
+.td-grid .gh { position:absolute; left:6px; right:4px; z-index:3; pointer-events:none; border:1px dashed var(--t2); border-radius:6px; padding:2px 8px; font-size:12px; color:var(--w); background:var(--box) } .td-grid .gh.over { border-color:var(--wait) }
 /* 시간 잡기 · 폴더 고르기 · 고른 일 */
+/* CS · 시간 칸이 캘린더에 들어갔는지 · 칸 메뉴 · 시간표 위의 알림 (승인 목업 `03_디자인/2026-12-25_할일-타임박싱-목업`) */
+.cs { display:inline-flex; align-items:center; gap:4px; flex:none; font-size:11px; color:var(--t2); white-space:nowrap } .cs.ok { color:var(--done) } .cs.late, .cs.auth { color:var(--wait) } .td-det .cs, .td-slot .cs { font-size:12px }
+.td-grid .blk > .cs { margin-left:auto } .td-grid .blk > .cs.ok { color:var(--t2) } .td-grid .blk > .cs.i:not(.ok) { width:6px; height:6px; border-radius:50%; background:var(--t3) } .td-grid .blk > .cs.i.late, .td-grid .blk > .cs.i.auth { background:var(--wait) }
+.td-mh { display:flex; flex-direction:column; margin-bottom:8px; min-width:0 } .td-mh b { font-size:13px } .td-mh span { font-size:12px; color:var(--t3) } .td-mh .el { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.td-slot { display:flex; flex-direction:column; gap:8px } .td-slot .rw { display:flex; align-items:center; gap:8px; min-height:30px; font-size:12px; color:var(--t2) } .td-slot .sp { flex:1 }
+.td-slot .stp { display:inline-flex; align-items:center; border:1px solid var(--line2); border-radius:6px } .td-slot .stp button { width:30px; height:28px; display:inline-flex; align-items:center; justify-content:center; font-size:15px; color:var(--w); border-radius:6px } .td-slot .stp button:hover { background:var(--hover) } .td-slot .stp button:disabled { color:var(--t3); cursor:default } .td-slot .stp b { min-width:64px; text-align:center; font-size:12px; font-variant-numeric:tabular-nums }
+.td-slot .two { display:flex; gap:8px } .td-slot .two .btn { flex:1; justify-content:center; text-align:center; text-decoration:none } .td-slot > .btn { width:100%; justify-content:center; text-align:center } .td-slot .btn.danger { color:var(--err) }
+.td-asks { display:flex; flex-direction:column; gap:8px; margin:0 0 12px } .td-ask { display:flex; align-items:center; gap:8px; padding:8px 12px; border:1px solid var(--line2); border-radius:8px; background:var(--box) } .td-ask.warn { border-color:var(--wait) }
+.td-ask .b { flex:1; min-width:0; display:flex; flex-direction:column; font-size:12px; line-height:1.5; color:var(--t3); overflow-wrap:anywhere } .td-ask .b b { font-size:13px; font-weight:500 } .td-ask .btn { flex:none }
+.td-loose { border-radius:8px } .td-loose.drop { background:var(--hover); outline:1px dashed var(--t2); outline-offset:6px }
 .menu.td-pop { padding:12px } .td-slots .sl { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 10px } .td-slots .own { display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin:0 0 6px } .td-slots .btn { width:auto; justify-content:center }
 .td-slots input[type=time] { min-height:30px; padding:0 8px; border:1px solid var(--line2); border-radius:6px; background:var(--bg); color:var(--w) }
 .td-fold input { margin:2px 2px 4px; padding:6px 8px; border:1px solid var(--line2); border-radius:6px; background:var(--bg); color:var(--w); outline:0 }
@@ -2757,14 +2767,17 @@ body:has(.app.kb) .tfull .tf-bar { padding-bottom:6px }   /* 키보드가 떠 �
 .app.phone .td-habs .hab { min-height:48px; padding:0 10px; gap:8px; font-size:14px } .app.phone .td-more { min-height:44px; font-size:14px } .app.phone .td-near { min-height:52px; font-size:14px } .app.phone .td-none { font-size:14px }
 .app.phone .td-cal { font-size:14px; flex-wrap:wrap; min-height:0; margin-bottom:8px } .app.phone .td-cal .st { min-height:44px } .app.phone .td-grid .blk { font-size:14px } .app.phone .td-grid .blk .s { font-size:12px } .app.phone .td-days button { min-height:44px }
 .app.phone .td-add input, .app.phone .td-qa input, .app.phone .td-slots input { font-size:16px } .app.phone .td-add .r, .app.phone .td-slots input[type=time] { min-height:44px }
+.app.phone .td-ask { flex-wrap:wrap; padding:10px 12px } .app.phone .td-ask .b { flex:1 1 180px; font-size:14px } .app.phone .td-ask .b b { font-size:14px } .app.phone .td-grid .blk > .cs { font-size:12px }
 .app.phone .td-off { margin:0 16px 8px; font-size:14px }
 .td-qa { flex:none; margin:0 0 var(--tablift); padding:6px 16px 10px; background:var(--bg) } .td-qa .qpill { display:flex; align-items:center; gap:8px; height:52px; padding:0 4px 0 18px; border:1px solid var(--line2); border-radius:999px; background:var(--box) } .td-qa input { flex:1; min-width:0; height:100%; background:none; border:0; outline:0; color:var(--w) }
 .td-qa .snd { flex:none; width:44px; height:44px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; color:var(--w) } .td-qa .snd:disabled { color:var(--t3) } .app.phone .td-qa .tofold { min-height:44px; max-width:110px; font-size:14px }
+@media (max-width: 767px) { .td-slot .rw { min-height:44px; font-size:14px } .td-slot .cs { font-size:14px } .td-slot .stp button { width:48px; height:44px } .td-slot .stp b { font-size:14px; min-width:76px } .td-slot .btn { min-height:44px; font-size:14px } }
 @media (max-width: 767px) { .modal.td-sheet { top:auto; height:auto; max-height:calc(100% - var(--sat) - var(--sab) - 16px) } .td-det .tt { font-size:17px } .td-det .dkv { font-size:14px; grid-template-columns:92px minmax(0,1fr) } .td-det .memo, .td-det .ln { font-size:14px } .td-det .ln { min-height:44px } .td-slots .btn, .td-det .btn { min-height:44px; padding:0 14px; font-size:14px }
   .modal.board .bti button.td-day { opacity:1; min-height:44px } .menu.td-fold input { font-size:16px; min-height:44px } .menu.td-fold button { min-height:44px } }
 @media (hover: none) { .td-it .td-go { opacity:1 } }
 .app.phone .td-now button.t { min-height:44px; display:flex; align-items:center; margin:-8px 0 -6px } .modal.td-sheet .td-det { padding:0 8px 8px }
 .app.phone:has(.td-qa) .toast { bottom:calc(max(var(--tablift), var(--sab)) + 80px) }   /* 적기 알약을 안 덮는다 */
+.app.app:has(.modal.td-sheet) .toast { bottom:auto; top:calc(var(--sat) + 60px) }   /* 아래에서 올라온 시트의 단추를 되돌리기 알림이 덮지 않게 위로 */
 
 /* ── NT · 하루 노트 · 글 내용 찾기 · 폰 글 도구 (2026-12-21) ──
    노트는 «오늘» 오른쪽 칸 안에서 문서 칸과 같은 편집기를 쓴다. 다만 굴러가는 것은 바깥 칸이다(아래에 «봇이 남긴 기록» 이 이어진다). */

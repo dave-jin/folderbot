@@ -1,4 +1,5 @@
 import { AT_RE } from './todo'
+import type { CalMark, Slot } from './calSync'
 import { splitDue } from './due'
 import type { TodoItem } from './types'
 import type { HabitView } from './habit'
@@ -32,8 +33,9 @@ export interface DayTodo {
   /** 오늘의 시각(자정부터 분) — 할 날이 지난 줄의 옛 시각은 쓰지 않는다 */
   at?: number
   done: boolean
-  /** 구글 캘린더에 시간 칸이 있다 */
-  onCal?: boolean
+  /** CS · 구글 캘린더에 들어갔는가 — 안 이었거나 시각이 없으면 비어 있다 */
+  cal?: CalMark
+  calUrl?: string
 }
 export interface DayProposal { botId: string; folder: string; line: number; title: string; desc: string }
 export interface CalEvent { id: string; title: string; from: number; to: number; allDay?: boolean; /** «한가함» 으로 표시한 일정 — 빈 시간을 셀 때 막지 않는다 */ free?: boolean }
@@ -46,7 +48,11 @@ export interface TodayData {
   near: DayTodo[]
   proposals: DayProposal[]
   habits: HabitView[]
-  cal: { state: CalState; account?: string; error?: string; events: CalEvent[] }
+  cal: {
+    state: CalState; account?: string; error?: string; events: CalEvent[]
+    /** CS · 아직 못 넣은 수 · 로그인이 풀려 멈춤 · 빼도 되는지 묻는 수 · 구글에서 바뀌어 따라간 것 */
+    late?: number; out?: boolean; held?: number; news?: { id: string; title: string; was: Slot; now?: Slot }[]
+  }
 }
 
 /** 설명 → 걸리는 시간 · 첫 행동 · 나머지 */
@@ -86,7 +92,7 @@ export function onDay(t: Pick<TodoItem, 'done' | 'proposed' | 'sched' | 'due' | 
 export function toDayTodo(t: TodoItem, botId: string, folder: string, day: string): DayTodo {
   const d = readDesc(t.desc)
   const at = t.sched === day ? toMin(t.at) : undefined
-  return { botId, folder, line: t.line, title: t.title, desc: t.desc, memo: d.memo, min: d.min, first: d.first, done: t.done, ...(t.due ? { due: t.due } : {}), ...(t.sched ? { sched: t.sched } : {}), ...(at !== undefined ? { at } : {}), ...(t.gcal ? { onCal: true } : {}) }
+  return { botId, folder, line: t.line, title: t.title, desc: t.desc, memo: d.memo, min: d.min, first: d.first, done: t.done, ...(t.due ? { due: t.due } : {}), ...(t.sched ? { sched: t.sched } : {}), ...(at !== undefined ? { at } : {}) }
 }
 
 /** 시간을 안 정한 일의 차례 — 끝난 것은 아래로, 마감이 이른 것부터, 나머지는 읽은 차례 그대로 */
@@ -109,6 +115,17 @@ export function busyOf(todos: DayTodo[], events: CalEvent[], except?: { botId: s
   return [...todos.filter((t) => t.at !== undefined && !t.done && !(except && t.botId === except.botId && t.line === except.line)).map((t) => ({ from: t.at!, to: t.at! + t.min })), ...events.filter((e) => !e.allDay && !e.free).map((e) => ({ from: e.from, to: e.to }))]
 }
 export const clashes = (busy: Span[], from: number, min: number): boolean => busy.some((b) => from < b.to && b.from < from + min)
+/** CS · 무엇과 겹치는가 — 첫 이름. 안 겹치면 빈 글 */
+export function clashOf(todos: DayTodo[], events: CalEvent[], t: { botId: string; line: number; at: number; min: number }): string {
+  const hit = (from: number, to: number) => t.at < to && from < t.at + t.min
+  return events.find((e) => !e.allDay && !e.free && hit(e.from, e.to))?.title ?? todos.find((x) => x.at !== undefined && !x.done && !(x.botId === t.botId && x.line === t.line) && hit(x.at, x.at + x.min))?.title ?? ''
+}
+/** CS · `at` 에서 가장 가까운 빈 시각(15분 눈금 · 하루 안). `now` 보다 앞은 권하지 않는다. 거리가 같으면 뒤쪽 */
+export function nearFree(busy: Span[], at: number, min: number, now: number): number | null {
+  let best: number | null = null
+  for (let m = Math.ceil(now / SNAP) * SNAP; m + min <= 24 * 60; m += SNAP) if (!clashes(busy, m, min) && (best === null || Math.abs(m - at) <= Math.abs(best - at))) best = m
+  return best
+}
 export const snap = (m: number): number => Math.round(m / SNAP) * SNAP
 
 /** 오늘 빈 시간 — 지금 뒤로 15분 눈금에 맞춰, 빈 자리마다 하나씩 `n` 개. 모자라면 큰 자리에서 한 시간 간격으로 더 */

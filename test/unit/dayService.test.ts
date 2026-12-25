@@ -54,6 +54,18 @@ describe('DY · 구글 캘린더에 시간 칸', () => {
     day.gcal.connect('me@example.com'); day.plan('b1', lineOf('강의안'), '강의안', today, 600); await settle()
     expect(g.calls.flat().join(' ')).not.toContain('Projects'); await day.gcal.refresh(today); expect(day.data().cal.events).toEqual([])
   })
+  it('시간 칸의 상태 · 링크 · 못 넣은 수를 화면에 준다', async () => {
+    const it1 = () => day.data().todos.find((t) => t.title === '강의안')!
+    day.plan('b1', lineOf('강의안'), '강의안', today, 600); expect(it1().cal).toBeUndefined()   // 안 이었으면 상태가 없다
+    day.gcal.connect('me@example.com'); expect(it1().cal).toBe('busy'); g.mode = (a) => (a[1] === 'create' ? 'fail' : 'ok'); await settle()
+    expect(it1().cal).toBe('late'); expect(day.data().cal).toMatchObject({ late: 1, held: 0, out: false, news: [] })
+    g.mode = () => 'ok'; day.sync.retry(); await settle(); expect(it1()).toMatchObject({ cal: 'ok', calUrl: 'https://cal/ev1' }); expect(day.data().cal.late).toBe(0)
+    g.loggedOut = true; day.len('b1', lineOf('강의안'), '강의안', 55); expect(it1()).toMatchObject({ min: 55, cal: 'busy' }); await settle(); expect(it1().cal).toBe('auth'); expect(day.data().cal.out).toBe(true)
+  })
+  it('시각을 뗀 칸은 구글에서 빠지기 전에도 다른 일정으로 보이지 않는다', async () => {
+    day.gcal.connect('me@example.com'); day.plan('b1', lineOf('강의안'), '강의안', today, 600); await settle(); await day.gcal.refresh(today)
+    day.plan('b1', lineOf('강의안'), '강의안', today, null); expect(day.data().cal.events).toEqual([]); await settle(); expect(day.data().cal.events).toEqual([])
+  })
   it('취소 · 거절한 일정은 빼고 자정에서 자른다', () => {
     const e = (o: object) => toCalEvent({ id: 'a', summary: 's', start: { dateTime: rfc3339('2026-12-21', 540) }, end: { dateTime: rfc3339('2026-12-21', 600) }, ...o }, '2026-12-21')
     expect(e({})).toMatchObject({ from: 540, to: 600 }); expect(e({ status: 'cancelled' })).toBeNull(); expect(e({ attendees: [{ self: true, responseStatus: 'declined' }] })).toBeNull()

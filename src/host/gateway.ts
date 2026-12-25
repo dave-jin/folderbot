@@ -562,6 +562,7 @@ export class Gateway {
             if (at !== null && !(Number.isInteger(at) && at >= 0 && at < 1440)) return json(400, { error: '시각을 못 읽었어요' })
             D.plan(s('botId'), line, s('title'), day, at); break
           }
+          case 'len': D.len(s('botId'), line, s('title'), Number(b.min)); break
           case 'done': D.done(s('botId'), line, s('title'), b.on !== false); break
           case 'accept': D.accept(s('botId'), line, s('title'), today); break
           case 'drop': D.drop(s('botId'), line, s('title')); break
@@ -573,6 +574,10 @@ export class Gateway {
             const acc = await D.gcal.accounts(); if (!acc.includes(s('account'))) return json(400, { error: '그 계정을 찾지 못했어요' })
             D.gcal.connect(s('account')); D.sync.retry(); break
           }
+          case 'cal-retry': D.sync.retry(); break
+          case 'cal-held': D.sync.release(b.remove === true); break
+          case 'cal-undo': D.undo(s('id')); break
+          case 'cal-seen': D.sync.seen(s('id')); break
           case 'cal-refresh': D.sync.look(); await D.gcal.refresh(today); break
           default: return json(400, { error: 'act 를 모르겠어요' })
         }

@@ -66,18 +66,25 @@ export class DayService {
 
   // ── 모으기 ──
   data(day = ymd(new Date())): TodayData {
-    const todos: DayTodo[] = [], near: DayTodo[] = [], proposals: DayProposal[] = []; const ids = new Set<string>()
+    const todos: DayTodo[] = [], near: DayTodo[] = [], proposals: DayProposal[] = []; const ids = new Set<string>(this.sync.gids())
     const [y, m, dd] = day.split('-').map(Number); const wk = ymd(new Date(y, m - 1, dd + 7))
     for (const p of this.places()) for (const t of this.read(p)) {
       if (t.gcal) ids.add(t.gcal)
       if (t.proposed && !t.done) proposals.push({ botId: p.id, folder: p.name, line: t.line, title: t.title, desc: readDesc(t.desc).memo })
-      else if (onDay(t, day, p.id === INBOX_ID)) todos.push(toDayTodo(t, p.id, p.name, day))
+      else if (onDay(t, day, p.id === INBOX_ID)) todos.push(this.withCal(toDayTodo(t, p.id, p.name, day), t))
       else if (!t.done && !t.sched && t.due && t.due <= wk) near.push(toDayTodo(t, p.id, p.name, day))
     }
     near.sort((a, b) => a.due!.localeCompare(b.due!))
     const cal = this.gcal.view(day)
     // 내가 만든 시간 칸은 할 일로 이미 보인다 — 일정으로 한 번 더 그리지 않는다
-    return { day, todos, near: near.slice(0, 5), proposals, habits: this.habits(day), cal: { ...cal, events: cal.events.filter((e) => !ids.has(e.id)) } }
+    return { day, todos, near: near.slice(0, 5), proposals, habits: this.habits(day), cal: { ...cal, events: cal.events.filter((e) => !ids.has(e.id)), ...(this.gcal.on ? { late: this.sync.late(), out: this.sync.paused, held: this.sync.held().length, news: this.sync.news().map(({ id, title, was, now }) => ({ id, title, was, now })) } : {}) } }
+  }
+  /** 칸에 «넣는 중 · 들어감 · 아직 안 들어감 · 연결 안 됨» 을 단다 */
+  private withCal(d: DayTodo, t: TodoItem): DayTodo {
+    if (!this.gcal.on || d.at === undefined) return d
+    const l = t.id ? this.sync.link(t.id) : undefined, m = t.id ? this.sync.mark(t.id, { title: d.title, day: t.sched!, at: d.at, min: d.min }) : undefined
+    if (d.done && !l) return d
+    return { ...d, cal: m ?? (this.sync.paused ? 'auth' : 'busy'), ...(l?.url && /^https:\/\//.test(l.url) ? { calUrl: l.url } : {}) }
   }
 
   // ── 할 일 ──
@@ -113,6 +120,12 @@ export class DayService {
     const hh = day && at !== null ? toHhmm(at) : undefined
     this.sent(p, todoMeta(p.abs, line, { sched: day ?? undefined, at: hh, ...(hh ? { id: t.id ?? newTodoId() } : { gcal: undefined }) }))
     this.sync.kick()
+  }
+
+  /** 걸리는 시간 — 설명의 «약 N분» 을 고친다 */
+  len(id: string, line: number, title: string, min: number): void {
+    const { p, t } = this.at(id, line, title); if (!Number.isInteger(min) || min < 15 || min > 600) throw new DayError(400, '걸리는 시간은 15분에서 10시간까지예요')
+    this.sent(p, todoEdit(p.abs, line, t.title, setMin(t.desc, min))); this.sync.kick()
   }
 
   // ── 캘린더 맞추기 (CS) ──

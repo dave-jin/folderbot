@@ -58,7 +58,11 @@ export class CalSync {
     if (this.out && (l?.mark !== 'ok' || !same)) return 'auth'
     return l?.mark === 'ok' && !same ? 'busy' : l?.mark
   }
+  get paused(): boolean { return this.out }
+  /** 우리가 만든 칸의 구글 번호 — 줄에서는 이미 뗐지만 아직 빼는 중인 것도 들어 있다 */
+  gids(): string[] { return [...this.links.values()].flatMap((l) => (l.gid ? [l.gid] : [])) }
   held(): string[] { return [...this.links.values()].filter((l) => l.held).map((l) => l.id) }
+  late(): number { return [...this.links.values()].filter((l) => l.mark === 'late').length }
   news(): News[] { return this.fresh.filter((n) => this.now() - n.ts < NEWS_MS) }
   seen(id: string): void { this.fresh = this.fresh.filter((n) => n.id !== id); this.save() }
 

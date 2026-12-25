@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { busyOf, clashes, freeSlots, gridWindow, layoutCols, looseOf, nextDay, nowTodo, onDay, readAdd, readDesc, setMin, toDayTodo, type DayTodo } from '../../src/core/day'
+import { busyOf, clashes, freeSlots, gridWindow, layoutCols, looseOf, nextDay, nowTodo, onDay, readAdd, readDesc, setMin, toDayTodo, type DayTodo, clashOf, nearFree } from '../../src/core/day'
 import { editLine, newTodoId, parseTodo, setMetaLine, toggleLine } from '../../src/core/todo'
 
 const D = '2026-12-21'
@@ -109,4 +109,15 @@ describe('DY · 할 일 적기', () => {
     expect(readAdd('전화 내일 14:30', now)).toEqual({ text: '전화', sched: '2026-12-22', at: 870 })
   })
   it('날짜 말만 쓴 줄은 제목이다', () => { expect(readAdd('내일', now)).toEqual({ text: '내일', sched: D }) })
+})
+
+describe('CS · 겹칠 때', () => {
+  const busy = [{ from: 780, to: 840 }, { from: 855, to: 900 }]
+  it('가까운 빈 시각을 권한다 — 지금보다 앞은 권하지 않는다', () => {
+    expect(nearFree(busy, 810, 30, 600)).toBe(750); expect(nearFree(busy, 810, 30, 760)).toBe(900); expect(nearFree(busy, 840, 15, 600)).toBe(840); expect(nearFree([{ from: 0, to: 1440 }], 600, 30, 0)).toBeNull()
+  })
+  it('무엇과 겹치는지 이름을 준다 — 종일과 «한가함» 은 빼고', () => {
+    const ev = (o: object) => ({ id: 'e', title: '회의', from: 780, to: 840, ...o })
+    expect(clashOf([], [ev({})], { botId: 'a', line: 1, at: 810, min: 30 })).toBe('회의'); expect(clashOf([], [ev({ free: true }), ev({ allDay: true })], { botId: 'a', line: 1, at: 810, min: 30 })).toBe('')
+  })
 })

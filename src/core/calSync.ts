@@ -49,7 +49,6 @@ export const GONE_MS = 10_000, HOLD_N = 5
 export const slotOf = (s: Slot): Slot => ({ title: s.title, day: s.day, at: s.at, min: s.min })
 const sameTime = (a: Slot, b: Slot): boolean => a.day === b.day && a.at === b.at && a.min === b.min
 export const sameSlot = (a: Slot, b: Slot): boolean => sameTime(a, b) && a.title === b.title
-const endMs = (s: Slot): number => { const [y, m, d] = s.day.split('-').map(Number); return new Date(y, m - 1, d, 0, s.at + s.min).getTime() }
 
 export function planSync(a: { want: Want[]; seen: Set<string>; read: Set<string>; links: Link[]; remote: Remote[] | null; now: number }): { ops: Op[]; hold: string[]; gone: Record<string, number> } {
   const { now } = a; const ops: Op[] = [], gone: Record<string, number> = {}; const cut: { l: Link; op: Op }[] = []
@@ -83,8 +82,8 @@ export function planSync(a: { want: Want[]; seen: Set<string>; read: Set<string>
     if (wants.has(l.id)) continue
     const here = a.seen.has(l.id), r = l.gid ? byGid.get(l.gid) : undefined
     if (!here && !a.read.has(l.botId)) continue
-    // 끝난 일과 지난 칸은 기록이다 — 줄을 접거나 지워도 캘린더에 남긴다. 구글에 있을 리 없는 것과 남이 손댄 것은 짝만 끊는다
-    if (r?.gone || l.locked || r?.locked || (!l.gid && !l.tries) || (!here && (l.done || endMs(l) < now))) { ops.push({ k: 'forget', id: l.id }); continue }
+    // 끝난 일과 어제까지의 칸은 기록이다 — 줄을 접거나 지워도 캘린더에 남긴다. 구글에 있을 리 없는 것과 남이 손댄 것은 짝만 끊는다
+    if (r?.gone || l.locked || r?.locked || (!l.gid && !l.tries) || (!here && (l.done || l.day < today))) { ops.push({ k: 'forget', id: l.id }); continue }
     if (!here && !l.sure) {
       gone[l.id] = l.goneAt ?? now
       if (now - gone[l.id] < GONE_MS) continue
