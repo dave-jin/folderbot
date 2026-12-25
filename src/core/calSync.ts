@@ -23,8 +23,15 @@ export interface Link extends Slot {
   /** 연달아 못 부른 횟수 — 다시 하는 사이가 벌어진다 */
   fails?: number
   next: number
-  /** 파일이 `Slot` 과 달라진 것을 처음 본 때 */
+  /** 파일이 `Slot` 과 다를 때, 마지막으로 고친 것을 본 때 · `saw` 는 그때 본 값 */
   changedAt: number
+  saw?: string
+  /** 고쳐 달라고 보냈는데 답을 못 받은 값 — 구글이 이 값일 수도, `Slot` 그대로일 수도 있다. 다시 읽어서 정한다 */
+  sent?: Slot
+  /** 아직 못 이은 줄에 적혀 있던 구글 번호 — 잇기 전에 줄이 지워져도 뺄 수 있게 */
+  hint?: string
+  /** 빼 달라고 보냈는데 답을 못 받았다 — 구글에서 지워졌어도 사람이 지운 것이 아니다 */
+  cut?: boolean
   /** 구글이 말한 마지막으로 바뀐 때 — 이보다 낡은 읽기는 버린다 */
   updated?: number
   locked?: boolean
@@ -37,7 +44,7 @@ export interface Link extends Slot {
 /** `gone` 은 지워진 것을 하나씩 확인한 뒤에만 참이다 · `locked` 는 참석자 · 반복 · 종일처럼 우리가 다루지 못하는 모양 */
 export interface Remote extends Slot { gid: string; id?: string; updated: number; gone: boolean; locked: boolean; url?: string }
 export type Op =
-  | { k: 'create'; id: string; slot: Slot; look: boolean }
+  | { k: 'create'; id: string; slot: Slot; /** 만들기 전에 찾아본다 */ look: boolean; /** 찾아만 보고 없으면 만들지 않는다 — 못 넣은 채 끝낸 일 */ only?: boolean }
   | { k: 'update'; id: string; gid: string; slot: Slot }
   | { k: 'remove'; id: string; gid?: string }
   | { k: 'adopt'; id: string; gid: string; slot: Slot }
@@ -59,37 +66,38 @@ export function planSync(a: { want: Want[]; seen: Set<string>; read: Set<string>
   for (const w of a.want) {
     const l = links.get(w.id), slot = slotOf(w)
     if (!l?.gid) {
-      if (l?.mark === 'auth' || w.done || (l ? l.next > now : w.day < today)) continue
+      if (l?.mark === 'auth' || (l ? l.next > now : w.done || w.day < today)) continue
+      if (w.done && !l!.tries && !l!.hint) { ops.push({ k: 'forget', id: w.id }); continue }
       const r = byId.get(w.id) ?? (w.gid ? byGid.get(w.gid) : undefined), gid = r?.gid ?? w.gid
-      if (r?.gone) { ops.push({ k: 'unplace', id: w.id, botId: w.botId }); continue }
+      if (r?.gone) { ops.push(w.done ? { k: 'forget', id: w.id } : { k: 'unplace', id: w.id, botId: w.botId }); continue }
       if (gid) { ops.push({ k: 'adopt', id: w.id, gid, slot: r ? slotOf(r) : slot }); continue }
-      ops.push({ k: 'create', id: w.id, slot, look: !!l && l.tries > 0 }); continue
+      ops.push({ k: 'create', id: w.id, slot, look: !!l && l.tries > 0, ...(w.done ? { only: true } : {}) }); continue
     }
-    const r = byGid.get(l.gid), moved = !sameSlot(w, l)
+    const r = byGid.get(l.gid), moved = !sameSlot(w, l) || !!l.sent
     if (r?.gone) {
       if (w.done) ops.push({ k: 'forget', id: w.id })
-      else if (moved && l.changedAt > r.updated) ops.push({ k: 'create', id: w.id, slot, look: false })
+      else if (l.cut || (moved && l.changedAt > r.updated)) ops.push({ k: 'create', id: w.id, slot, look: false })
       else ops.push({ k: 'unplace', id: w.id, botId: w.botId })
       continue
     }
     if (l.locked || r?.locked) continue
-    const theirs = !!r && r.updated > (l.updated ?? 0) && !sameTime(r, l)
-    if (theirs && !w.done && !(!sameTime(w, l) && l.changedAt > r.updated)) { ops.push({ k: 'pull', id: w.id, botId: w.botId, day: r.day, at: r.at, min: r.min }); continue }
+    const theirs = !!r && r.updated > (l.updated ?? 0) && !sameTime(r, l) && !(l.sent && sameSlot(r, l.sent))
+    if (theirs && !w.done && !((l.sent || !sameTime(w, l)) && l.changedAt > r.updated)) { ops.push({ k: 'pull', id: w.id, botId: w.botId, day: r.day, at: r.at, min: r.min }); continue }
     if (moved && l.mark !== 'auth' && l.next <= now) ops.push({ k: 'update', id: w.id, gid: l.gid, slot })
   }
 
   for (const l of a.links) {
     if (wants.has(l.id)) continue
-    const here = a.seen.has(l.id), r = l.gid ? byGid.get(l.gid) : undefined
+    const here = a.seen.has(l.id), gid = l.gid ?? l.hint, r = gid ? byGid.get(gid) : undefined
     if (!here && !a.read.has(l.botId)) continue
     // 끝난 일과 어제까지의 칸은 기록이다 — 줄을 접거나 지워도 캘린더에 남긴다. 구글에 있을 리 없는 것과 남이 손댄 것은 짝만 끊는다
-    if (r?.gone || l.locked || r?.locked || (!l.gid && !l.tries) || (!here && (l.done || l.day < today))) { ops.push({ k: 'forget', id: l.id }); continue }
+    if (r?.gone || l.locked || r?.locked || (!l.gid && !l.hint && !l.tries) || (!here && (l.done || l.day < today))) { ops.push({ k: 'forget', id: l.id }); continue }
     if (!here && !l.sure) {
       gone[l.id] = l.goneAt ?? now
       if (now - gone[l.id] < GONE_MS) continue
     }
     if (l.mark === 'auth' || l.next > now) continue
-    cut.push({ l, op: { k: 'remove', id: l.id, ...(l.gid ? { gid: l.gid } : {}) } })
+    cut.push({ l, op: { k: 'remove', id: l.id, ...(gid ? { gid } : {}) } })
   }
   const ask = cut.filter((c) => !c.l.sure), stop = ask.length > HOLD_N
   const hold = ask.filter((c) => stop || c.l.held).map((c) => c.l.id)

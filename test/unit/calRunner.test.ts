@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ymd } from '../../src/core/due'
 import type { Bot } from '../../src/core/types'
 import { DayService } from '../../src/host/day'
-import { Gcal, rfc3339 } from '../../src/host/gcal'
+import { Gcal, GcalError, rfc3339 } from '../../src/host/gcal'
 import { readTodo, todoDelete, todoEdit } from '../../src/host/todoStore'
 import { FakeGoogle } from '../fixtures/fake-google'
 
@@ -180,5 +180,66 @@ describe('CS · 구글에서 바꾼 것', () => {
     g.evs.set('mom', { id: 'mom', status: 'confirmed', summary: '엄마 생신', start: { dateTime: rfc3339(day(), 1100) }, end: { dateTime: rfc3339(day(), 1160) }, updated: g.stamp(), htmlLink: 'u' })
     write(`- [ ] 몰래 ⏳ ${day()} <!-- at:09:00 --> <!-- gcal:mom -->\n- [ ] 다른 일\n`); await go(1000); write(md().replace('at:09:00', 'at:09:30')); await go(1000); write('- [ ] 다른 일\n'); await go(1000); await go(11_000)
     expect(g.evs.get('mom')).toMatchObject({ status: 'confirmed', summary: '엄마 생신', start: { dateTime: rfc3339(day(), 1100) } })
+  })
+})
+
+describe('CS · 마구 섞어 돌리다 찾은 것 (calChaos)', () => {
+  it('옮기다 실패한 뒤 원래 시각으로 되돌리면 «아직 안 들어감» 이 남지 않는다', async () => {
+    at('강의안', 600); await go(); g.mode = (a) => (a[1] === 'update' ? 'fail' : 'ok'); at('강의안', 720); await go(1000)
+    const id = row('강의안').id!; expect(S.sync.mark(id)).toBe('late')
+    g.mode = () => 'ok'; at('강의안', 600); await go(11 * MIN); expect(S.sync.mark(id)).toBe('ok'); expect(S.sync.late()).toBe(0)
+  })
+  it('옮긴 것이 닿았는데 답을 못 받았고 그사이 되돌렸으면, 구글도 되돌아온다', async () => {
+    at('강의안', 600); await go(); g.mode = (a) => (a[1] === 'update' ? 'lost' : 'ok'); at('강의안', 720); await go(1000)
+    g.mode = () => 'ok'; at('강의안', 600); await go(11 * MIN)
+    expect(times()).toEqual([['강의안', rfc3339(day(), 600), rfc3339(day(), 640)]]); expect(row('강의안').at).toBe('10:00'); expect(S.sync.news()).toEqual([])
+  })
+  it('못 보내는 동안 여러 번 고쳤으면 마지막에 고친 때로 견준다', async () => {
+    at('강의안', 600); await go(); g.mode = (a) => (a[1] === 'update' ? 'fail' : 'ok'); at('강의안', 660); await go(1000)
+    clock += MIN; g.touch('ev1', { start: { dateTime: rfc3339(day(), 900) }, end: { dateTime: rfc3339(day(), 940) } }); clock += 1000
+    at('강의안', 720); S.sync.kick(); await S.sync.idle(); g.mode = () => 'ok'; await go(11 * MIN)
+    expect(times()).toEqual([['강의안', rfc3339(day(), 720), rfc3339(day(), 760)]]); expect(row('강의안').at).toBe('12:00')
+  })
+  it('로그인이 풀린 채 앱을 다시 켜도, 다시 읽히면 이어 간다', async () => {
+    at('강의안', 600); await go(); at('강의안', 720)
+    const run = g.run; let off = false; g.run = async (a) => { if (a[1] === 'event') off = true; if (off) throw new GcalError('auth', '풀렸어요'); return run(a) }
+    S.sync.close(); S = start(); await go(1000); const id = row('강의안').id!; expect(S.sync.mark(id)).toBe('auth')
+    g.run = run; S.sync.close(); S = start(); await go(6 * MIN); expect(S.sync.mark(id)).toBe('ok'); expect(times()[0][1]).toBe(rfc3339(day(), 720))
+  })
+  it('뺀 것이 닿았는데 답을 못 받았고 그사이 시각을 다시 정했으면, 시각을 떼지 않고 새로 넣는다', async () => {
+    at('강의안', 600); await go(); g.mode = (a) => (a[1] === 'delete' ? 'lost' : 'ok'); at('강의안', null); await go(1000)
+    g.mode = () => 'ok'; at('강의안', 600); await go(11 * MIN)
+    expect(times()).toEqual([['강의안', rfc3339(day(), 600), rfc3339(day(), 640)]]); expect(row('강의안').at).toBe('10:00'); expect(S.sync.news()).toEqual([])
+  })
+  const tick = (title: string, on: boolean) => S.done('b1', row(title).line, title, on)
+  it('로그인이 풀린 사이 끝냄을 취소하고 지운 일은 기록이 아니다 — 캘린더에서도 뺀다', async () => {
+    at('강의안', 600); await go(); tick('강의안', true); await go(1000)
+    g.loggedOut = true; await look(); tick('강의안', false); await go(1000); todoDelete(abs(), row('강의안').line); await go(1000)
+    g.loggedOut = false; S.sync.retry(); await go(MIN); await go(MIN); expect(g.live()).toEqual([])
+  })
+  it('장부를 잃고 다시 잇다 실패한 사이 지운 줄도 캘린더에서 뺀다', async () => {
+    at('강의안', 600); await go(); S.sync.close(); rmSync(join(dataDir, 'gcal-links.json')); g.mode = () => 'fail'; S = start(); await go(1000)
+    todoDelete(abs(), row('강의안').line); await go(1000); g.mode = () => 'ok'; await go(11 * MIN); await go(11 * MIN); expect(g.live()).toEqual([])
+  })
+  it('못 넣은 채 끝낸 일은 새로 넣지 않고, «아직 안 들어감» 으로 세지도 않는다', async () => {
+    g.mode = (a) => (a[1] === 'create' ? 'fail' : 'ok'); at('강의안', 600); await go(); expect(S.sync.late()).toBe(1)
+    tick('강의안', true); g.mode = () => 'ok'; await go(11 * MIN); expect(g.live()).toEqual([]); expect(S.sync.late()).toBe(0)
+  })
+  it('넣었는데 답을 못 받은 채 끝낸 일은 찾아서 기록으로 잇는다', async () => {
+    g.mode = (a) => (a[1] === 'create' ? 'lost' : 'ok'); at('강의안', 600); await go(); tick('강의안', true)
+    g.mode = () => 'ok'; await go(11 * MIN); expect(g.live()).toHaveLength(1); expect(g.count('create')).toBe(1); expect(S.sync.late()).toBe(0)
+  })
+  it('끝낸 줄을 오려 뒀다 다시 붙이면 짝을 되찾는다 — 나중에 시각을 떼면 캘린더에서도 빠진다', async () => {
+    at('강의안', 600); await go(); tick('강의안', true); await go(1000); const keep = md()
+    todoDelete(abs(), row('강의안').line); await go(1000); write(keep); await go(1000); expect(S.sync.link(row('강의안').id!)).toBeTruthy()
+    at('강의안', null); await go(1000); expect(g.live()).toEqual([])
+  })
+  it('끝낸 일의 시각을 떼다 실패한 뒤 줄이 사라져도 마저 뺀다', async () => {
+    at('강의안', 600); await go(); tick('강의안', true); await go(1000); g.mode = () => 'fail'; at('강의안', null); await go(1000)
+    todoDelete(abs(), row('강의안').line); await go(1000); g.mode = () => 'ok'; await go(11 * MIN); await go(11 * MIN); expect(g.live()).toEqual([])
+  })
+  it('끝낸 일을 구글에서 지우면 번호만 버리고 조용해진다', async () => {
+    at('강의안', 600); await go(); tick('강의안', true); await go(1000); clock += 1000; g.touch('ev1', { status: 'cancelled' }); await look()
+    expect(md()).toMatch(/\[x\] 강의안/); expect(md()).toContain('at:10:00'); expect(md()).not.toContain('gcal'); const n = g.calls.length; await go(1000); expect(g.calls.length).toBe(n)
   })
 })

@@ -99,7 +99,7 @@ await step('들어감과 되돌리기', async () => {
   check('들어감과 되돌리기', { inn, toast, undone, off, gone, typed, back, again, ok: !!inn && !!toast && !!undone && !!off && !!gone && typed && !!back && !!again })
 })
 await step('칸 메뉴', async () => {
-  await blk('강의안 보내기').click(); await mac.waitForSelector('.td-slot'); await shot(mac, '23_맥-칸-메뉴'); const b0 = await txt(mac, '.td-slot button, .td-slot a')
+  await blk('강의안 보내기').click(); await mac.waitForSelector('.td-slot'); await until(async () => /들어감/.test((await txt(mac, '.td-slot .cs')).join()), 40); await shot(mac, '23_맥-칸-메뉴'); const b0 = await txt(mac, '.td-slot button, .td-slot a')
   const st = (await txt(mac, '.td-slot .cs')).join(); const href = await mac.getAttribute('.td-slot a', 'href')
   await mac.click('.td-slot button[aria-label="15분 길게"]'); const longer = await until(() => /약 45분/.test(md(L))); const same = await mac.$('.td-slot'); await mac.click('.td-slot button[aria-label="15분 짧게"]'); const shorter = await until(() => /약 30분/.test(md(L)))
   const gl = await until(() => { const e = evs().find((x) => x.summary === '강의안 보내기' && x.status !== 'cancelled'); return e && Date.parse(e.end.dateTime) - Date.parse(e.start.dateTime) === 30 * 60000 }, 40)
