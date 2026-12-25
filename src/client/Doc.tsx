@@ -9,6 +9,9 @@ import { copyImageWhy } from './clip'
 
 /** ⚠ 지연 로드 — CodeMirror 와 마크다운 파서는 문서를 열 때만 받는다 (번들 계약) */
 import { takeJump, useJump, type EditorApi } from './jump'
+import { askExists } from './existsCache'
+import type { CiteApi, CiteItem } from './mdFormat'
+import { DocTitle } from './DocTitle'
 const loadMdEditor = () => import('./MdEditor')
 const MdEditor = lazy(loadMdEditor)
 /** CF-1 · 데스크톱에서 한가할 때 편집기 조각을 미리 받는다 — 원격에서 문서 처음 열기 844ms 의 대부분이 이 600KB 였다.
@@ -99,7 +102,7 @@ type DocId = { botId: string; rel: string }
 const keyOf = (id: DocId) => `${id.botId}\u0000${id.rel}`
 
 /** 문서 열 — 헤더(탭) · 툴바(폴더/파일 · 위치 · ⋯) · 본문. 편집은 자동 저장, 봇이 고치면 한 줄 배너 */
-export function DocPane({ bot, docs, filesTick, onHide, wide, onWide, onAttach, say, phone, onBack, ov }: { bot: Bot; docs: DocsApi; filesTick?: number; /** 폴더 개요 한 장(가짜 경로 `OVERVIEW_REL`)이 쓰는 길 — 없으면 한 장을 못 연다 */ ov?: { tick: string; askOn: string; onAsk: (r: AskRef) => void; onSay: (t: string) => void; go: (b: string, sid?: string) => void }; onHide: () => void; wide: boolean; onWide: () => void; onAttach: (rel: string) => void; say: (m: string) => void; phone?: boolean; onBack?: () => void }) {
+export function DocPane({ fresh, onFresh, onNew, bot, docs, filesTick, onHide, wide, onWide, onAttach, say, phone, onBack, ov }: { /** UN · 방금 만든 문서 — 위에 제목 칸이 선다(제목 = 파일 이름) */ fresh?: string | null; onFresh?: (rel: string | null) => void; /** 새 문서 (⌘E) */ onNew?: () => void; bot: Bot; docs: DocsApi; filesTick?: number; /** 폴더 개요 한 장(가짜 경로 `OVERVIEW_REL`)이 쓰는 길 — 없으면 한 장을 못 연다 */ ov?: { tick: string; askOn: string; onAsk: (r: AskRef) => void; onSay: (t: string) => void; go: (b: string, sid?: string) => void }; onHide: () => void; wide: boolean; onWide: () => void; onAttach: (rel: string) => void; say: (m: string) => void; phone?: boolean; onBack?: () => void }) {
   const { s: { device, hostName, root }, refresh } = useStore(); const main = device.main   // 원격이면 «이 기기에서» 연다(localOpen.openOnThisDevice) — E
   const [lcfg] = useLocalSettings()
   /**
@@ -178,8 +181,10 @@ export function DocPane({ bot, docs, filesTick, onHide, wide, onWide, onAttach, 
   const tabsRef = useRef<HTMLDivElement>(null)
   useEffect(() => { const el = tabsRef.current; if (!el || !rel) return; const b = [...el.querySelectorAll<HTMLElement>('.tab')].find((x) => x.dataset.rel === rel); if (!b) return
     // ⚠ scrollIntoView 를 안 쓴다 — 넘친 조상(앱 틀)까지 옆으로 밀린다. 탭 줄만 굴린다
-    if (b.offsetLeft < el.scrollLeft) el.scrollLeft = b.offsetLeft
-    else if (b.offsetLeft + b.offsetWidth > el.scrollLeft + el.clientWidth) el.scrollLeft = b.offsetLeft + b.offsetWidth - el.clientWidth
+    // UN · offsetLeft 는 «자리 잡은 조상» 기준이라 칸 순서에 따라 값이 달라진다 — 화면 좌표의 차이로 잰다
+    const R = el.getBoundingClientRect(), r = b.getBoundingClientRect()
+    if (r.left < R.left) el.scrollLeft -= R.left - r.left
+    else if (r.right > R.right) el.scrollLeft += r.right - R.right
   }, [rel, docs.tabs.length])
   const load = async (r: string, silent = false) => {
     const id: DocId = { botId: bot.id, rel: r }; const k = keyOf(id)
@@ -333,6 +338,26 @@ export function DocPane({ bot, docs, filesTick, onHide, wide, onWide, onAttach, 
     return l.filter((n) => !n.dir && /\.(md|canvas)$/i.test(n.rel)).map((n) => n.rel)
   }, [bot.id])
   /**
+   * UN · 다른 문서 인용 (docs/PRD.md §4.9) — 고르기는 메인에 묻고(`/cite`), 누르면 그 문서를 연다. 없는 문서면 보던 문서 옆에 만들며 연다.
+   * 다른 폴더 문서는 종전 규칙대로 읽기로 열린다(`outside`).
+   */
+  const hereDir = rel && !rel.startsWith('../') && !isOverviewRel(rel) && rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : ''
+  const makeDoc = (name: string, cite?: boolean) => api<{ rel: string; write?: string }>(`/bots/${bot.id}/new`, { body: { dir: hereDir, name: name.replace(/\.md$/i, '') + '.md', cite } })
+  const citeApi = useMemo<CiteApi>(() => ({
+    find: (q) => api<CiteItem[]>(`/bots/${bot.id}/cite?q=${encodeURIComponent(q)}`),
+    make: async (name) => { try { const r = await makeDoc(name, true); say(`「${name}」 문서를 만들었어요`); return r.write ?? name } catch (e) { say(errText('문서를 못 만들었어요', e)); return null } }
+  }), [bot.id, hereDir]) // eslint-disable-line react-hooks/exhaustive-deps
+  const openCite = async (target: string) => {
+    try {
+      const hit = (await askExists(bot.id, [target]))[target]
+      if (hit && !hit.dir) { docs.open(hit.rel, true); return }
+      const name = target.split('/').pop() ?? target
+      const r = await makeDoc(name); say(`없던 문서라 새로 만들었어요 — ${name}`); docs.open(r.rel, true)
+    } catch (e) { say(errText('문서를 못 열었어요', e)) }
+  }
+  const lookCite = useCallback((el: HTMLElement) => { const t = el.dataset.t; if (t) void askExists(bot.id, [t]).then((r) => { const h = r[t]; el.classList.toggle('miss', !h); el.classList.toggle('far', !!h && h.rel.startsWith('../')) }).catch(() => {}) }, [bot.id])
+  useEffect(() => { document.querySelectorAll<HTMLElement>('.md-edit .lp-wiki').forEach(lookCite) }, [filesTick, lookCite])
+  /**
    * 그림을 붙여넣거나 끌어다 놓으면 (Rondo 이식 B6) — **봇 폴더의 `첨부/`** 에 올리고 그 경로를 돌려준다.
    * ⚠ 채팅의 붙여넣기와 **같은 창구**(`/upload`)를 쓴다 — 두 길이 갈리면 한쪽만 이름이 겹치거나 상한이 다르다.
    */
@@ -396,6 +421,20 @@ export function DocPane({ bot, docs, filesTick, onHide, wide, onWide, onAttach, 
     window.addEventListener('message', on)
     return () => window.removeEventListener('message', on)
   }, [htmlRel, bot.rel, docs, say])
+  /** UN · 제목 칸 — 제목이 곧 파일 이름이다. 치던 글을 먼저 저장하고 이름을 바꾼 뒤 그 문서로 갈아탄다(옛 이름으로 저장이 늦게 가지 않게) */
+  const naming = useRef(false); const [bodyFocus, setBodyFocus] = useState('')
+  const nameDoc = async (name: string, next: boolean) => {
+    if (!rel || naming.current) return
+    const cur = (rel.split('/').pop() ?? '').replace(/\.md$/i, ''); const want2 = name.trim().replace(/[/\\]/g, '-').replace(/\.md$/i, '')
+    if (!want2 || want2 === cur) { if (next) edApi.current?.goToLine(1); return }
+    naming.current = true
+    try {
+      edApi.current?.flush(); await chain.current.get(keyOf({ botId: bot.id, rel }))?.catch(() => {})
+      const r = await api<{ rel: string }>(`/bots/${bot.id}/rename`, { body: { rel, name: `${want2}.md` } })
+      if (next) setBodyFocus(r.rel)
+      onFresh?.(r.rel); docs.replace(r.rel)
+    } catch (e) { say(errText('이름을 못 바꿨어요', e)) } finally { naming.current = false }
+  }
   /** 이 문서를 클립보드로 — 화면에 보이는 것을 준다(글은 고치던 `draft`, 잘렸으면 그렇다고 말한다) */
   const copyDoc = () => {
     if (!rel || !doc) return
@@ -408,7 +447,8 @@ export function DocPane({ bot, docs, filesTick, onHide, wide, onWide, onAttach, 
     <div className="hdr" style={phone ? undefined : { paddingLeft: 10 }}>
       {/* AG · **좌상단은 네 화면이 같다** (2026-09-24 Dave: «왼쪽 위 폴더봇으로 가는 버튼이 문서와 다르다 · 통일») */}
       {phone ? <><button className="rb glassb" onClick={onBack} title="봇 목록"><Icon n="list" size={20} /></button><span className="ttl"><Mid s={name || '문서'} /></span><span className="sp" /></> : null}
-      <div className="tabs" ref={tabsRef} onWheel={(e) => { const el = e.currentTarget; if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) el.scrollLeft += e.deltaY }}>{docs.tabs.map((t) => <button key={t.rel} data-rel={t.rel} className={`tab ${t.rel === docs.active ? 'on' : ''} ${t.pinned ? '' : 'pv'}`} onClick={() => docs.setActive(t.rel)} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); docs.close(t.rel) } }} onDoubleClick={() => docs.pin(t.rel)} title={isOverviewRel(t.rel) ? '이 폴더의 개요 한 장' : t.rel}>{rootOutAbs(root, bot.abs, t.rel) ? <span className="rdot" title="루트 밖" /> : null}{isOverviewRel(t.rel) ? '개요' : t.rel.split('/').pop()}<span className="x" onClick={(e) => { e.stopPropagation(); docs.close(t.rel) }}><Icon n="x" size={9} /></span></button>)}</div>
+      <div className="tabs" ref={tabsRef} onWheel={(e) => { const el = e.currentTarget; if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) el.scrollLeft += e.deltaY }}>{docs.tabs.map((t) => <button key={t.rel} data-rel={t.rel} className={`tab ${t.rel === docs.active ? 'on' : ''} ${t.pinned ? '' : 'pv'}`} onClick={() => docs.setActive(t.rel)} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); docs.close(t.rel) } }} onDoubleClick={() => docs.pin(t.rel)} title={isOverviewRel(t.rel) ? '이 폴더의 개요 한 장' : t.rel}>{rootOutAbs(root, bot.abs, t.rel) ? <span className="rdot" title="루트 밖" /> : null}{isOverviewRel(t.rel) ? '개요' : t.rel.split('/').pop()}<span className="x" onClick={(e) => { e.stopPropagation(); docs.close(t.rel) }}><Icon n="x" size={9} /></span></button>)}{!phone && onNew ? <button className="ib tnew" data-newdoc onClick={onNew} title="새 문서 (⌘E)" aria-label="새 문서"><Icon n="plus" size={13} /></button> : null}</div>
+      {phone && onNew ? <button className="rb glassb" data-newdoc onClick={onNew} title="새 문서" aria-label="새 문서"><Icon n="plus" size={20} /></button> : null}
       <div className="acts"><button className={`ib ${wide ? 'on' : ''}`} onClick={onWide} title="넓게"><Icon n="expand" size={13} /></button><button className="ib" onClick={onHide} title="문서 열 접기 (⌘⇧D)"><Icon n="x" size={13} /></button></div>
     </div>
     {rel && !ovw ? <div className="dtb"><span>{dir}</span><span>/</span><span className="nm">{name}</span>{rootOut ? <span className="scp root" title={`${hostName || '이 맥'} · ${rootAbs}`}>루트 밖</span> : outside ? <span className="scp out" title={`볼트 기준: ${vaultRel}`}>폴더 외</span> : null}{!main && lcfg && lcfg.openMode !== 'sync' ? <span className="scp copy" title="이 기기에서 «열기» 를 누르면 메인에서 받은 사본을 열어요 — 고쳐도 되돌아가지 않아요">사본</span> : null}
@@ -467,9 +507,10 @@ export function DocPane({ bot, docs, filesTick, onHide, wide, onWide, onAttach, 
       : !doc ? <div className="dbody"><div className="skel" style={{ width: '60%', marginBottom: 10 }} /><div className="skel" style={{ width: '85%', marginBottom: 10 }} /><div className="skel" style={{ width: '70%' }} /></div>
       : doc.kind === 'locked' ? <div className="dbody"><div className="lockcard"><svg width="22" height="22" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"><rect x="3.5" y="7" width="9" height="6.5" rx="1.2" /><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" /></svg><b>열지 않는 파일이에요</b><span>열쇠·비밀번호가 드는 자리(<code>~/.ssh</code> · <code>~/.config/secrets</code> · 키체인 · <code>.env</code> · <code>.pem</code> 등)는 루트 밖이어도 내용을 보내지 않아요.</span></div></div>
       : doc.kind === 'text' ? (isMd && !doc.truncated && !ro
-        ? <div className="dbody edit md-edit" style={{ ['--docfs' as string]: `${fs}px`, ['--docw' as string]: wideText ? '86ch' : '58ch' }}>
+        ? <div className={`dbody edit md-edit ${fresh === rel ? 'fresh' : ''}`} style={{ ['--docfs' as string]: `${fs}px`, ['--docw' as string]: wideText ? '86ch' : '58ch' }}>
+            {fresh === rel ? <DocTitle key={rel} rel={doc.rel} onDone={(name, next) => void nameDoc(name, next)} /> : null}
             {/* 목차 — 왼쪽에 붙는다. ⚠ 편집기와 **형제**로 둔다: 안에 넣으면 CodeMirror 가 제 DOM 으로 알고 지운다 */}
-            {toc && heads.length > 1 ? <nav className="dtoc">{heads.map((h) => <button key={`${h.line}`} className={`l${h.level}`} onClick={() => edApi.current?.goToLine(h.line)} title={h.text}>{h.text}</button>)}</nav> : null}
+            {toc && fresh !== rel && heads.length > 1 ? <nav className="dtoc">{heads.map((h) => <button key={`${h.line}`} className={`l${h.level}`} onClick={() => edApi.current?.goToLine(h.line)} title={h.text}>{h.text}</button>)}</nav> : null}
             {/* 🔴 마크다운은 **서식이 보이는 채로** 읽고 그대로 고친다 — 보기/편집이 한 화면이다.
                 원문 textarea 는 마크다운이 아닌 텍스트에만 남는다 — 코드·설정 파일은 서식이라는 게 없어서
                 원문이 곧 정답이다.
@@ -478,8 +519,8 @@ export function DocPane({ bot, docs, filesTick, onHide, wide, onWide, onAttach, 
               {/* ⛔ `key` 를 빼지 마라 — 문서(**봇+파일**)마다 편집기를 따로 둬야 떠날 때의 저장이 옛 문서로 간다
                   (되돌리기 기록이 문서를 넘나드는 것도 함께 막는다). BF · 종전 `key={rel}` 은 봇만 바꾸면(같은 state.md)
                   편집기가 그대로 남아 옛 봇의 글을 새 봇의 파일에 냈다. 저장 주소도 화면이 아니라 이 문서(`doc`)에서 온다. */}
-              <MdEditor key={keyOf(doc)} value={doc.text ?? ''} onChange={(v) => { setDraft(v); dirtyRef.current = true }} onCommit={(t) => void saveTo({ botId: doc.botId, rel: doc.rel }, t)} onOpen={(target) => docs.open(target.endsWith('.md') ? target : `${target}.md`)} rawUrl={(p) => (/^(https?:|data:)/.test(p) ? p : `${raw(p.replace(/^\.\//, ''))}&from=${encodeURIComponent(doc.rel)}`)} bar={phone}
-                files={wikiFiles} onPasteImage={pasteImage} onReady={(a) => { edApi.current = a; takeJump(keyOf(doc), a) }} pos={linePos} onPos={(p) => writePos(keyOf(doc), p)} />
+              <MdEditor key={keyOf(doc)} value={doc.text ?? ''} onChange={(v) => { setDraft(v); dirtyRef.current = true }} onCommit={(t) => void saveTo({ botId: doc.botId, rel: doc.rel }, t)} onOpen={(target) => void openCite(target)} look={lookCite} cite={citeApi} hint="바로 쓰세요. @ 는 다른 문서예요" rawUrl={(p) => (/^(https?:|data:)/.test(p) ? p : `${raw(p.replace(/^\.\//, ''))}&from=${encodeURIComponent(doc.rel)}`)} bar={phone}
+                files={wikiFiles} onPasteImage={pasteImage} onReady={(a) => { edApi.current = a; takeJump(keyOf(doc), a); if (bodyFocus && bodyFocus === doc.rel) { setBodyFocus(''); requestAnimationFrame(() => a.goToLine(1)) } }} pos={linePos} onPos={(p) => writePos(keyOf(doc), p)} />
             </Suspense>
           </div>
         : doc.truncated || ro

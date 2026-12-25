@@ -6,7 +6,7 @@ import { useEffect, type RefObject } from 'react'
  * 그 문서의 편집기가 준비됐을 때 집어 간다. 이미 열려 있으면 바로 옮긴다. 15초 안에 아무도 안 집으면 버린다.
  */
 export type GoToLine = (n: number, o?: { words?: string[] }) => boolean
-export interface EditorApi { goToLine: GoToLine }
+export interface EditorApi { goToLine: GoToLine; /** 아직 안 낸 글을 지금 낸다 — 파일 이름을 바꾸기 직전에 */ flush: () => void }
 let want: { key: string; line: number; words: string[]; t: number } | null = null
 const EV = 'fb:jump'
 export function askJump(key: string, line: number, words: string[]): void { want = { key, line, words, t: Date.now() }; window.dispatchEvent(new Event(EV)) }

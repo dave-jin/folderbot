@@ -41,6 +41,8 @@ export interface HostConfig {
   hostName?: string
   /** 여러 맥 (2026-11-19) — 폰 홈 화면 이름(12자 안). 비우면 «FB » + 맥 이름 · `src/core/homeName.ts` */
   homeName?: string
+  /** UN · 칸 순서(`ftdc`) — 맥과 폰이 함께 쓴다 · 비면 처음 값 (`src/core/columns.ts`) */
+  cols?: string
   /** 맥락 상황판 — `off` 로 끄고 `dailyCap` 은 Haiku 하루 호출 상한(기본 500) */
   context?: { off?: boolean; dailyCap?: number }
 }

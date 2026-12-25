@@ -1,3 +1,5 @@
+import { syntaxTree } from '@codemirror/language'
+import { atQuery } from '../core/cite'
 import { autocompletion, type Completion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete'
 import { EditorSelection, type Extension } from '@codemirror/state'
 import { EditorView, ViewPlugin, keymap, type ViewUpdate } from '@codemirror/view'
@@ -176,8 +178,30 @@ function wikiSource(ctx: CompletionContext): Promise<CompletionResult | null> | 
   })
 }
 
+/* ── UN · `@` 로 다른 문서 인용 (docs/PRD.md §4.9) ─────────────────────────
+   볼트 전체라 목록을 통째로 받지 않고 **칠 때마다 메인에 묻는다**(차례와 거르기는 `core/cite`). 그래서 CodeMirror 의 거르기는 끈다 —
+   켜면 조합 중인 한글(«사저» → «사전»)이 여기서 다시 걸러져 사라진다. */
+export interface CiteItem { name: string; dir: string; tier: 0 | 1 | 2; /** `[[ ]]` 안에 적을 글 */ write: string }
+export interface CiteApi { find: (q: string) => Promise<CiteItem[]>; /** 없는 이름 — 새 문서를 만들고 적을 글을 돌려준다 */ make: (name: string) => Promise<string | null> }
+let cite: CiteApi | undefined
+export function setCite(c?: CiteApi): void { cite = c }
+const CITE_SEC = [{ name: '이 폴더', rank: 0 }, { name: '볼트', rank: 1 }, { name: '보관', rank: 2 }], CITE_NEW = { name: '새로 만들기', rank: 3 }
+async function citeSource(ctx: CompletionContext): Promise<CompletionResult | null> {
+  if (!cite) return null
+  const line = ctx.state.doc.lineAt(ctx.pos); const hit = atQuery(line.text.slice(0, ctx.pos - line.from)); if (!hit) return null
+  const at = line.from + hit.at
+  for (let n: { name: string; parent: unknown } | null = syntaxTree(ctx.state).resolveInner(ctx.pos, -1); n; n = n.parent as typeof n) if (/Code/.test(n.name)) return null   // 코드 안의 @ 는 글자다
+  const api = cite; const items = await api.find(hit.q).catch(() => []); if (ctx.aborted) return null
+  const put = (v: EditorView, write: string, to: number) => { const insert = `[[${write}]]`; v.dispatch({ changes: { from: at, to, insert }, selection: { anchor: at + insert.length }, userEvent: 'input.format' }) }
+  const options: Completion[] = items.map((c, i) => ({ label: c.name, detail: c.tier || c.dir ? c.dir.split('/').slice(-2).join(' / ') : '', type: c.tier ? 'folder' : 'doc', section: CITE_SEC[c.tier], boost: 99 - i, apply: (v, _c, _a, b) => put(v, c.write, b) }))
+  // 이름이 똑같은 것이 이 폴더에 없을 때만 «새 문서» — 띄어 쓴 말에는 안 낸다(글을 쓰다 ⏎ 를 누르면 문서가 생기지 않게)
+  const same = items.some((c) => c.tier === 0 && c.name.normalize('NFC').toLowerCase() === hit.q.normalize('NFC').toLowerCase())
+  if (hit.q && !same && (!/\s/.test(hit.q) || items.length)) options.push({ label: `「${hit.q}」 새 문서`, type: 'new', section: CITE_NEW, boost: -99, apply: (v, _c, _a, b) => { void api.make(hit.q).then((w) => { if (w && v.dom.isConnected && v.state.doc.sliceString(at, b) === `@${hit.q}`) put(v, w, b) }) } })
+  return options.length ? { from: at + 1, options, filter: false } : null
+}
+
 export function slashMenu(): Extension {
-  return autocompletion({ override: [slashSource, wikiSource], icons: false, defaultKeymap: true, activateOnTyping: true })
+  return autocompletion({ override: [slashSource, wikiSource, citeSource], optionClass: (c) => (c.type && c.type !== 'keyword' ? `cite-${c.type}` : ''), icons: false, defaultKeymap: true, activateOnTyping: true })
 }
 
 export const formatKeymap = keymap.of([

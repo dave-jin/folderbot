@@ -847,13 +847,13 @@ function Tree({ bot, phone, open, tog, onOpen, onAttach, onStartAt, touched, tic
     try { await api(`/bots/${bot.id}/refs`, { body: { path: r.abs, remove: true } }); await refreshStore(); say(`${r.name} 을(를) 참조에서 뺐어요`) } catch (e) { say(errText('참조에서 못 뺐어요', e)) }
   }
   const dirOf = (n: Node) => (n.dir ? n.rel : n.rel.includes('/') ? n.rel.slice(0, n.rel.lastIndexOf('/')) : '')
-  const makeNew = async (n: Node, kind: 'note' | 'folder') => {
-    const name = await askName(kind === 'folder' ? '새 폴더 이름' : '새 노트 이름 (.md 는 자동)', kind === 'folder' ? '새 폴더' : '새 노트')
+  const newDoc = (n?: Node) => window.dispatchEvent(new CustomEvent('fb:newdoc', { detail: n ? dirOf(n) : '' }))   // UN · 이름을 먼저 묻지 않는다 — 만들어 열고 제목 칸에서 적는다
+  const makeNew = async (n: Node, kind: 'folder') => {
+    const name = await askName('새 폴더 이름', '새 폴더')
     if (!name) return
     try {
       const r = await api<{ rel: string }>(`/bots/${bot.id}/new`, { body: { dir: dirOf(n), name, kind } })
       say(`${r.rel} 만들었어요`)
-      if (kind === 'note') onOpen(r.rel, true)
     } catch (e) { say(errText('못 만들었어요', e)) }
   }
   const dup = async (n: Node) => {
@@ -1009,7 +1009,7 @@ function Tree({ bot, phone, open, tog, onOpen, onAttach, onStartAt, touched, tic
         <button onClick={() => rename(ctx.n)}><Icon n="edit" size={13} /><span>이름 바꾸기</span></button>
         <button onClick={() => void dup(ctx.n)}><Icon n="file" size={13} /><span>복제</span></button>
         <hr />
-        <button onClick={() => void makeNew(ctx.n, 'note')}><Icon n="doc" size={13} /><span>새 노트</span></button>
+        <button onClick={() => newDoc(ctx.n)}><Icon n="doc" size={13} /><span>새 문서</span></button>
         <button onClick={() => void makeNew(ctx.n, 'folder')}><Icon n="fplus" size={13} /><span>새 폴더</span></button>
       </>}
       <hr />
@@ -1026,6 +1026,7 @@ function Tree({ bot, phone, open, tog, onOpen, onAttach, onStartAt, touched, tic
         {/* MA · 2026-12-10 — 제자리에 그리면 머리줄(`.sech` overflow:hidden)에 잘려 고를 수 없었다. 다른 메뉴처럼 맨 위에 띄운다 */}
         <span className={`ib srt ${sort !== 'name' ? 'on' : ''}`} title="정렬" onMouseDown={() => { sortDown.current = !!sortMenu }} onClick={(e) => setSortMenu(sortDown.current ? null : anchorOf(e.currentTarget, { right: true }))}><Icon n="sort" size={12} /></span>{sortMenu ? <Float at={sortMenu} onClose={() => setSortMenu(null)}><div style={{ display: 'contents' }} onClick={() => setSortMenu(null)}><div className="h">정렬</div><button className={sort === 'name' ? 'on' : ''} onClick={() => setSort('name')}><span style={{ flex: 1 }}>이름 (폴더 먼저)</span>{sort === 'name' ? <Icon n="check" size={11} /> : null}</button><button className={sort === 'mtime' ? 'on' : ''} onClick={() => setSort('mtime')}><span style={{ flex: 1 }}>고친 순 — 최근에 고친 것</span>{sort === 'mtime' ? <Icon n="check" size={11} /> : null}</button><hr /><button className={hidden ? 'on' : ''} onClick={() => setHidden(!hidden)}><span style={{ flex: 1 }}>숨김 파일 보기</span>{hidden ? <Icon n="check" size={11} /> : null}</button></div></Float> : null}
         <span className={`ib flt ${filter !== null ? 'on' : ''}`} title="이름으로 거르기 (⌘F)" onClick={() => setFilter(filter === null ? '' : null)}><Icon n="search" size={12} /></span>
+        <span className="ib" data-newdoc role="button" title="새 문서" onClick={() => newDoc()}><Icon n="plus" size={12} /></span>
         <span className="ib clps" title="모두 접기" onClick={() => setExp(new Set(['']))}><Icon n="collapse" size={12} style={{ transform: 'rotate(90deg)' }} /></span>
       </span></button>
     {open ? <>
@@ -1067,7 +1068,7 @@ function Tree({ bot, phone, open, tog, onOpen, onAttach, onStartAt, touched, tic
             e.preventDefault(); e.stopPropagation()
             try { void moveTo(JSON.parse(raw) as string[], dropDir(n)) } catch { /* */ }
           }}>
-          <span className="cv">{n.dir ? <Icon n={exp.has(n.rel) ? 'chevd' : 'chev'} size={9} /> : null}</span><Icon n={n.dir ? 'folder' : 'doc'} size={12} color={n.dir && exp.has(n.rel) ? 'var(--wait)' : 'var(--t3)'} /><span className="n"><Mid s={n.name} /></span>{n.botId ? <span className="dot run" title="봇 있음" style={{ width: 5, height: 5 }} /> : null}<time>{flash.has(n.rel) ? '방금' : fmtTime(n.mtime)}</time>
+          <span className="cv">{n.dir ? <Icon n={exp.has(n.rel) ? 'chevd' : 'chev'} size={9} /> : null}</span><Icon n={n.dir ? 'folder' : 'doc'} size={12} color={n.dir && exp.has(n.rel) ? 'var(--wait)' : 'var(--t3)'} /><span className="n"><Mid s={n.name} /></span>{n.botId ? <span className="dot run" title="봇 있음" style={{ width: 5, height: 5 }} /> : null}<time>{flash.has(n.rel) ? '방금' : fmtTime(n.mtime)}</time>{n.dir ? <span className="tadd" role="button" title={`${n.name} 에 새 문서`} aria-label={`${n.name} 에 새 문서`} onClick={(e) => { e.stopPropagation(); newDoc(n) }}><Icon n="plus" size={12} /></span> : null}
           {/* PF · 폰은 길게 누르면 끌기라 우클릭 메뉴가 안 뜬다 — 줄 끝 ⋯ 가 그 길이다. ⚠ stopPropagation 이 줄의 «열기» 와 아래 window click(메뉴 닫기)을 함께 막는다 */}
           {phone ? <span className="frowmore" role="button" aria-label={`${n.name} 메뉴`} onClick={(e) => { e.stopPropagation(); setSel(new Set()); setCtx({ x: 0, y: 0, n }) }}><Icon n="more" size={16} /></span> : null}
         </button>)}

@@ -1,5 +1,7 @@
 import { Fragment, createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useEsc } from './esc'
+import { COL_MAX, COL_MIN, STRIP_W, colDivs, colKeys, fitCols, tabOrder, type ColKey } from '../core/columns'
+import { gripLabel, keyCol, orderVars, startColDrag } from './colDrag'
 import type { Bot, ChatItem, NotifyEvent, PermissionMode, PermissionRequest, RoutineDef, SessionInfo, SessionState, SlashCmd, TodoItem } from '../core/types'
 import { api, setToken, token, uploadFile } from './api'
 import { FILL_BLOCK, cleanAsk, joinFill } from '../core/deepAsk'
@@ -238,14 +240,12 @@ export function App() {
   return <Main />
 }
 
-interface Layout { sb: number; rp: number; doc: number; sbOpen: boolean; rpOpen: boolean; sbPin: boolean; rpPin: boolean }
+/** UN · 칸 폭과 접힘은 이 기기 것이다(순서만 메인에 산다). `chat` 은 문서가 열려 있을 때의 대화 폭 — 그때는 문서가 나머지를 채운다 */
+interface Layout { sb: number; rp: number; chat: number; sbOpen: boolean; rpOpen: boolean; sbPin: boolean; rpPin: boolean }
 /** EC · ⎋ 로 승인 카드를 거부한 뒤 이만큼은 ⎋ 를 버린다(연달아 누른 ⎋ 가 턴까지 멈추지 않게) */
 const ESC_AFTER_DENY_MS = 700
-/** 대화 열 최소 폭 — 이 아래면 글이 한 글자씩 접혀 화면이 망가진다 (2026-09-13 Dave 스크린샷: 대화 열 ~100px) */
-const CHAT_MIN = 360
-const DOC_MIN = 380, SIDE_MIN = 200, STRIP_W = 45
 function useWinW(): number { const [w, setW] = useState(() => (typeof window !== 'undefined' ? window.innerWidth : 1440)); useEffect(() => { const f = () => setW(window.innerWidth); window.addEventListener('resize', f); return () => window.removeEventListener('resize', f) }, []); return w }
-const DEF: Layout = { sb: 250, rp: 290, doc: 520, sbOpen: true, rpOpen: true, sbPin: false, rpPin: false }
+const DEF: Layout = { sb: 250, rp: 328, chat: 396, sbOpen: true, rpOpen: true, sbPin: false, rpPin: false }
 interface UpdState { lastCheck: number; current: string; staged: { version: string; ready: boolean; progress: number; notes: string } | null; downloading: boolean; checking: boolean; lastError: string; deferred: boolean; busy: number; host: boolean; /** BX · «새벽 4시에 적용» 예약 — 시각 · 미룬 까닭 */ dawn?: { at: number; note: string } | null }
 /**
  * 단축키 표 — 🔴 **여기가 정본이고 ⌘/ 가 이걸 그대로 보여 준다.**
@@ -259,6 +259,7 @@ export const KEYS: { k: string; t: string; d?: string }[] = [
   { k: '⌘K', t: '찾기', d: '폴더봇 · 세션 · 세션에 쓴 글' },
   { k: '⌘N', t: '새 세션', d: '지금 폴더' },
   { k: '⌘⇧N', t: '폴더 고르기 · 시작' },
+  { k: '⌘E', t: '새 문서', d: '보던 문서와 같은 폴더에 만들고 제목부터 적어요' },
   { k: '⌘1…9', t: 'n번째 폴더로' },
   { k: '⌘[ ⌘]', t: '뒤로 · 앞으로', d: '방문한 폴더·세션 순서대로 — 알림·칩으로 뛴 뒤 돌아오기' },
   { k: '⌥⌘[ ⌥⌘]', t: '이전 · 다음 폴더', d: '왼쪽 목록 순서대로' },
@@ -726,6 +727,21 @@ function Main() {
     // 시안 C · 같은 문서를 다시 골라도(탭이 안 바뀌어도) 트리에 자리를 다시 짚는다 — 탭이 바뀌면 트리가 스스로 짚는다
     if (rel !== OVERVIEW_REL) window.dispatchEvent(new CustomEvent('fb:reveal', { detail: { rel, file: true } }))   // 개요 한 장은 파일이 아니라 트리에 짚을 자리가 없다
   }
+  /**
+   * UN · 새 문서 (2026-12-26 Dave «손쉽게 새 문서를 만들수도 있어야 해. Obsidian 처럼» · docs/PRD.md §4.9) — 이름을 먼저 묻지 않는다.
+   * 보던 문서와 같은 폴더에 «제목 없음» 으로 만들어 열고, 제목 칸에서 적은 말이 파일 이름이 된다. 파일 칸의 폴더 줄 ＋ 는 그 폴더에 만든다.
+   */
+  const [fresh, setFresh] = useState<{ botId: string; rel: string } | null>(null)
+  const newDoc = async (dir?: string) => {
+    if (!bot) return
+    const a = docs.active; const here = a && showDoc && !a.startsWith('../') && !a.startsWith('/') && a !== OVERVIEW_REL && a.includes('/') ? a.slice(0, a.lastIndexOf('/')) : ''
+    try {
+      const r = await api<{ rel: string }>(`/bots/${bot.id}/new`, { body: { dir: dir ?? here, name: '제목 없음.md' } })
+      setFresh({ botId: bot.id, rel: r.rel }); openInDocPane(r.rel, { pin: true })
+    } catch (e) { say(errText('문서를 못 만들었어요', e)) }
+  }
+  const newDocRef = useRef(newDoc); newDocRef.current = newDoc
+  useEffect(() => { const f = (e: Event) => void newDocRef.current((e as CustomEvent<string>).detail); window.addEventListener('fb:newdoc', f); return () => window.removeEventListener('fb:newdoc', f) }, [])
   // 맥락 상황판 이야기의 파일 근거 — 그 봇으로 옮겨 간 뒤에 그 봇 기준 경로로 연다
   useEffect(() => { if (ctxDoc && bot?.id === ctxDoc.botId) { openInDocPane(ctxDoc.rel); setCtxDoc(null) } }, [ctxDoc, bot?.id])   // eslint-disable-line react-hooks/exhaustive-deps
   // 파일명만 적힌 칩이 여러 곳에 있을 때 — 고르기 (G)
@@ -758,10 +774,16 @@ function Main() {
   }, [docSig, s.loaded])
   const addAttach = (a: Att) => { setAttachReq((q) => [...q, { ...a, abs: a.abs || `${bot?.abs}/${a.rel}` }]); if (narrow) setView('chat') }
   // 열 드래그 — 선이 핸들. 더블클릭은 기본값
-  const dragX = (k: 'sb' | 'rp' | 'doc', dir: 1 | -1) => (e: React.PointerEvent) => {
-    e.preventDefault(); setDrag('x'); const x0 = e.clientX; const w0 = lay[k]
-    const chatEl = document.querySelector<HTMLElement>('.cols > .col.chat'); const slack = chatEl ? Math.max(0, chatEl.getBoundingClientRect().width - CHAT_MIN) : 0; const cap = w0 + slack // 대화 열이 내줄 수 있는 만큼만
-    const mv = (ev: PointerEvent) => { const w = Math.min(cap, w0 + (ev.clientX - x0) * dir); if (k === 'sb' && w < 150) { setLay((l) => ({ ...l, sbOpen: false })); return } if (k === 'rp' && w < 150) { setLay((l) => ({ ...l, rpOpen: false })); return } setLay((l) => ({ ...l, [k]: Math.max(k === 'doc' ? 380 : 200, Math.min(k === 'doc' ? 1100 : 480, w)), ...(k === 'sb' ? { sbOpen: true } : k === 'rp' ? { rpOpen: true } : {}) })) }
+  const LAYK = { f: 'sb', t: 'rp', c: 'chat', d: 'chat' } as const
+  /** 폭 하나를 정한다 — 늘어나는 칸이 최소 폭 아래로 밀리지 않을 만큼만. 폴더 · 할 일은 150 아래로 끌면 접힌다 */
+  const setColW = (k: ColKey, w: number, cap: number) => {
+    if (k !== 'c' && w < 150) { setLay((l) => (k === 'f' ? { ...l, sbOpen: false } : { ...l, rpOpen: false })); return }
+    const v = Math.round(Math.max(COL_MIN[k], Math.min(COL_MAX[k], cap, w)))
+    setLay((l) => ({ ...l, [LAYK[k]]: v, ...(k === 'f' ? { sbOpen: true } : k === 't' ? { rpOpen: true } : {}) }))
+  }
+  const dragX = (k: ColKey, dir: 1 | -1) => (e: React.PointerEvent) => {
+    e.preventDefault(); setDrag('x'); const x0 = e.clientX; const w0 = fit[k]; const cap = w0 + Math.max(0, fit[flexK] - COL_MIN[flexK])
+    const mv = (ev: PointerEvent) => setColW(k, w0 + (ev.clientX - x0) * dir, cap)
     const up = () => { setDrag(''); window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up) }
     window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up)
   }
@@ -866,15 +888,14 @@ function Main() {
   const touched = useMemo(() => { for (let i = items.length - 1; i >= 0; i--) { const it = items[i]; if (it.kind === 'files') return it.paths } return [] as string[] }, [items])
   // 좁은 창에서는 접힌 게 기본이고, 아이콘 열을 누르면 그 패널만 핀으로 편다
   const sbOpen = !narrow && lay.sbOpen; const rpOpen = !narrow && lay.rpOpen   // 중간·좁음은 흐름 안 패널이 없다 — 서랍(view)뿐
-  // 창에 맞춘 실제 폭 — 저장값(lay)은 그대로 두고 그리는 값만 줄인다. 부족분은 문서 → 오른쪽 패널 → 왼쪽 목록 순으로 양보 (대화 열이 먼저 산다)
-  const fit = useMemo(() => {
-    let sb = sbOpen ? lay.sb : STRIP_W, rp = rpOpen ? lay.rp : STRIP_W, doc = showDoc && !wide && !phone ? lay.doc : 0
-    let over = sb + rp + doc + 3 + CHAT_MIN - winW
-    if (over > 0 && doc) { const d = Math.min(over, doc - DOC_MIN); doc -= d; over -= d }
-    if (over > 0 && rpOpen) { const d = Math.min(over, rp - SIDE_MIN); rp -= d; over -= d }
-    if (over > 0 && sbOpen) { const d = Math.min(over, sb - SIDE_MIN); sb -= d; over -= d }
-    return { sb, rp, doc }
-  }, [lay.sb, lay.rp, lay.doc, sbOpen, rpOpen, showDoc, wide, phone, winW])
+  // UN · 네 칸의 자리와 폭 (`core/columns` · docs/PRD.md §4.9). 저장값은 그대로 두고 그리는 값만 창에 맞춰 줄인다
+  const docOn = showDoc && !peerId && !dayOn; const flexK: ColKey = docOn ? 'd' : 'c'
+  const fit = useMemo(() => fitCols(winW, { f: lay.sb, t: lay.rp, c: wide ? STRIP_W : lay.chat }, { f: sbOpen, t: todoOn ? null : rpOpen, d: docOn }), [lay.sb, lay.rp, lay.chat, sbOpen, rpOpen, docOn, todoOn, wide, winW])
+  const shownCols = colKeys(s.cols).filter((k) => (k === 't' ? !todoOn : k === 'd' ? docOn : true))
+  const firstOpen = shownCols[0] === 'f' ? sbOpen : shownCols[0] === 't' ? rpOpen : true
+  const colX = (k: ColKey) => { let x = 0; for (const c of shownCols) { if (c === k) return x; x += fit[c] + 1 } return x }
+  /** 순서는 메인에 하나 — 먼저 화면을 옮기고 저장한다. 저장이 안 되면 제자리로 돌리고 알린다 */
+  const saveCols = (cols: string) => { const was = s.cols; dispatch({ type: 'frame', f: { ev: 'cols', cols } }); api('/cols', { body: { cols } }).catch((e) => { dispatch({ type: 'frame', f: { ev: 'cols', cols: was } }); say(errText('칸 순서를 못 바꿨어요', e)) }) }
   const openRp = (sec?: string) => { if (narrow) setView('panel'); else setLay((l) => ({ ...l, rpOpen: true, rpPin: true })); if (sec) setFocusSec({ sec, n: Date.now() }) }
   // EA · 진행 줄의 «뒤에서 도는 일» 단추 → 오른쪽 패널의 그 절을 편다 · 패널에서 [열기] 를 누르면(좁은 화면) 대화로 돌아온다
   const openRpRef = useRef(openRp); openRpRef.current = openRp
@@ -1097,6 +1118,7 @@ function Main() {
       if (hit('b')) { e.preventDefault(); setLay((l) => ({ ...l, sbOpen: !l.sbOpen })); return }
       if (hit('b', true)) { e.preventDefault(); setLay((l) => ({ ...l, rpOpen: !l.rpOpen })); return }
       if (hit('d', true) && bot) { e.preventDefault(); setDocOpen((d) => ({ ...d, [bot.id]: !d[bot.id] })); return }
+      if (hit('e') && (e.metaKey || !/Mac/.test(navigator.platform)) && bot && !dayOn && !peerId) { e.preventDefault(); void newDocRef.current(); return }   // ⚠ 맥의 ⌃E 는 «줄 끝으로» 다 — 가로채지 않는다
       if (hit(',')) { e.preventDefault(); setModal('settings'); return }
       if (hit('/') || key === '?') { e.preventDefault(); setModal((m) => (m === 'keys' ? null : 'keys')); return }
       // ⌘K — 검색 (2026-10-02 Dave · 시안 A). 폴더 고르기는 ⌘⇧N 에 남는다
@@ -1159,7 +1181,7 @@ function Main() {
   /** DY · 다른 폴더의 문서 — 그 폴더로 간 다음 문서 칸에 연다(맥락 상황판과 같은 길) */
   const openDocAt = (b: string, rel: string) => { go(b); setCtxDoc({ botId: b, rel }) }
   const homeEl = <Home onFind={openFind} onToday={openToday} todayN={today.d ? leftCount(today.d.todos) : 0} openCtx={openCtx} onPeer={openPeer} rows={rows} bot={bot} go={go} setModal={setModal} waiting={waiting} onAsk={(text) => { go('orch'); if (text) setSendReq({ botId: 'orch', text, n: Date.now() }); else setFocusReq(Date.now()) }} say={say} railSort={railSort} setRailSort={setRailSort} prefetch={prefetch} />
-  const sidebarEl = <div className="col side left" style={{ width: stage === 'wide' ? fit.sb : undefined }}>
+  const sidebarEl = <div className="col side left" style={{ width: stage === 'wide' ? fit.f : undefined }}>
         <div className="hdr"><FolderBot color="#e08850" size={16} mood={waiting ? 'wait' : 'idle'} mono /><span className="ttl">Folder Bot</span><span className="sp" /><AskChip go={go} /><div className="acts"><button className="ib" onClick={closeSb} title="목록 접기 (⌘B)"><Icon n="panel" size={14} /></button></div></div>
         <div className="td-top" style={{ padding: '8px 8px 0' }}>
           {/* 🔴 검색은 맨 위 (2026-10-02 Dave · 시안 A). «알림»·«세션 정리»(10/16) · «설정»(11/14 A안) 줄은 목록 아래 숫자 줄의 칸이 됐다.
@@ -1200,7 +1222,7 @@ function Main() {
             {sec === '관제' ? <BridgeRail active={peerId} onOpen={openPeer} /> : null}
           </div>)}
         </div>
-        {hovRow ? <HoverCard b={hovRow.b} sum={hovRow.sum} top={hov!.top} left={fit.sb + 6} /> : null}
+        {hovRow ? <HoverCard b={hovRow.b} sum={hovRow.sum} top={hov!.top} left={s.cols.indexOf('f') < 2 ? colX('f') + fit.f + 6 : colX('f') - 306} /> : null}
         {/* 레일 우클릭 — **지우기 · 은퇴** (2026-09-13 Dave 정정).
             🔴 **«지우기» 는 폴더를 지우지 않는다 — 에이전트 연결을 끊어 레일에서 덜어낼 뿐이다**
                (Dave: *«실제 폴더를 삭제하는게 아니라 에이전트 연동 삭제라는 뜻이야. 즉 좌측에서 덜어내는거지»*).
@@ -1226,7 +1248,7 @@ function Main() {
         </div>
       </div>
   /** 왼쪽 칸 — «할 일» 에서는 봇 목록 대신 할 일 목록. 폰은 홈이 그대로 선다(목록은 «할 일» 의 첫 장) */
-  const leftEl = todoOn ? <TodoRail c={tasks} list={hash.todo} open={(k) => openTodo(k)} go={go} say={say} width={stage === 'wide' ? fit.sb : undefined} onCollapse={closeSb} onBots={() => go(botId)} /> : sidebarEl
+  const leftEl = todoOn ? <TodoRail c={tasks} list={hash.todo} open={(k) => openTodo(k)} go={go} say={say} width={stage === 'wide' ? fit.f : undefined} onCollapse={closeSb} onBots={() => go(botId)} /> : sidebarEl
   const stripEl = <div className="strip left" onClick={(e) => { if (mid && e.target === e.currentTarget) setView('list') }}><button className="ib" onClick={openSb} title={mid ? '봇 목록 (덮여서 열림)' : '목록 펼치기 (⌘B)'}><Icon n="panel" size={14} /></button><div className="gap" />
         <button className={`ib ${todayOn ? 'on' : ''}`} onClick={openToday} aria-label="오늘"><Icon n="sun" size={14} />{today.d && leftCount(today.d.todos) ? <span className="bd">{leftCount(today.d.todos)}</span> : null}<span className="fly"><b>오늘</b><span>{today.d ? `남은 일 ${leftCount(today.d.todos)}` : ''}</span></span></button>
         <button className={`ib ${todoOn ? 'on' : ''}`} onClick={() => openTodo()} aria-label="할 일"><Icon n="task" size={14} /><span className="fly"><b>할 일</b><span>모든 폴더 · 시간표</span></span></button>
@@ -1235,7 +1257,7 @@ function Main() {
         <div className="gap" />
         {stripBots.map(({ b, sum }) => <button key={b.id} className={`bot ${b.id === bot.id && !dayOn ? 'on' : ''} ${sum.unread ? 'unread' : ''}`} onPointerEnter={() => prefetch(b.id)} onPointerDown={() => prefetch(b.id)} onClick={() => go(b.id)}><FolderBot color={b.color} size={17} mood={sum.mood} unread={sum.unread} recent={sum.recent} mono /><span className="fly"><b><Mid s={b.displayName} /></b><span><span className={`dot ${stateDot(sum.state ?? undefined)}`} style={{ marginRight: 5 }} />{sum.text}</span><span className="t3">{b.section} · {fmtTime(sum.t)}</span></span></button>)}
       </div>
-  const docwrapEl = showDoc ? <div className="docwrap" style={{ width: wide || narrow ? undefined : fit.doc, flex: wide ? 3 : 'none', display: 'flex', minWidth: 0 }}><DocPane bot={bot} docs={docs} filesTick={s.filesTick[bot.id]} ov={bot.orchestrator ? undefined : { tick: `${s.filesTick[bot.id] ?? 0}|${sessions.map((x) => (x.state === 'awaiting_input' ? x.id : '')).join('')}|${(s.todos[bot.id] ?? []).map((t) => `${t.line}${t.done ? 1 : 0}${t.proposed ? 1 : 0}${t.due ?? ''}`).join(',')}`, askOn: oref && oref.botId === bot.id ? oref.ref.title : '', onAsk: (r) => { setOref({ botId: bot.id, ref: r }); setFocusReq((n) => n + 1); if (phone) setView('chat') }, onSay: (t) => { setPrefill(t); if (phone) setView('chat') }, go }} onHide={() => setDocOpen((d) => ({ ...d, [bot.id]: false }))} wide={wide} onWide={() => setWide(!wide)} onAttach={(rel) => addAttach({ rel, abs: `${bot.abs}/${rel}` })} say={say} phone={phone} onBack={toList} /></div> : null
+  const docwrapEl = showDoc ? <div className="docwrap" style={{ flex: 1, display: 'flex', minWidth: 0 }}><DocPane fresh={fresh && fresh.botId === bot.id ? fresh.rel : null} onFresh={(rel) => setFresh(rel ? { botId: bot.id, rel } : null)} onNew={() => void newDoc()} bot={bot} docs={docs} filesTick={s.filesTick[bot.id]} ov={bot.orchestrator ? undefined : { tick: `${s.filesTick[bot.id] ?? 0}|${sessions.map((x) => (x.state === 'awaiting_input' ? x.id : '')).join('')}|${(s.todos[bot.id] ?? []).map((t) => `${t.line}${t.done ? 1 : 0}${t.proposed ? 1 : 0}${t.due ?? ''}`).join(',')}`, askOn: oref && oref.botId === bot.id ? oref.ref.title : '', onAsk: (r) => { setOref({ botId: bot.id, ref: r }); setFocusReq((n) => n + 1); if (phone) setView('chat') }, onSay: (t) => { setPrefill(t); if (phone) setView('chat') }, go }} onHide={() => setDocOpen((d) => ({ ...d, [bot.id]: false }))} wide={wide} onWide={() => setWide(!wide)} onAttach={(rel) => addAttach({ rel, abs: `${bot.abs}/${rel}` })} say={say} phone={phone} onBack={toList} /></div> : null
   /**
    * AD · **문서 탭은 비어 있어도 눌린다** (2026-09-23 Dave: *«문서가 없을 때 누르면 그냥 빈 문서 보여 주면 돼»*).
    *    종전에는 `disabled` 라 손가락이 아무 반응도 못 받았다 — 흐린 단추는 «고장» 으로 읽힌다.
@@ -1244,10 +1266,11 @@ function Main() {
     <div className="pane" style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
       <div className="hdr">{phone ? <button className="rb glassb" onClick={toList} title="봇 목록"><Icon n="list" size={20} /></button> : null}<span className="ttl">문서</span><span className="sp" /></div>
       <div className="empty" style={{ flex: 1 }}><FolderBot color={bot.color} size={40} mood="idle" /><div>연 문서가 없어요.<br /><span style={{ color: 'var(--t3)' }}>아래 <b>폴더</b> 탭에서 파일을 누르면 여기에 열려요.</span></div>
+        <button className="btn" data-newdoc onClick={() => void newDoc()}>새 문서</button>
         <button className="btn" onClick={() => { setPanelTab('files'); setView('panel') }}>폴더 열기</button></div>
     </div>
   </div>
-  const rpwrapEl = <div className="rpwrap" style={{ width: narrow ? '100%' : fit.rp, flex: 'none', display: 'flex', minWidth: 0 }}>{peerId ? <BridgeSide peerId={peerId} go={go} phone={phone} onBack={() => setView('chat')} onCollapse={closeRp} /> : todayOn ? <TodaySide c={today} n={note} go={go} say={say} openDoc={openDocAt} onCollapse={closeRp} /> : <Panel bot={bot} sessions={sessions} sessionId={sessionId} go={go} onOverview={() => openDoc(OVERVIEW_REL, true)} onOpenFile={(rel, pin) => openInDocPane(rel, { pin })} onTalk={(t) => { setPrefill(t); if (phone) setView('chat') }} onTodo={(t) => { setTodoReq({ botId: bot.id, item: t, n: Date.now() }); if (phone) setView('chat') }} onAttach={(rel, dir) => addAttach({ rel, abs: `${bot.abs}/${rel}`, dir })} onStartAt={startAt} touched={touched} filesTick={s.filesTick[bot.id]} onCollapse={closeRp} focusSec={focusSec} say={say} refresh={refresh} activeDoc={showDoc ? docs.active : null} phone={phone} onBack={toList} only={phone ? panelTab : undefined} />}</div>
+  const rpwrapEl = <div className="rpwrap" style={{ width: narrow ? '100%' : fit.t, flex: 'none', display: 'flex', minWidth: 0 }}>{peerId ? <BridgeSide peerId={peerId} go={go} phone={phone} onBack={() => setView('chat')} onCollapse={closeRp} /> : todayOn ? <TodaySide c={today} n={note} go={go} say={say} openDoc={openDocAt} onCollapse={closeRp} /> : <Panel bot={bot} sessions={sessions} sessionId={sessionId} go={go} onOverview={() => openDoc(OVERVIEW_REL, true)} onOpenFile={(rel, pin) => openInDocPane(rel, { pin })} onTalk={(t) => { setPrefill(t); if (phone) setView('chat') }} onTodo={(t) => { setTodoReq({ botId: bot.id, item: t, n: Date.now() }); if (phone) setView('chat') }} onAttach={(rel, dir) => addAttach({ rel, abs: `${bot.abs}/${rel}`, dir })} onStartAt={startAt} touched={touched} filesTick={s.filesTick[bot.id]} onCollapse={closeRp} focusSec={focusSec} say={say} refresh={refresh} activeDoc={showDoc ? docs.active : null} phone={phone} onBack={toList} only={phone ? panelTab : undefined} />}</div>
   const stripRightEl = peerId ? <div className="strip right"><button className="ib" onClick={() => openRp()} title="세션 · 편지함 펼치기 (⌘⇧B)"><Icon n="panelr" size={14} /></button></div> : todayOn ? <div className="strip right"><button className="ib" onClick={() => openRp()} title="오늘 노트 · 고른 일 펼치기 (⌘⇧B)"><Icon n="panelr" size={14} /></button></div> : <div className="strip right"><button className="ib" onClick={() => openRp()} title="패널 펼치기 (⌘⇧B)"><Icon n="panelr" size={14} /></button>
     {/* S-3 · 패널을 접어 둬도 **새 세션 +** 는 우측 상단에 남는다 (2026-09-21 Dave: «상시 노출») — 펼친 패널 「세션」 줄의 + 와 같은 일 */}
     <button className="ib nsb" onClick={() => void newSession()} title="새 세션 (⌘N)"><Icon n="plus" size={14} /><span className="fly"><b>새 세션</b><span>이 폴더에서</span></span></button><div className="gap" />
@@ -1258,21 +1281,29 @@ function Main() {
   return <div className={`app ${isDesktop ? 'desktop' : ''} ${phone ? 'phone' : ''} ${mid ? 'smid' : ''} ${kb ? 'kb' : ''} ${drag === 'x' ? 'dragx' : ''} ${phone && !tabsHere ? 'notabs' : ''} ${present ? 'present' : ''}`} data-view={view === 'doc' && !showDoc && !phone ? 'panel' : view} data-nav={`${nav.stack.join('>')}${nav.fwd.length ? ' |' + [...nav.fwd].reverse().join('>') : ''}`}>
     {s.online === 'off' ? <div className="offline">{s.hostName || '메인'} 와 다시 연결하는 중…</div> : null}
     {s.auth.verdict === 'unreadable' || s.auth.verdict === 'loggedout' ? <div className="banner"><span className="dot wait" /><span><b>{s.hostName} 에서 Claude 로그인이 필요해요.</b> 메인에서 <span className="mono">claude</span> → <span className="mono">/login</span>, 또는 설정 › Claude 토큰. 보낸 지시는 대기열에 두었다가 복구되면 이어서 해요.</span><span style={{ marginLeft: 'auto' }} /><button className="btn" onClick={() => api('/auth/refresh', { body: {} }).then(refresh)}>다시 확인</button></div> : null}
-    <div className={`cols ${dragSide ? 'dragging' : ''}`} ref={colsRef} onPointerDown={swDown} onPointerMove={swMove} onPointerUp={swUp} onPointerCancel={swCancel}>
+    <div className={`cols ${dragSide ? 'dragging' : ''} ${stage === 'wide' ? 'ord' : ''}`} data-cols={s.cols} data-flex={stage === 'wide' ? flexK : undefined} data-lit={stage === 'wide' && firstOpen ? shownCols[0] : undefined} data-lit2={stage === 'wide' && !firstOpen ? shownCols[1] : undefined} data-tside={shownCols.indexOf('t') < shownCols.indexOf('c') ? 'l' : 'r'} data-fside={shownCols.indexOf('f') < shownCols.indexOf('c') ? 'l' : 'r'} style={stage === 'wide' ? { ...orderVars(s.cols), '--cw': `${fit.c}px` } as React.CSSProperties : undefined} ref={colsRef} onPointerDown={swDown} onPointerMove={swMove} onPointerUp={swUp} onPointerCancel={swCancel}>
       {/* ── 왼쪽 (폰은 홈 화면) ── */}
       {/* H-1 · 넓음: 이름 있는 레일 또는 아이콘 띠(접었을 때) · 중간: 아이콘 띠(52px)만, 레일은 서랍으로 · 좁음: 아무것도 없음(☰ · 쓸기) */}
       {stage === 'wide' ? (sbOpen ? leftEl : stripEl) : mid ? stripEl : null}
-      {stage === 'wide' ? <div className="divx" onPointerDown={sbOpen ? dragX('sb', 1) : undefined} onDoubleClick={() => setLay({ ...lay, sb: DEF.sb, sbOpen: true, sbPin: true })} /> : null}
 
       {/* ── 채팅 ── */}
       {peerId ? <BridgeThread peerId={peerId} go={go} say={say} phone={phone} onBack={toList} onSide={narrow || !rpOpen ? () => openRp() : undefined} /> : todayOn ? <TodayView c={today} n={note} onFind={() => openFind()} go={go} say={say} phone={phone} side={stage === 'wide' && rpOpen} onList={narrow ? toList : undefined} onTodo={openTodo} openDoc={openDocAt} /> : todoOn ? <TodoPage c={tasks} go={go} say={say} phone={phone} list={hash.todo} time={hash.tm === '1'} open={openTodo} onList={narrow ? toList : undefined} onGive={giveTodo} openDoc={openDocAt} /> : <Chat bot={bot} go={go} oref={oref && oref.botId === bot.id ? oref.ref : null} onOref={(r) => setOref(r ? { botId: bot.id, ref: r } : null)} sessions={sessions} cur={cur} items={items} loaded={!!sessionId && !!s.chats[sessionId]} phase={phase} ghost={phase === 'fade' ? ghost ?? undefined : undefined} pending={pending} prefill={prefill} onPrefilled={() => setPrefill('')} todoReq={todoReq} onTodoReq={() => setTodoReq(null)} sendReq={sendReq} onSendReq={() => setSendReq(null)} attachReq={attachReq} onAttached={() => setAttachReq([])} focusReq={focusReq} cardFocusReq={cardFocusReq} onSession={(sid) => go(bot.id, sid)} onFile={(rel, pin) => openInDocPane(rel, { pin })} docBadge={docs.tabs.length} docTabs={docs.tabs.map((t) => t.rel)} docOn={showDoc} onDocToggle={() => setDocOpen((d) => ({ ...d, [bot.id]: !d[bot.id] }))} say={say} refreshAll={refresh} collapsed={!phone && wide && showDoc} onUncollapse={() => setWide(false)} phone={phone} onBack={toList} onPanel={() => setView('panel')} newSession={newSession} filesTick={s.filesTick[bot.id]} queue={queueFor(sessionId)} onQueue={(f) => { if (sessionId) onQueue(sessionId, f) }} onReveal={reveal} />}
 
       {/* ── 문서 열 (넓음만 흐름 안 · 중간·좁음은 오른쪽 서랍) ── */}
-      {stage === 'wide' && showDoc && !peerId && !dayOn ? <><div className="divx" onPointerDown={dragX('doc', -1)} onDoubleClick={() => setLay({ ...lay, doc: DEF.doc })} />{docwrapEl}</> : null}
+      {stage === 'wide' && docOn ? docwrapEl : null}
 
       {/* ── 오른쪽 (넓음만 흐름 안) ── */}
-      {stage === 'wide' && !todoOn ? <div className="divx" onPointerDown={rpOpen ? dragX('rp', -1) : undefined} onDoubleClick={() => setLay({ ...lay, rp: DEF.rp, rpOpen: true, rpPin: true })} /> : null}
       {stage === 'wide' && !todoOn ? (rpOpen ? rpwrapEl : stripRightEl) : null}
+
+      {/* ── UN · 칸 사이 선과 손잡이 — 칸의 DOM 차례는 늘 같고 `order` 로만 자리를 바꾼다(칸이 다시 만들어지지 않는다) ── */}
+      {stage === 'wide' ? colDivs(s.cols, shownCols.join(''), flexK).map((d) => {
+        const shut = (d.k === 'f' && !sbOpen) || (d.k === 't' && !rpOpen) || (d.k === 'c' && wide); const cap = fit[d.k] + Math.max(0, fit[flexK] - COL_MIN[flexK])
+        return <div key={d.id} className="divx" data-div={d.id} role="separator" aria-orientation="vertical" aria-label="칸 폭 바꾸기 — ← → 키" tabIndex={shut ? -1 : 0} style={{ order: d.order }} onPointerDown={shut ? undefined : dragX(d.k, d.dir)}
+          onKeyDown={shut ? undefined : (e) => { if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return; e.preventDefault(); setColW(d.k, Math.max(COL_MIN[d.k], fit[d.k] + (e.key === 'ArrowLeft' ? -24 : 24) * d.dir), cap) }}
+          onDoubleClick={() => setLay((l) => ({ ...l, [LAYK[d.k]]: DEF[LAYK[d.k]], ...(d.k === 'f' ? { sbOpen: true, sbPin: true } : d.k === 't' ? { rpOpen: true, rpPin: true } : {}) }))} />
+      }) : null}
+      {stage === 'wide' && !present ? shownCols.map((k) => <div key={`g${k}`} className="cgrip" data-k={k} style={{ order: s.cols.indexOf(k) * 2 }}>
+        <button style={{ right: fit[k] / 2 }} title="끌어서 옮기기" aria-label={gripLabel(k)} onPointerDown={(e) => { if (colsRef.current) startColDrag(e, colsRef.current, k, s.cols, saveCols) }} onKeyDown={(e) => keyCol(e, k, s.cols, saveCols)} /></div>) : null}
 
       {/* ── H · 중간·좁음의 서랍 — 채팅을 밀지 않고 덮는다. 끌리는 동안(dragSide) 미리 붙여 손가락을 따라온다 ── */}
       {narrow && (view !== 'chat' || dragSide) ? <div className={`scrim ${view === 'list' ? 'over' : ''}`} ref={scrimRef} onClick={navClose} /> : null}
@@ -1297,11 +1328,15 @@ function Main() {
       </nav> : tabsHere ? (() => {
         const on = tabActive(view, panelTab)
         const todoN = (s.todos[bot.id] ?? []).filter((t) => !t.done).length
+        // UN · 탭 차례 = 칸 순서(설정 › 일반 › 칸 순서)
+        const tabs = {
+          chat: <button key="chat" className={`tb ${on === 'chat' ? 'on' : ''}`} data-tab="chat" onClick={chatTab}><Icon n="chat" size={19} /><span>채팅</span></button>,
+          doc: <button key="doc" className={`tb ${on === 'doc' ? 'on' : ''} ${docs.tabs.length ? '' : 'dim'}`} data-tab="doc" onClick={() => setView('doc')}><Icon n="doc" size={19} />{docs.tabs.length ? <span className="bd">{docs.tabs.length}</span> : null}<span>문서</span></button>,
+          todo: <button key="todo" className={`tb ${on === 'todo' ? 'on' : ''}`} data-tab="todo" onClick={() => { setPanelTab('todo'); setView('panel') }}><Icon n="check" size={19} />{todoN ? <span className="bd">{todoN}</span> : null}<span>{bot.orchestrator ? 'Inbox' : '할 일'}</span></button>,
+          files: <button key="files" className={`tb ${on === 'files' ? 'on' : ''}`} data-tab="files" onClick={() => { setPanelTab('files'); setView('panel') }}><Icon n="folder" size={19} /><span>폴더</span></button>
+        }
         return <nav className="tabbar">
-          <button className={`tb ${on === 'chat' ? 'on' : ''}`} data-tab="chat" onClick={chatTab}><Icon n="chat" size={19} /><span>채팅</span></button>
-          <button className={`tb ${on === 'doc' ? 'on' : ''} ${docs.tabs.length ? '' : 'dim'}`} data-tab="doc" onClick={() => setView('doc')}><Icon n="doc" size={19} />{docs.tabs.length ? <span className="bd">{docs.tabs.length}</span> : null}<span>문서</span></button>
-          <button className={`tb ${on === 'todo' ? 'on' : ''}`} data-tab="todo" onClick={() => { setPanelTab('todo'); setView('panel') }}><Icon n="check" size={19} />{todoN ? <span className="bd">{todoN}</span> : null}<span>{bot.orchestrator ? 'Inbox' : '할 일'}</span></button>
-          <button className={`tb ${on === 'files' ? 'on' : ''}`} data-tab="files" onClick={() => { setPanelTab('files'); setView('panel') }}><Icon n="folder" size={19} /><span>폴더</span></button>
+          {tabOrder(s.cols).map((t) => tabs[t])}
         </nav>
       })() : null}
     </div>

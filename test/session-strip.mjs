@@ -128,7 +128,7 @@ export async function sessionStrip({ br, check, port = 7483, shots = '' }) {
       const v = await strip()
       must(v && v.h === 34 && v.sw <= v.cw && v.docSw <= v.vw && v.on && v.on.l >= v.l && v.on.r <= v.r, '좁은 줄 ' + JSON.stringify(v))
       if (shots) await pg.screenshot({ path: join(shots, 'strip-5-좁음-desktop.png') })
-      await pg.setViewportSize({ width: 1440, height: 900 }); await wait(400)
+      await pg.setViewportSize({ width: 1680, height: 900 }); await wait(400) // 1440 은 옆 칸 둘이 서서 채팅이 860 — 900 창(848)과 거의 같다
       const w = await strip(); must(w.tabs.length > v.tabs.length, `넓히면 탭이 더 서야 한다 ${v.tabs.length} → ${w.tabs.length}`)
       must(!perrs.length, '화면 오류 ' + perrs.join(' | '))
     })

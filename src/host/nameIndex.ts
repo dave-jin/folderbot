@@ -21,20 +21,21 @@ export const TTL_MS = 60_000
 const DEPTH = 8
 const LIMIT = 5
 
-type Table = Map<string, string[]>
+/** `md` — md 파일 전부(이름당 5개로 자르지 않는다 · readme 만 97개다). 인용 `@` 가 쓴다 */
+class Table extends Map<string, string[]> { md: string[] = [] }
 interface Entry { gen: number; at: number; table?: Table; building?: Promise<Table>; buildGen?: number }
 
 const key = (name: string) => name.normalize('NFC').toLowerCase()
 
 /** 한 바탕 폴더를 비동기로 훑어 표를 만든다. 순서는 종전 동기 훑기와 같은 깊이 우선 */
 export async function buildTable(base: string, depth = DEPTH): Promise<Table> {
-  const table: Table = new Map()
+  const table = new Table()
   const walk = async (dir: string, d: number): Promise<void> => {
     if (d < 0) return
     let ents; try { ents = await readdir(dir, { withFileTypes: true }) } catch { return }
     for (const e of ents) {
       if (e.isDirectory()) { if (!SKIP_DIRS.has(e.name) && !e.name.startsWith('.')) await walk(join(dir, e.name), d - 1) }
-      else { const k = key(e.name); const list = table.get(k); if (!list) table.set(k, [join(dir, e.name)]); else if (list.length < LIMIT) list.push(join(dir, e.name)) }
+      else { const k = key(e.name); if (k.endsWith('.md')) table.md.push(join(dir, e.name)); const list = table.get(k); if (!list) table.set(k, [join(dir, e.name)]); else if (list.length < LIMIT) list.push(join(dir, e.name)) }
     }
   }
   await walk(base, depth)
@@ -72,6 +73,8 @@ export class NameIndex {
     for (const [k, l] of await this.table(base)) { if (!k.endsWith('.md') || !k.includes(w)) continue; out.push(...l); if (out.length >= max) break }
     return out
   }
+  /** 바탕 폴더 아래 md 파일 전부(절대 경로) */
+  async mds(base: string): Promise<string[]> { return (await this.table(base)).md }
   /** 바탕 폴더 아래에서 이 이름인 파일들(절대 경로 · 앞 5개) */
   async find(base: string, name: string): Promise<string[]> {
     return (await this.table(base)).get(key(name)) ?? []

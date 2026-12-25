@@ -35,7 +35,7 @@ const open = async (re) => {
 const docW = () => pg.evaluate(() => Math.round(document.querySelector('.docwrap')?.getBoundingClientRect().width ?? -1))
 // 문서 창 바로 앞 분할선 — 끌어서 오른쪽(문서 창 쪽)으로 dx 만큼, steps 번에 나눠 옮긴다
 const drag = async (dx, steps) => {
-  const h = await pg.evaluate(() => { const d = document.querySelector('.docwrap'); const v = d?.previousElementSibling; if (!v || !v.classList.contains('divx')) return null; const r = v.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 } })
+  const h = await pg.evaluate(() => { const d = document.querySelector('.docwrap'); const v = d && document.querySelector('.divx[data-div$="d"]'); if (!v) return null; /* UN · 문서 왼쪽에 선 선 */ const r = v.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 } })
   if (!h) throw new Error("문서 창 분할선을 못 찾음 " + JSON.stringify(await pg.evaluate(() => ({ doc: !!document.querySelector(".docwrap"), cols: [...document.querySelector(".cols").children].map((e) => e.className) }))))
   const w0 = await docW()
   await pg.mouse.move(h.x, h.y); await pg.mouse.down()

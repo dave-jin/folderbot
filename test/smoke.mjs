@@ -2185,7 +2185,7 @@ try {
           await pg.keyboard.press('Meta+0'); await wait(120); if ((await pct()) !== 100) fail('M-1: ⌘0 은 원본 100%')
           await pg.keyboard.press('Meta+9'); await wait(120); if ((await pct()) !== p0) fail('M-1: ⌘9 는 맞춤')
           // 트랙패드 핀치 = ctrl+휠 · 기준점은 커서 — 커서 아래 그림 점이 그대로다
-          const anchorTest = await pg.evaluate(() => { const box = document.querySelector('.docwrap .imgv'); const im = box.querySelector('img'); const r = box.getBoundingClientRect(); const px = r.width / 2 - 60, py = r.height / 2 - 40; /* 그림 위의 점이어야 한다 — 빈 곳은 가운데 맞춤이 이긴다 */ const at = () => { const m = new DOMMatrixReadOnly(getComputedStyle(im).transform); return { s: m.a, x: m.e, y: m.f } }; const b = at(); const ub = (px - b.x) / b.s, vb = (py - b.y) / b.s; box.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, ctrlKey: true, clientX: r.left + px, clientY: r.top + py, bubbles: true, cancelable: true })); return new Promise((res) => setTimeout(() => { const a = at(); res({ before: b.s, after: a.s, dx: Math.abs(a.x + ub * a.s - px), dy: Math.abs(a.y + vb * a.s - py) }) }, 120)) })
+          const anchorTest = await pg.evaluate(() => { const box = document.querySelector('.docwrap .imgv'); const im = box.querySelector('img'); const r = box.getBoundingClientRect(); const px = Math.round(r.width / 2) - 60 - (r.left % 1), py = Math.round(r.height / 2) - 40 - (r.top % 1); /* 휠 이벤트의 좌표는 정수로 잘린다 — 반 픽셀을 주면 배율만큼 어긋나 보인다 */ /* 그림 위의 점이어야 한다 — 빈 곳은 가운데 맞춤이 이긴다 */ const at = () => { const m = new DOMMatrixReadOnly(getComputedStyle(im).transform); return { s: m.a, x: m.e, y: m.f } }; const b = at(); const ub = (px - b.x) / b.s, vb = (py - b.y) / b.s; box.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, ctrlKey: true, clientX: r.left + px, clientY: r.top + py, bubbles: true, cancelable: true })); return new Promise((res) => setTimeout(() => { const a = at(); res({ before: b.s, after: a.s, dx: Math.abs(a.x + ub * a.s - px), dy: Math.abs(a.y + vb * a.s - py) }) }, 120)) })
           if (!(anchorTest.after > anchorTest.before) || anchorTest.dx > 1 || anchorTest.dy > 1) fail('M-1: ctrl+휠 확대의 기준점이 커서가 아니다 ' + JSON.stringify(anchorTest))
           if (!(await pg.$('.docwrap .imgv[data-consume-x]'))) fail('M-1: 확대 상태면 data-consume-x 가 있어야 한다(H 서랍 양보)')
           // 터치 핀치 — 두 손가락 벌리기 → 커짐 · 더블탭 → 맞춤으로 돌아옴
@@ -6525,7 +6525,7 @@ try {
           const mtx = await pg.textContent('.menu.ctx')
           // ⚠ 「Finder에서 열기」는 **원격에서도** 있어야 한다 — 여는 주체가 호스트일 뿐 없는 기능이 아니다
           //    (2026-09-14 Dave: «폴더에서 우클릭 메뉴에 finder에서 보기가 없네»)
-          for (const want of ['첨부로 보내기', '파일 복사', '이름 바꾸기', '새 노트', '새 폴더', '복제', 'Finder에서 열기', '휴지통으로']) if (!(mtx ?? '').includes(want)) fail(`파일 메뉴에 «${want}» 가 없다 · ` + mtx)
+          for (const want of ['첨부로 보내기', '파일 복사', '이름 바꾸기', '새 문서', '새 폴더', '복제', 'Finder에서 열기', '휴지통으로']) if (!(mtx ?? '').includes(want)) fail(`파일 메뉴에 «${want}» 가 없다 · ` + mtx)
           await pg.keyboard.press('Escape'); await wait(200)
           // 폴더 줄에서도 같다 — 종전에는 파일에만 있고 폴더에는 없는 것처럼 보였다
           await seeRow('.panel .secb button.trow.dir')

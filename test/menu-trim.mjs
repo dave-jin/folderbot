@@ -34,8 +34,8 @@ const ctxMenu = async (pg, rel) => {
   const r = await names(pg); await pg.keyboard.press('Escape'); if (!(await until(async () => !(await pg.$('.menu.ctx')), 1500))) { await pg.mouse.click(5, 5); await wait(200) }
   return r
 }
-const FILE = ['첨부로 보내기', 'Finder에서 열기', '파일 복사', '이름 바꾸기', '복제', '새 노트', '새 폴더', '휴지통으로']
-const DIR = ['이 하위 폴더로 새 봇 시작', '폴더째 첨부', 'Finder에서 열기', '폴더 복사', '이름 바꾸기', '복제', '새 노트', '새 폴더', '휴지통으로']
+const FILE = ['첨부로 보내기', 'Finder에서 열기', '파일 복사', '이름 바꾸기', '복제', '새 문서', '새 폴더', '휴지통으로']
+const DIR = ['이 하위 폴더로 새 봇 시작', '폴더째 첨부', 'Finder에서 열기', '폴더 복사', '이름 바꾸기', '복제', '새 문서', '새 폴더', '휴지통으로']
 try {
   // ── 데스크톱 ──
   const pg = await br.newPage({ viewport: { width: 1500, height: 900 } }); const errs = []; pg.on('pageerror', (e) => errs.push(e.message))

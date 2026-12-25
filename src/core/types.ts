@@ -357,6 +357,8 @@ export type Frame =
   | { ev: 'draft'; botId: string; sid: string; draft: Draft | null; by: string }
   /** FT · 집중 타이머가 바뀌었다(시작 · 멈춤 · 끝 · 고르기 · 쉬기 끝) — null 이면 꺼졌다. 재접속 때는 `/api/state` 의 `focus` 로 맞춘다 */
   | { ev: 'focus'; focus: FocusTimer | null }
+  /** UN · 칸 순서가 바뀌었다 — 다른 기기도 바로 따른다 */
+  | { ev: 'cols'; cols: string }
   /** DY · «오늘» 이 바뀌었다(Inbox 할 일 · 습관 · 캘린더) — 값은 안 싣는다. 화면이 `/api/today` 를 다시 읽는다 */
   | { ev: 'today' }
 

@@ -51,7 +51,7 @@ try {
     window.folderbotDesktop = { macs: { list: async () => macs, onChange: () => () => {}, switchTo: () => {}, manage: () => { window.__managed++ } } }
   })
   await pg.goto(base + `/#bot=${bot.id}`); await pg.waitForSelector('.panel .trow[data-rel="가.md"]', { timeout: 15000 }); await wait(500)
-  same('파일 머리', await heads(pg, '파일'), ['정렬', '이름으로 거르기 (⌘F)', '모두 접기'])
+  same('파일 머리', await heads(pg, '파일'), ['정렬', '이름으로 거르기 (⌘F)', '새 문서', '모두 접기'])
   await pg.hover('.panel .sech:has-text("파일")'); await pg.click('.panel .sech .ib[title="정렬"]'); await wait(250); same('정렬 메뉴가 화면 안에서 눌린다', await sortOk(pg), true)
   await pg.click('.panel .sech .ib[title="정렬"]'); await wait(200); same('정렬을 다시 누르면 닫힌다', await pg.$$eval('.menu', (l) => l.length), 0)
   same('할 일 머리', await heads(pg, '할 일'), ['새 할 일', '이름으로 거르기', 'todo.md 를 열어 원문 고치기'])
@@ -105,7 +105,7 @@ try {
   await ph.evaluate(() => document.body.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', bubbles: true }))); await wait(200)
   same('빈 곳을 만지면 닫힌다', await ph.$$eval('.menu', (l) => l.length), 0)
   await ph.locator('[data-tab="files"]').tap(); await ph.waitForSelector('.panel .trow[data-rel="가.md"]', { timeout: 8000 }); await wait(400)
-  same('폰 파일 머리', await heads(ph, '파일'), ['정렬', '이름으로 거르기 (⌘F)', '모두 접기'])
+  same('폰 파일 머리', await heads(ph, '파일'), ['정렬', '이름으로 거르기 (⌘F)', '새 문서', '모두 접기'])
   same('폰 머리 단추는 모두 보이고 손가락 크기', await ph.$$eval('.panel .sech .tools .ib', (l) => l.every((e) => { const r = e.getBoundingClientRect(); return getComputedStyle(e).opacity === '1' && r.width >= 34 && r.right <= innerWidth })), true)
   await ph.locator('.panel .sech .ib[title="정렬"]').tap(); await wait(250)
   same('폰 정렬 메뉴가 화면 안에서 눌린다', await sortOk(ph), true); await ph.screenshot({ path: 'test/tmp/menu-audit-phone-sort.png' }).catch(() => {})

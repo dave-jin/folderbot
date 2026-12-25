@@ -1,3 +1,5 @@
+import { readCols } from '../core/columns'
+import { citeText, rankCites } from '../core/cite'
 import type { StemOp } from '../core/linkMap'
 import { homeShort, manifestFor, titleIn } from '../core/homeName'
 import { createHash } from 'node:crypto'
@@ -620,7 +622,7 @@ export class Gateway {
     }
     if (p === '/api/state') {
       const tn = await tailnetInfoCached()
-      return json(200, { homeName: h.cfg.homeName ?? '', version: h.version, root: reg.root, rules: reg.rules, rulesInstalled: reg.rulesInstalled(), bots: reg.bots(), candidates: reg.candidates(), auth: h.auth, inbox: reg.inboxItems().length, notifications: h.notifier.events.slice(0, 100) /* CJ · 알림 칸 숫자 = 알림 창(100)과 같은 창 — 50 이면 칸이 덜 셌다 */, vapidPublic: h.notifier.vapidPublic(), tailnet: tn, addrs: this.addrs, port: h.cfg.port, devices: h.cfg.devices.filter((d) => d.name !== LOCAL_DEVICE).map((d) => ({ id: d.id, name: d.name, lastSeen: d.lastSeen })), sessionsByBot: Object.fromEntries(reg.bots().map((b) => [b.id, h.sessions.list(b.id)])), quiet: h.cfg.quiet ?? { from: '23:00', to: '07:00' }, defaults: { model: h.cfg.defaultModel ?? '', effort: h.cfg.defaultEffort ?? '', permissionMode: h.cfg.defaultPermissionMode ?? 'default', idleMinutes: h.cfg.idleMinutes ?? 60, approvalTimeoutMinutes: approvalTimeoutMin(h.cfg.approvalTimeoutMinutes), codex: { model: h.cfg.defaultCodexModel ?? '', effort: h.cfg.defaultCodexEffort ?? '', sandbox: h.cfg.codexSandbox ?? 'read-only', auth: codexAuth(h.cfg.openaiApiKey) } }, hostName: h.hostName(), device: { id: who.id, name: who.main ? h.hostName() : who.device, main: who.main }, focus: h.focus.get() })
+      return json(200, { cols: readCols(h.cfg.cols), homeName: h.cfg.homeName ?? '', version: h.version, root: reg.root, rules: reg.rules, rulesInstalled: reg.rulesInstalled(), bots: reg.bots(), candidates: reg.candidates(), auth: h.auth, inbox: reg.inboxItems().length, notifications: h.notifier.events.slice(0, 100) /* CJ · 알림 칸 숫자 = 알림 창(100)과 같은 창 — 50 이면 칸이 덜 셌다 */, vapidPublic: h.notifier.vapidPublic(), tailnet: tn, addrs: this.addrs, port: h.cfg.port, devices: h.cfg.devices.filter((d) => d.name !== LOCAL_DEVICE).map((d) => ({ id: d.id, name: d.name, lastSeen: d.lastSeen })), sessionsByBot: Object.fromEntries(reg.bots().map((b) => [b.id, h.sessions.list(b.id)])), quiet: h.cfg.quiet ?? { from: '23:00', to: '07:00' }, defaults: { model: h.cfg.defaultModel ?? '', effort: h.cfg.defaultEffort ?? '', permissionMode: h.cfg.defaultPermissionMode ?? 'default', idleMinutes: h.cfg.idleMinutes ?? 60, approvalTimeoutMinutes: approvalTimeoutMin(h.cfg.approvalTimeoutMinutes), codex: { model: h.cfg.defaultCodexModel ?? '', effort: h.cfg.defaultCodexEffort ?? '', sandbox: h.cfg.codexSandbox ?? 'read-only', auth: codexAuth(h.cfg.openaiApiKey) } }, hostName: h.hostName(), device: { id: who.id, name: who.main ? h.hostName() : who.device, main: who.main }, focus: h.focus.get() })
     }
     /**
      * 🔴 **볼트 루트는 앱에서 바꾼다** (2026-09-14 Dave: «지금 현재 기본 볼트 수정이 안되네»).
@@ -802,6 +804,8 @@ export class Gateway {
       return json(200, { auth, codex: codexAuth(h.cfg.openaiApiKey), ...r })
     }
     if (p === '/api/names' && m === 'POST') { const b = await body(); h.setNames({ hostName: b.hostName === undefined ? undefined : String(b.hostName), homeName: b.homeName === undefined ? undefined : String(b.homeName), deviceId: who.id, deviceName: b.deviceName === undefined ? undefined : String(b.deviceName) }); return json(200, { hostName: h.hostName(), device: { id: who.id, name: who.main ? h.hostName() : (h.cfg.devices.find((d) => d.id === who.id)?.name ?? who.device), main: who.main } }) }
+    // UN · 칸 순서 — 어느 기기에서 바꾸든 메인에 하나(docs/PRD.md §4.9)
+    if (p === '/api/cols' && m === 'POST') { const b = await body(); try { return json(200, { cols: h.setCols(b.cols) }) } catch (e) { return json(400, { error: (e as Error).message }) } }
     if (p === '/api/defaults' && m === 'POST') { const b = await body(); h.setDefaults(String(b.model ?? ''), String(b.effort ?? ''), b.agent === 'codex' ? 'codex' : 'claude', b.permissionMode === undefined ? undefined : String(b.permissionMode)); return json(200, { model: h.cfg.defaultModel ?? '', effort: h.cfg.defaultEffort ?? '', permissionMode: h.cfg.defaultPermissionMode ?? 'default' }) }
     // 조용한 시간 — 알림 칸에서 고친다 (2026-09-17). 「확인해 주세요」 는 이 시간에도 통과한다(notify.ts)
     if (p === '/api/quiet' && m === 'POST') { const b = await body(); h.setQuiet(String(b.from ?? ''), String(b.to ?? ''), typeof b.off === 'boolean' ? b.off : undefined); return json(200, h.cfg.quiet) }
@@ -1081,7 +1085,8 @@ export class Gateway {
         const rels = (Array.isArray(b.rels) ? b.rels : []).slice(0, 40).map(String)
         const out: Record<string, { rel: string; dir: boolean; matches?: string[]; out?: boolean; locked?: boolean } | false> = {}
         for (const c of rels) {
-          const tries = c.startsWith('/') || c.startsWith('~/') ? [c] : [join(bot.abs, c), join(reg.root, c)]
+          const at = c.startsWith('/') || c.startsWith('~/') ? [c] : [join(bot.abs, c), join(reg.root, c)]
+          const tries = c.includes('/') && !/\.md$/i.test(c) ? at.flatMap((x) => [x, `${x}.md`]) : at   // UN · 자리까지 적은 인용 `[[2. Area/메일/readme]]` 은 확장자가 없다
           out[c] = false
           for (const t of tries) {
             try {
@@ -1139,6 +1144,11 @@ export class Gateway {
        * ⚠ `.md` 는 **자동으로 붙인다** — 사람이 확장자를 기억하게 하지 않는다. 다른 확장자를 직접 쓰면 그대로 둔다.
        * ⚠ 같은 이름이 있으면 `이름 2`, `이름 3` 으로 비킨다 — 덮어쓰기는 되돌릴 수 없다.
        */
+      /** UN · `@` 로 인용할 문서 고르기 — 이 폴더 → 볼트 → 보관(docs/PRD.md §4.9). 이름 색인에서 찾는다(볼트를 매번 훑지 않는다) */
+      if (sub === 'cite' && m === 'GET') {
+        const all = await h.vaultDocs()
+        return json(200, rankCites(url.searchParams.get('q') ?? '', all, bot.rel, reg.rules.roles.archive).map((c) => ({ name: c.name, dir: c.dir, tier: c.tier, write: citeText(c.vrel, all) })))
+      }
       if (sub === 'new' && m === 'POST') {
         const b = await body()
         const dir = String(b.dir ?? '').replace(/^\/+|\/+$/g, '')
@@ -1150,8 +1160,8 @@ export class Gateway {
         const abs = inBot(bot.abs, rel)
         if (folder) mkdirSync(abs, { recursive: true })
         else { mkdirSync(join(abs, '..'), { recursive: true }); writeFileSync(abs, '') }
-        h.broadcast({ ev: 'files', botId: bot.id })
-        return json(200, { rel })
+        h.names.touch(); h.broadcast({ ev: 'files', botId: bot.id })
+        return json(200, { rel, ...(b.cite && /\.md$/i.test(rel) ? { write: citeText(relative(reg.root, abs), await h.vaultDocs()) } : {}) })
       }
       /** 복제 — 같은 폴더에 «이름 사본». ⛔ 폴더는 통째로(재귀) 복사한다 */
       if (sub === 'copy' && m === 'POST') {

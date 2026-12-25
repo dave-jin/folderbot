@@ -30,8 +30,8 @@ const names = (pg) => pg.$$eval('.tsheet.fmenu button', (l) => l.map((b) => b.te
 const row = (pg, rel) => pg.locator(`.panel .trow[data-rel="${rel}"]`)
 const more = async (pg, rel) => { await row(pg, rel).locator('.frowmore').tap({ timeout: 4000 }); await pg.waitForSelector('.tsheet.fmenu', { timeout: 3000 }); await wait(200) }
 const gone = (pg) => until(async () => !(await pg.$('.tsheet.fmenu')) && !(await pg.$('.backdrop')), 2000)
-const FILE = ['첨부로 보내기', '공유…', '이름 바꾸기', '복제', '새 노트', '새 폴더', '휴지통으로']
-const DIR = ['이 하위 폴더로 새 봇 시작', '폴더째 첨부', '공유…', '이름 바꾸기', '복제', '새 노트', '새 폴더', '휴지통으로']
+const FILE = ['첨부로 보내기', '공유…', '이름 바꾸기', '복제', '새 문서', '새 폴더', '휴지통으로']
+const DIR = ['이 하위 폴더로 새 봇 시작', '폴더째 첨부', '공유…', '이름 바꾸기', '복제', '새 문서', '새 폴더', '휴지통으로']
 const LONG = '회의록_2026-12-04_아주-긴-이름의-최종본-검토용.docx'
 try {
   const ctx = await br.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true })

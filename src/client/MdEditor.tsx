@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { openExternal } from './openSheet'
 import { EditorSelection, EditorState, StateEffect, StateField, Transaction, type Extension, type Range } from '@codemirror/state'
-import { EditorView, Decoration, ViewPlugin, WidgetType, keymap, type DecorationSet } from '@codemirror/view'
+import { EditorView, Decoration, ViewPlugin, WidgetType, keymap, placeholder, type DecorationSet } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { search, searchKeymap } from '@codemirror/search'
 import { markdown, markdownKeymap } from '@codemirror/lang-markdown'
@@ -11,7 +11,7 @@ import { syntaxTree, syntaxHighlighting, defaultHighlightStyle, HighlightStyle }
 import { tags as t } from '@lezer/highlight'
 import { BARE_URL_RE } from '../core/favicon'
 import { GLOBE, faviconNow, onFavicon } from './favicons'
-import { cycleHeading, formatKeymap, selectionBar, setListKind, setWikiFiles, slashMenu, toggleWrap } from './mdFormat'
+import { cycleHeading, formatKeymap, selectionBar, setCite, type CiteApi, setListKind, setWikiFiles, slashMenu, toggleWrap } from './mdFormat'
 import { Icon } from './FolderBot'
 import type { EditorApi } from './jump'
 
@@ -59,11 +59,11 @@ class CheckWidget extends WidgetType {
 
 /** 위키링크 라벨 — 대괄호는 숨기고 글자만 링크로 (Rondo 의 확정 표기) */
 class WikiWidget extends WidgetType {
-  constructor(readonly target: string, readonly open?: (t: string) => void) { super() }
-  eq(o: WikiWidget) { return o.target === this.target }
+  constructor(readonly target: string, readonly label: string, readonly open?: (t: string) => void, readonly look?: (el: HTMLElement) => void) { super() }
+  eq(o: WikiWidget) { return o.target === this.target && o.label === this.label }
   toDOM() {
     const a = document.createElement('span')
-    a.className = 'lp-wiki'; a.textContent = this.target.split('/').pop() ?? this.target; a.title = this.target
+    a.className = 'lp-wiki'; a.textContent = this.label; a.title = this.target; a.dataset.t = this.target; this.look?.(a)   // 있는지 · 다른 폴더인지는 문서 칸이 물어서 단다
     if (this.open) a.onmousedown = (e) => { e.preventDefault(); this.open!(this.target) }
     return a
   }
@@ -719,7 +719,7 @@ const hitField = StateField.define<DecorationSet>({
   provide: (f) => EditorView.decorations.from(f)
 })
 
-interface BuildOpts { onOpen?: (t: string) => void; rawUrl?: (rel: string) => string }
+interface BuildOpts { onOpen?: (t: string) => void; look?: (el: HTMLElement) => void; rawUrl?: (rel: string) => string }
 let opts: BuildOpts = {}
 export function setEditorOpts(o: BuildOpts): void { opts = o }
 
@@ -895,7 +895,7 @@ function build(state: EditorState): { deco: DecorationSet; atoms: Atom[] } {
     for (let m = WIKI_RE.exec(text); m; m = WIKI_RE.exec(text)) {
       const from = line.from + m.index, to = from + m[0].length
       if (touches(state, from, to, true)) continue
-      marks.push(Decoration.replace({ widget: new WikiWidget(m[1].trim(), opts.onOpen) }).range(from, to))
+      marks.push(Decoration.replace({ widget: new WikiWidget(m[1].trim(), (m[2] ?? '').slice(1).trim() || (m[1].trim().split('/').pop() ?? m[1]).replace(/\.md$/i, ''), opts.onOpen, opts.look) }).range(from, to))
     }
   }
 
@@ -959,9 +959,9 @@ const caretGuard = EditorState.transactionFilter.of((tr) => {
 export const _forTest = { lpField, caretGuard, frozenField, build }
 
 const HL = HighlightStyle.define([
-  { tag: t.heading1, fontSize: '1.6em', fontWeight: '600' },
-  { tag: t.heading2, fontSize: '1.3em', fontWeight: '600' },
-  { tag: t.heading3, fontSize: '1.12em', fontWeight: '600' },
+  { tag: t.heading1, fontWeight: '600' },
+  { tag: t.heading2, fontWeight: '600' },
+  { tag: t.heading3, fontWeight: '600' },
   { tag: t.strong, fontWeight: '700' },
   { tag: t.emphasis, fontStyle: 'italic' },
   { tag: t.link, textDecoration: 'underline' },
@@ -995,6 +995,12 @@ export interface MdEditorProps {
   bar?: boolean
   /** 위키링크를 눌렀을 때 — 문서 탭에서 연다 */
   onOpen?: (target: string) => void
+  /** UN · 인용 하나가 그려졌다 — 문서 칸이 «없는 문서 · 다른 폴더» 를 달아 준다 */
+  look?: (el: HTMLElement) => void
+  /** UN · `@` 로 고를 문서 (`mdFormat` 의 `citeSource`) */
+  cite?: CiteApi
+  /** 빈 문서에 옅게 보이는 말 */
+  hint?: string
   /** 이미지 경로 → 실제로 받을 수 있는 주소 */
   rawUrl?: (rel: string) => string
   /** DW · 열 때 맨 위에 둘 자리(줄 번호 · 그 줄 안 글자) — 지난번에 읽던 곳 (`docPos.ts`) */
@@ -1031,9 +1037,10 @@ function scrollToPos(v: EditorView, p: { l: number; c?: number }): void {
  */
 function eolOf(s: string): '\r\n' | '\n' { return /\r\n/.test(s) && !/(^|[^\r])\n/.test(s) ? '\r\n' : '\n' }
 
-export default function MdEditor({ value, onCommit, onChange, readOnly, onOpen, rawUrl, files, onPasteImage, onReady, pos, onPos, bar }: MdEditorProps) {
+export default function MdEditor({ value, onCommit, onChange, readOnly, onOpen, look, cite, hint, rawUrl, files, onPasteImage, onReady, pos, onPos, bar }: MdEditorProps) {
   const [typing, setTyping] = useState(false); const barRef = useRef(bar); barRef.current = bar; const pic = useRef<HTMLInputElement>(null)
-  setEditorOpts({ onOpen, rawUrl })
+  setEditorOpts({ onOpen, look, rawUrl })
+  setCite(cite)
   // ⚠ 자동완성·붙여넣기는 CodeMirror 확장 안에서 돈다 — React 클로저가 아니라 **모듈 한 곳**을 본다
   //    (편집기는 한 번만 만들어지므로, 여기서 최신 것을 계속 갈아 끼워야 한다)
   setWikiFiles(files)
@@ -1061,6 +1068,7 @@ export default function MdEditor({ value, onCommit, onChange, readOnly, onOpen, 
     let timer = 0
     /** 사람이 고쳤는데 아직 저장으로 안 보낸 글이 있다 — 떠날 때 이것만 낸다 */
     let pending = false
+    const flush = () => { if (!pending) return; window.clearTimeout(timer); pending = false; const text = viewRef.current?.state.doc.toString() ?? ''; commitRef.current(eol.current === '\r\n' ? text.replace(/\n/g, '\r\n') : text) }
     const ext: Extension[] = [
       /**
        * ⏎ 는 목록·체크박스·인용을 **이어 쓴다**, 빈 항목에서 ⏎ 는 목록을 끝낸다 (`markdownKeymap`, 2026-09-16).
@@ -1082,7 +1090,7 @@ export default function MdEditor({ value, onCommit, onChange, readOnly, onOpen, 
          문서 전체에서 물들인다** — 코드 편집기에서는 도움이 되지만 글을 쓰는 화면에서는 «내가 고르지
          않은 곳이 골라진 것»처럼 보인다. 찾기는 ⌘F 가 따로 한다. */
       frozenField, dragFreeze, lpField, atomic, caretGuard, linkClick,
-      EditorView.lineWrapping,
+      EditorView.lineWrapping, ...(hint ? [placeholder(hint)] : []),
       EditorView.editable.of(!readOnly),
       /**
        * 🔴 BF · **사람이 고친 것만 저장으로 보낸다** (2026-09-27 Dave: «읽기만 하고 마우스 클릭 정도만 한 거를 저장하지 마»).
@@ -1124,6 +1132,7 @@ export default function MdEditor({ value, onCommit, onChange, readOnly, onOpen, 
      * ⚠ 커서도 함께 옮긴다 — 안 옮기면 곧바로 타이핑했을 때 글이 **딴 곳에** 들어간다.
      */
     onReady?.({
+      flush,
       goToLine: (n, o) => {
         const v = viewRef.current
         if (!v || n < 1) return false

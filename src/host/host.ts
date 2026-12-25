@@ -1,3 +1,4 @@
+import { COL_DEFAULT, readCols } from '../core/columns'
 import { AK_ROUTINE, AkiflowSync } from './akiflow'
 import { invalidateUsage } from './usage'
 import { planNow, refreshPlan } from './planUsage'
@@ -622,6 +623,20 @@ export class Host {
     saveConfig(this.cfg)
   }
   /** 조용한 시간 — `HH:MM` 둘. 종전엔 설정에 있으면서 화면이 고칠 길이 없었다(2026-09-17) */
+  /** UN · 볼트 md 전부의 볼트 기준 경로 — 같은 표면 같은 배열을 돌려준다(`core/cite` 가 배열마다 한 번만 편다) */
+  private docsMemo: { src: string[]; out: string[] } | null = null
+  async vaultDocs(): Promise<string[]> {
+    const src = await this.names.mds(this.registry.root)
+    if (this.docsMemo?.src !== src) this.docsMemo = { src, out: src.map((p) => relative(this.registry.root, p)) }
+    return this.docsMemo.out
+  }
+  /** UN · 칸 순서 — 틀린 글이면 거절한다(조용히 처음 값으로 되돌리면 사람이 고른 순서가 사라진다) */
+  setCols(v: unknown): string {
+    if (typeof v !== 'string' || readCols(v) !== v) throw new Error('칸 순서가 올바르지 않아요')
+    this.cfg.cols = v === COL_DEFAULT ? undefined : v
+    saveConfig(this.cfg); this.broadcast({ ev: 'cols', cols: v })
+    return v
+  }
   setQuiet(from: string, to: string, off?: boolean): void {
     const ok = (t: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t)
     if (!ok(from) || !ok(to)) throw new Error('시간은 HH:MM 이어야 해요')

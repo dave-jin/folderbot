@@ -1,3 +1,4 @@
+import { COL_DEFAULT, COL_NAME, colKeys, stepCol } from '../core/columns'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { dayClock } from '../core/timeText'
 import { useEsc } from './esc'
@@ -138,6 +139,7 @@ function usePhone(): boolean {
 
 /** 검색 — 제목과 설명을 함께 찾는다 («토큰» 을 치면 Claude 칸의 그 줄이 나온다). ⚠ 유닛이 실제 `<Row t=…>` 와 대조한다 */
 export const INDEX: { sec: SecId; t: string; d: string }[] = [
+  { sec: 'general', t: '칸 순서', d: '폴더 할 일 문서 세션 배치 레이아웃 섹션 위치 옮기기 탭 순서' },
   { sec: 'general', t: '메인 이름', d: '모든 기기에 같이 보이는 이름' },
   { sec: 'general', t: '맥 바꾸는 방식', d: '여러 맥 — 같은 창에서 바꾸기 · 맥마다 창 하나' },
   { sec: 'general', t: '폰 홈 화면 이름', d: '맥마다 폰 앱을 따로 둘 때 홈 화면에서 구분 · 12자' },
@@ -229,6 +231,20 @@ function Pane({ sec, onClose, providers }: { sec: SecId; onClose: () => void; pr
   return <RefPane />
 }
 
+/** UN · 칸 순서 — 메인에 하나. 한 칸씩 옮기고, 바뀌었으면 «처음 순서로» 가 선다 (목업 `통합-화면-최종`) */
+const COL_ICON = { f: 'folder', t: 'check', d: 'doc', c: 'chat' } as const
+function ColOrder({ say }: { say: (m: string) => void }) {
+  const { s, dispatch } = useStore()
+  const save = (cols: string) => { const was = s.cols; dispatch({ type: 'frame', f: { ev: 'cols', cols } }); api('/cols', { body: { cols } }).catch((e) => { dispatch({ type: 'frame', f: { ev: 'cols', cols: was } }); say(`칸 순서를 못 바꿨어요 — ${(e as Error).message}`) }) }
+  const n = s.cols.length
+  return <span className="colord" data-colorder={s.cols}>
+    {colKeys(s.cols).map((k, i) => <span key={k} className="coc" data-k={k}><span className="nm"><Icon n={COL_ICON[k]} size={14} />{COL_NAME[k]}</span>
+      <span className="mv"><button className="ib" disabled={!i} onClick={() => save(stepCol(s.cols, k, -1))} title={`${COL_NAME[k]} 왼쪽으로`} aria-label={`${COL_NAME[k]} 왼쪽으로`}><Icon n="back" size={14} /></button>
+        <button className="ib" disabled={i === n - 1} onClick={() => save(stepCol(s.cols, k, 1))} title={`${COL_NAME[k]} 오른쪽으로`} aria-label={`${COL_NAME[k]} 오른쪽으로`}><Icon n="chev" size={14} /></button></span></span>)}
+    {s.cols !== COL_DEFAULT ? <button className="btn ghost sm" data-colreset onClick={() => save(COL_DEFAULT)}>처음 순서로</button> : null}
+  </span>
+}
+
 /** 일반 — 이름과 이 화면의 생김새. ⚠ 테마·크기는 **이 기기** 것이다(브라우저에 남는다) */
 function GeneralPane() {
   const { s, refresh } = useStore()
@@ -260,6 +276,7 @@ function GeneralPane() {
     <Row t="폴더봇 크기" d="목록의 폴더봇 크기예요. 마우스를 올리면 한 번 더 커져서 표정이 보여요." at="dev">
       <span className="seg">{(['s', 'm', 'l'] as IconSize[]).map((v) => <button key={v} className={sz === v ? 'on' : ''} onClick={() => setSz(v)} title={`${ICON_PX[v]}px`}>{ICON_LABEL[v]}</button>)}</span>
     </Row>
+    <Row t="칸 순서" d="왼쪽부터 놓이는 차례예요. 폰에서는 아래 탭 순서가 돼요. 칸 맨 위 가운데의 손잡이를 끌어도 바뀌어요." at="main"><ColOrder say={setMsg} /></Row>
     {/* DB · `folderbot ask` 로 바깥 상대가 묻는 세션 — 종전엔 접힌 «자동화» 묶음에 숨어 찾지 못했다 */}
     <Group t="바깥에서 묻는 세션" />
     <Row t="ask 세션 맨 위로" d="바깥 상대가 folderbot ask 로 물으면 그 세션을 왼쪽 목록과 세션 목록 맨 위에 올려요. 답하고 10분이 지나거나 열면 원래 자리로 돌아가요." at="dev">

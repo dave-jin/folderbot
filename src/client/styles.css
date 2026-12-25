@@ -187,7 +187,39 @@ b,strong { color:var(--w); font-weight:600 }
 .app.desktop .hdr { -webkit-app-region:drag } .app.desktop .hdr button, .app.desktop .hdr .tabs, .app.desktop .hdr .acts, .app.desktop .hdr span[style] { -webkit-app-region:no-drag }
 .app.desktop .col.side.left .hdr { padding-left:84px }
 .app.desktop .strip.left { padding-top:40px }
-.app.desktop .cols > .col.chat:first-child .hdr, .app.desktop .cols > .strip.left + .divx + .col.chat .hdr { padding-left:14px }
+/* ── UN · 칸 순서 (docs/PRD.md §4.9) — DOM 차례는 늘 같고 order 로만 옮긴다. 값은 `client/colDrag.ts` 의 orderVars ── */
+.cols.ord { --of:0; --ot:2; --od:4; --oc:6 }
+.cols.ord > .col.side.left, .cols.ord > .strip.left { order:var(--of) }
+.cols.ord > .rpwrap, .cols.ord > .strip.right { order:var(--ot) }
+.cols.ord > .docwrap { order:var(--od) }
+.cols.ord > .col:not(.side), .cols.ord > .strip:not(.left):not(.right) { order:var(--oc) }
+.cols.ord[data-flex=d] > .col:not(.side) { flex:none !important; width:var(--cw) }
+/* 맥 창 단추 자리 — 맨 왼쪽 칸의 머리줄이 비운다. 맨 왼쪽이 접힌 띠면 그다음 칸이 남은 만큼 더 비운다 */
+.app.desktop .cols.ord:not([data-lit=f]) > .col.side.left .hdr { padding-left:14px }
+.app.desktop .cols.ord[data-lit=t] > .rpwrap .hdr, .app.desktop .cols.ord[data-lit=d] > .docwrap .hdr, .app.desktop .cols.ord[data-lit=c] > .col:not(.side) > .hdr { padding-left:84px !important }
+.app.desktop .cols.ord[data-lit2=t] > .rpwrap .hdr, .app.desktop .cols.ord[data-lit2=d] > .docwrap .hdr, .app.desktop .cols.ord[data-lit2=c] > .col:not(.side) > .hdr, .app.desktop .cols.ord[data-lit2=f] > .col.side.left .hdr { padding-left:40px !important }
+.app.desktop .cols.ord > .strip { padding-top:40px }
+/* 접은 띠의 이름표와 접기 그림은 칸이 선 쪽을 따른다 */
+.cols.ord[data-tside=l] > .strip.right .fly { left:38px; right:auto }
+.cols.ord[data-fside=r] > .strip.left .fly { left:auto; right:38px }
+.cols.ord[data-tside=l] > .strip.right .ico.flip, .cols.ord[data-tside=l] > .rpwrap .ico.flip, .cols.ord[data-fside=r] > .strip.left .ico.flip, .cols.ord[data-fside=r] > .col.side.left .hdr .ico.flip { transform:scaleX(-1) }
+/* 손잡이 — 칸 맨 위 가운데. 칸에 마우스를 올리면 옅게, 손잡이에 올리면 또렷하게 */
+.cgrip { position:relative; width:0; flex:none; z-index:5 }
+.cgrip > button { position:absolute; top:0; width:52px; height:12px; margin-right:-26px; padding:0; cursor:grab; touch-action:none; -webkit-app-region:no-drag }
+.cgrip > button::before { content:''; position:absolute; left:14px; top:4px; width:24px; height:3px; border-radius:2px; background:var(--t3); opacity:0; transition:opacity var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease) }
+.cols:has(> .col.side.left:hover) > .cgrip[data-k=f] > button::before, .cols:has(> .strip.left:hover) > .cgrip[data-k=f] > button::before, .cols:has(> .rpwrap:hover) > .cgrip[data-k=t] > button::before, .cols:has(> .strip.right:hover) > .cgrip[data-k=t] > button::before, .cols:has(> .docwrap:hover) > .cgrip[data-k=d] > button::before, .cols:has(> .col:not(.side):hover) > .cgrip[data-k=c] > button::before { opacity:.55 }
+.cgrip > button:hover::before, .cgrip > button:focus-visible::before { opacity:1 !important; background:var(--w) }
+.cgrip > button:focus-visible { outline:0 }
+.divx:focus-visible { outline:0; background:var(--run) }
+/* 옮기는 동안 — 잡은 칸이 위로 뜨고 선과 손잡이는 쉰다 */
+.cols.colmv { user-select:none; cursor:grabbing } .cols.colmv > * { pointer-events:none } .cols.colmv > .divx, .cols.colmv > .cgrip { opacity:0 }
+.cols > .lift { position:relative; z-index:6; box-shadow:var(--sh-2) }
+/* 설정 › 칸 순서 */
+.colord { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:6px }
+.colord .coc { display:flex; flex-direction:column; align-items:center; gap:4px; width:84px; padding:10px 0 6px; border-radius:8px; background:var(--hover) }
+.colord .coc .nm { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--t) }
+.colord .coc .mv { display:flex; gap:4px } .colord .coc .ib:disabled { opacity:.3; cursor:default }
+.app.phone .colord { display:grid; grid-template-columns:1fr 1fr; width:100% } .app.phone .colord .coc { width:auto } .app.phone .colord .coc .ib { width:44px; height:44px } .app.phone .colord > .btn { grid-column:1 / -1 }
 
 /* ── 왼쪽 목록 ── */
 .nav { display:flex; align-items:center; gap:10px; padding:5px 12px; font-size:13px; color:var(--t2); border-radius:6px; width:100%; min-height:30px } .nav:hover { color:var(--t); background:var(--hover) } .nav .bd { margin-left:auto; font-size:11px; color:var(--t3) }
@@ -538,7 +570,7 @@ b,strong { color:var(--w); font-weight:600 }
 .todo.edit { background:var(--hover); padding-bottom:8px } .todo .eh { display:flex; gap:10px; font-size:11px; color:var(--t3); margin-top:5px } .todo .eh .sp { flex:1 }
 .sech .tools:has(.ib.mdb) { opacity:1 } .sech .tools .ib:not(.mdb):not(.nsb):not(.flt) { opacity:0 } .sech:hover .tools .ib { opacity:1 }
 /* 🔴 **새 세션 + 는 늘 보인다** (2026-09-20 Dave: «마우스 오버 하지 않아도 상시 노출») — 가장 자주 누르는 단추가 숨어 있을 이유가 없다 */
-.sech .tools .ib.nsb { opacity:1 }
+.sech .tools .ib.nsb, .sech .tools .ib[data-newdoc]:not(.mdb):not(.nsb):not(.flt) { opacity:1 } .sech .tools:has(.ib[data-newdoc]) { opacity:1 }
 /* RB · 거르기 돋보기는 늘 보인다(2026-12-04 Dave — 파일 칸의 거르기가 마우스를 올려야 보여서 «없는 기능» 이었다). 켜져 있으면 주황 */
 .sech .tools:has(.ib.flt) { opacity:1 } .sech .tools .ib.flt.on { color:var(--run) }
 /* 폰 — 쓸어서 처리 (V16). 행은 껍데기 안에서 좌우로 움직이고, 뒤에서 색·아이콘이 무엇이 일어날지 미리 말한다 */
@@ -1138,7 +1170,7 @@ code.code-path.root { text-decoration:underline dashed color-mix(in srgb, var(--
 .mdbar button.b { font-weight:700 } .mdbar button.i { font-style:italic } .mdbar button.s { text-decoration:line-through }
 /* `/` 메뉴 — CodeMirror 자동완성 껍데기를 우리 색으로 */
 .mded .cm-tooltip.cm-tooltip-autocomplete { background:var(--box); border:1px solid var(--line2); border-radius:8px; box-shadow:var(--sh-2); overflow:hidden }
-.mded .cm-tooltip-autocomplete ul li { padding:5px 10px; color:var(--t); font-size:13px; font-family:var(--ui) }
+.mded .cm-tooltip.cm-tooltip-autocomplete > ul > li { padding:6px 10px; color:var(--t); font-size:13px; font-family:var(--ui) }
 .mded .cm-tooltip-autocomplete ul li[aria-selected] { background:var(--sel); color:var(--w) }
 .mded .cm-completionDetail { color:var(--t3); font-style:normal; margin-left:8px; font-size:12px }
 /* 콜아웃 — Obsidian 의 `> [!note]` */
@@ -1167,6 +1199,19 @@ code.code-path.root { text-decoration:underline dashed color-mix(in srgb, var(--
 .mded .lp-check.on::after { content:''; position:absolute; left:4px; top:1px; width:4px; height:8px; border:solid #111; border-width:0 2px 2px 0; transform:rotate(42deg) }
 .mded .lp-wiki { color:var(--blue, #6ea6f7); border-bottom:1px solid rgba(110,166,247,.35); cursor:pointer }
 .mded .lp-wiki:hover { color:var(--w) }
+/* UN · 인용 — 없는 문서는 흐린 점선(누르면 만든다), 다른 폴더 문서는 앞에 폴더 그림 */
+.mded .lp-wiki.miss { color:var(--t3); border-bottom-style:dashed; border-bottom-color:var(--line2) }
+.mded .lp-wiki.far::before { content:''; display:inline-block; width:.85em; height:.7em; margin-right:4px; border:1px solid currentColor; border-radius:2px; opacity:.7; vertical-align:-.02em }
+.mded .cm-tooltip.cm-tooltip-autocomplete > ul > completion-section { display:block; padding:8px 10px 3px; border:0; font-size:11px; color:var(--t3); font-family:var(--ui) }
+.mded .cm-placeholder { color:var(--t3) }
+.app.phone .mded .cm-tooltip-autocomplete ul li { min-height:44px; display:flex; align-items:center; font-size:15px } .app.phone .mded .cm-tooltip-autocomplete ul { max-width:calc(100vw - 32px) }
+/* UN · 새 문서 — 제목 칸이 곧 파일 이름 */
+.dbody.md-edit.fresh { flex-direction:column } .dbody.md-edit.fresh .mded { height:auto; min-height:0 } .dbody.md-edit.fresh .cm-scroller { padding-top:10px }
+.dtitle { flex:none; margin:26px 32px 0; padding:0; border:0; background:none; outline:0; font:600 26px/1.35 var(--ui); color:var(--w); min-width:0 } .dtitle::placeholder { color:var(--t3); opacity:1 }
+.app.phone .dtitle { margin:18px 20px 0; font-size: 22px }
+.tabs .tnew { flex:none; align-self:center; margin-left:4px }
+.trow .tadd { flex:none; width:22px; height:22px; margin:-2px -6px -2px 0; border-radius:6px; display:none; align-items:center; justify-content:center; color:var(--t2) } .trow .tadd:hover { background:var(--sel); color:var(--w) }
+@media (hover:hover) { .trow.dir:hover .tadd { display:inline-flex } .trow.dir:hover:has(.tadd) time { display:none } }
 .mded .lp-img { display:block; padding:6px 0 }
 .mded .lp-img img { max-width:100%; border-radius:6px; display:block }
 /* BI · 링크를 두른 그림 — 그림이 곧 링크, 아래 한 줄에 어디로 가는지 */
@@ -1558,7 +1603,7 @@ code.code-path.root { text-decoration:underline dashed color-mix(in srgb, var(--
      (애플 HIG 44pt · 안드로이드 48dp — 둘 사이인 40~44px 로 맞춘다). */
   .ib { width:40px; height:40px; border-radius:12px }
   .sech .tools .ib { width:36px; height:36px }
-  .sech .tools .ib:is(.clps, .srt):not(.mdb):not(.nsb):not(.flt) { opacity:1 }   /* MT · MA · 폰에는 올리기(hover)가 없다 — «모두 접기» 와 «정렬» 은 늘 보여야 한다(투명한데 눌렸다) */
+  .sech .tools .ib:is(.clps, .srt, [data-newdoc]):not(.mdb):not(.nsb):not(.flt) { opacity:1 }   /* MT · MA · 폰에는 올리기(hover)가 없다 — «모두 접기» 와 «정렬» 은 늘 보여야 한다(투명한데 눌렸다) */
   .hz { min-height:44px } .hz.more { min-height:40px }
   .kv { min-height:44px }
   .srow .del, .srow .ren { width:38px; height:38px }

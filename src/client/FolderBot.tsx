@@ -143,5 +143,5 @@ export function Mid({ s: raw, tail = 8 }: { s: string; tail?: number }) {
   return <span className="mid"><span className="mh">{cps.slice(0, cps.length - t).join('')}</span><span className="mt">{cps.slice(cps.length - t).join('')}</span></span>
 }
 export function Icon({ n, size = 16, color, style }: { n: keyof typeof I; size?: number; color?: string; style?: React.CSSProperties }) {
-  return <svg className="ico" viewBox="0 0 16 16" width={size} height={size} style={{ color, ...style }}>{I[n]}</svg>
+  return <svg className={n === 'panel' || n === 'panelr' ? 'ico flip' : 'ico'} viewBox="0 0 16 16" width={size} height={size} style={{ color, ...style }}>{I[n]}</svg>
 }
