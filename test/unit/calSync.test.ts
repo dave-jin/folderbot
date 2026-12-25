@@ -11,8 +11,8 @@ const plan = (w: Want[], l: Link[], r: Remote[] | null = null, o: { seen?: strin
 const kinds = (p: ReturnType<typeof planSync>) => p.ops.map((o) => o.k)
 
 describe('CS · 파일에서 온 바뀜', () => {
-  it('짝이 없으면 만든다', () => expect(plan([want()], []).ops).toEqual([{ k: 'create', id: 'a', slot: S, look: false }]))
-  it('한 번 해 본 뒤 짝 번호가 없으면 먼저 찾아본다', () => expect(plan([want()], [link({ gid: undefined, tries: 1 })]).ops).toMatchObject([{ k: 'create', look: true }]))
+  it('짝이 없으면 만든다', () => expect(plan([want()], []).ops).toEqual([{ k: 'create', id: 'a', slot: S }]))
+  it('한 번 해 본 뒤 짝 번호가 없으면 다시 만들기로 간다(만들기 전에 늘 찾아본다)', () => expect(plan([want()], [link({ gid: undefined, tries: 1 })]).ops).toMatchObject([{ k: 'create' }]))
   it.each([{ day: '2026-12-29' }, { at: 900 }, { min: 60 }, { title: '새 이름' }])('%o 가 다르면 고친다', (d) => expect(plan([want(d)], [link()]).ops).toEqual([{ k: 'update', id: 'a', gid: 'g1', slot: { ...S, ...d } }]))
   it('같으면 아무것도 안 한다', () => expect(plan([want()], [link()], [rem()]).ops).toEqual([]))
   it('다시 할 때가 아직이거나 로그인이 풀렸으면 기다린다', () => {
@@ -65,7 +65,7 @@ describe('CS · 구글에서 온 바뀜', () => {
   it('우리가 쓰기 전의 낡은 읽기는 믿지 않는다', () => expect(plan([want()], [link({ updated: 300 })], [rem({ at: 870, updated: 200 })]).ops).toEqual([]))
   it('구글에서 지우면 시각을 떼고, 그 뒤 할 일을 옮겼으면 새로 만든다', () => {
     const r = [rem({ gone: true, updated: 200 })]
-    expect(plan([want()], [link()], r).ops).toEqual([{ k: 'unplace', id: 'a', botId: 'b1' }]); expect(plan([want({ at: 900 })], [link({ changedAt: 250 })], r).ops).toMatchObject([{ k: 'create', look: false }])
+    expect(plan([want()], [link()], r).ops).toEqual([{ k: 'unplace', id: 'a', botId: 'b1' }]); expect(plan([want({ at: 900 })], [link({ changedAt: 250 })], r).ops).toMatchObject([{ k: 'create' }])
     expect(kinds(plan([want({ done: true })], [link({ done: true })], r))).toEqual(['forget']); expect(kinds(plan([], [link()], r, { seen: ['a'] }))).toEqual(['forget'])
   })
   it('목록에 없을 뿐이면 그대로 둔다', () => expect(plan([want()], [link()], []).ops).toEqual([]))

@@ -32,9 +32,13 @@ export interface DayTodo {
   sched?: string
   /** 오늘의 시각(자정부터 분) — 할 날이 지난 줄의 옛 시각은 쓰지 않는다 */
   at?: number
+  /** 할 날이 지난 줄의 옛 시각 — 화면에는 안 쓰고, 옮겼다 되돌릴 때 그대로 돌려놓는다 */
+  wasAt?: number
   done: boolean
   /** CS · 구글 캘린더에 들어갔는가 — 안 이었거나 시각이 없으면 비어 있다 */
   cal?: CalMark
+  /** 참석자나 반복이 있는 일정이라 시각을 빼도 구글에는 남는다 */
+  calKeep?: boolean
   calUrl?: string
 }
 export interface DayProposal { botId: string; folder: string; line: number; title: string; desc: string }
@@ -51,7 +55,7 @@ export interface TodayData {
   cal: {
     state: CalState; account?: string; error?: string; events: CalEvent[]
     /** CS · 아직 못 넣은 수 · 로그인이 풀려 멈춤 · 빼도 되는지 묻는 수 · 구글에서 바뀌어 따라간 것 */
-    late?: number; out?: boolean; held?: number; news?: { id: string; title: string; was: Slot; now?: Slot }[]
+    late?: number; out?: boolean; /** 다른 맥이 맞추고 있으면 그 맥 이름 — 여기서는 구글에 쓰지 않는다 */ by?: string; held?: number; news?: { id: string; title: string; was: Slot; now?: Slot }[]
   }
 }
 
@@ -91,8 +95,8 @@ export function onDay(t: Pick<TodoItem, 'done' | 'proposed' | 'sched' | 'due' | 
 
 export function toDayTodo(t: TodoItem, botId: string, folder: string, day: string): DayTodo {
   const d = readDesc(t.desc)
-  const at = t.sched === day ? toMin(t.at) : undefined
-  return { botId, folder, line: t.line, title: t.title, desc: t.desc, memo: d.memo, min: d.min, first: d.first, done: t.done, ...(t.due ? { due: t.due } : {}), ...(t.sched ? { sched: t.sched } : {}), ...(at !== undefined ? { at } : {}) }
+  const at = t.sched === day ? toMin(t.at) : undefined, wasAt = at === undefined && t.sched ? toMin(t.at) : undefined
+  return { botId, folder, line: t.line, title: t.title, desc: t.desc, memo: d.memo, min: d.min, first: d.first, done: t.done, ...(t.due ? { due: t.due } : {}), ...(t.sched ? { sched: t.sched } : {}), ...(at !== undefined ? { at } : {}), ...(wasAt !== undefined ? { wasAt } : {}) }
 }
 
 /** 시간을 안 정한 일의 차례 — 끝난 것은 아래로, 마감이 이른 것부터, 나머지는 읽은 차례 그대로 */

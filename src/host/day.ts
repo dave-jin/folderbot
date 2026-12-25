@@ -32,6 +32,8 @@ export interface DayDeps {
   noteTitle: (botId: string, title: string) => void
   log?: (m: string) => void
   gcal?: Gcal
+  /** 이 볼트의 캘린더를 다른 맥이 맞추면 그 맥 이름 — 루틴과 같은 주인(`.claude/ops.yml` 의 `host`). 여기가 맞추면 undefined */
+  calOwner?: () => string | undefined
   /** 검사용 시계 */
   now?: () => number
 }
@@ -43,7 +45,7 @@ export class DayService {
   readonly sync: CalSync
   constructor(private d: DayDeps) {
     this.gcal = d.gcal ?? new Gcal({ dataDir: d.dataDir, changed: () => d.broadcast({ ev: 'today' }), log: d.log })
-    this.sync = new CalSync({ file: join(d.dataDir, 'gcal-links.json'), gcal: this.gcal, now: d.now, log: d.log, changed: () => d.broadcast({ ev: 'today' }), scan: () => this.scan(), apply: (op) => this.fromCal(op), stamp: (id, gid) => this.stamp(id, gid) })
+    this.sync = new CalSync({ file: join(d.dataDir, 'gcal-links.json'), gcal: this.gcal, now: d.now, owner: () => !d.calOwner?.(), log: d.log, changed: () => d.broadcast({ ev: 'today' }), scan: () => this.scan(), apply: (op) => this.fromCal(op), stamp: (id, gid) => this.stamp(id, gid) })
   }
 
   // ── 자리 ──
@@ -66,10 +68,11 @@ export class DayService {
 
   // ── 모으기 ──
   data(day = ymd(new Date())): TodayData {
+    const by = this.gcal.on ? this.d.calOwner?.() : undefined
     const todos: DayTodo[] = [], near: DayTodo[] = [], proposals: DayProposal[] = []; const ids = new Set<string>(this.sync.gids())
     const [y, m, dd] = day.split('-').map(Number); const wk = ymd(new Date(y, m - 1, dd + 7))
     for (const p of this.places()) for (const t of this.read(p)) {
-      if (t.gcal) ids.add(t.gcal)
+      if (t.gcal && !(t.id && this.sync.link(t.id)?.apart)) ids.add(t.gcal)
       if (t.proposed && !t.done) proposals.push({ botId: p.id, folder: p.name, line: t.line, title: t.title, desc: readDesc(t.desc).memo })
       else if (onDay(t, day, p.id === INBOX_ID)) todos.push(this.withCal(toDayTodo(t, p.id, p.name, day), t))
       else if (!t.done && !t.sched && t.due && t.due <= wk) near.push(toDayTodo(t, p.id, p.name, day))
@@ -77,14 +80,14 @@ export class DayService {
     near.sort((a, b) => a.due!.localeCompare(b.due!))
     const cal = this.gcal.view(day)
     // 내가 만든 시간 칸은 할 일로 이미 보인다 — 일정으로 한 번 더 그리지 않는다
-    return { day, todos, near: near.slice(0, 5), proposals, habits: this.habits(day), cal: { ...cal, events: cal.events.filter((e) => !ids.has(e.id)), ...(this.gcal.on ? { late: this.sync.late(), out: this.sync.paused, held: this.sync.held().length, news: this.sync.news().map(({ id, title, was, now }) => ({ id, title, was, now })) } : {}) } }
+    return { day, todos, near: near.slice(0, 5), proposals, habits: this.habits(day), cal: { ...cal, events: cal.events.filter((e) => !ids.has(e.id)), ...(by ? { by } : this.gcal.on ? { late: this.sync.late(), out: this.sync.paused, held: this.sync.held().length, news: this.sync.news().map(({ id, title, was, now }) => ({ id, title, was, now })) } : {}) } }
   }
   /** 칸에 «넣는 중 · 들어감 · 아직 안 들어감 · 연결 안 됨» 을 단다 */
   private withCal(d: DayTodo, t: TodoItem): DayTodo {
-    if (!this.gcal.on || d.at === undefined) return d
+    if (!this.gcal.on || d.at === undefined || this.d.calOwner?.()) return d
     const l = t.id ? this.sync.link(t.id) : undefined, m = t.id ? this.sync.mark(t.id, { title: d.title, day: t.sched!, at: d.at, min: d.min }) : undefined
     if (d.done && !l) return d
-    return { ...d, cal: m ?? (this.sync.paused ? 'auth' : 'busy'), ...(l?.url && /^https:\/\//.test(l.url) ? { calUrl: l.url } : {}) }
+    return { ...d, cal: m ?? (this.sync.paused ? 'auth' : 'busy'), ...(l?.locked ? { calKeep: true } : {}), ...(l?.url && /^https:\/\//.test(l.url) ? { calUrl: l.url } : {}) }
   }
 
   // ── 할 일 ──
@@ -142,7 +145,7 @@ export class DayService {
       for (const t of items) {
         const timed = !!t.sched && !!t.at && !t.proposed, twice = !!t.id && seen.has(t.id)
         let { id, gcal } = t
-        if (twice || (timed && !id && !t.done && (t.sched! >= today || gcal))) { id = newTodoId(); if (twice) gcal = undefined; wrote = todoMeta(p.abs, t.line, { id, gcal }) }
+        if (twice || (timed && !id && !t.done && (t.sched! >= today || gcal))) { id = newTodoId(); if (twice) gcal = undefined; try { wrote = todoMeta(p.abs, t.line, { id, gcal }) } catch (e) { this.d.log?.(`할 일 번호를 못 적었어요(${p.name}): ${(e as Error).message}`); continue } }   // 못 쓰는 폴더 하나가 나머지를 멈추지 않게
         if (!id) continue
         seen.add(id)
         if (timed) want.push({ id, botId: p.id, title: t.title, day: t.sched!, at: toMin(t.at)!, min: readDesc(t.desc).min, done: t.done, ...(gcal ? { gid: gcal } : {}) })

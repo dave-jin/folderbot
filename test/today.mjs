@@ -198,6 +198,29 @@ await step('폰 칸 시트', async () => {
   await ph.tap('.td-slot .btn:has-text("시간 빼기")'); const off = await until(() => md('1. Inbox').includes('전화하기') && !/전화하기.*at:/.test(md('1. Inbox'))); const undo = await until(async () => !!(await ph.$('.toast button:has-text("되돌리기")'))); await shot(ph, '15_폰-시간-뺀-뒤')
   check('폰 칸 시트', { ...v, off, undo, cover, ok: !cover.length && !v.small.length && !v.over && !!off && !!undo })
 })
+await step('참석자 있는 일정', async () => {
+  // 남이 낀 일정은 구글을 안 건드린다 — 빼도 남는다고 먼저 말하고, 할 일만 옮기면 «구글과 다름» 과 까닭이 선다. 맥 · 폰 둘 다
+  await mac.keyboard.press('Escape'); await mac.setViewportSize({ width: 1440, height: 900 }); await until(async () => !(await mac.$('.td-sheet')))
+  const m0 = Math.min(Math.floor(nowM / 15) * 15, 22 * 60), at = `${p2(Math.floor(m0 / 60))}:${p2(m0 % 60)}`; await api('/today', { act: 'add', text: `함께 회의 ${at}` })
+  const i = await until(() => { const n = evs().findIndex((e) => e.summary === '함께 회의'); return n >= 0 ? String(n) : null }, 40); const e = evs(); e[+i] = { ...e[+i], attendees: [{ email: 'a@example.com' }], updated: new Date(Date.now() + 1000).toISOString() }; saveEvs(e)
+  await until(() => /함께 회의.*gcal:/.test(md('1. Inbox')), 40); await api('/today', { act: 'cal-refresh' })
+  const mb = mac.locator('.blk[data-kind=t]', { hasText: '함께 회의' }); await mb.waitFor(); await wait(1500); await mb.click(); const keep = await until(async () => (await txt(mac, '.td-slot .btn.danger')).find((x) => /구글 일정은 남아요/.test(x)), 40); await shot(mac, '28_맥-남는-일정'); await mac.keyboard.press('Escape')
+  const t = (await api('/today')).todos.find((x) => x.title === '함께 회의'); await api('/today', { act: 'plan', botId: t.botId, line: t.line, title: t.title, day: today, at: m0 + 60 })
+  await until(() => new RegExp(`함께 회의.*at:${p2(Math.floor(m0 / 60) + 1)}`).test(md('1. Inbox'))); await wait(1500); await mb.click(); const why = await until(async () => { const x = (await txt(mac, '.td-slot')).join(); return /구글과 다름/.test(x) && /구글 쪽은 그대로/.test(x) ? x : null }, 40); const both = (await txt(mac, '.blk.ev .el:first-child')).includes('함께 회의'); await shot(mac, '29_맥-구글과-다름'); await mac.keyboard.press('Escape')
+  await ph.locator('.blk[data-kind=t]', { hasText: '함께 회의' }).tap(); await ph.waitForSelector('.td-sheet .td-slot .why'); await wait(300); await shot(ph, '16_폰-구글과-다름')
+  const v = await ph.evaluate(() => { const R = (x) => x.getBoundingClientRect(), s = document.querySelector('.td-sheet'), y = document.querySelector('.td-sheet .why'); return { small: [...s.querySelectorAll('button, a')].filter((b) => b.offsetParent && R(b).height < 43.5).map((b) => b.textContent), over: document.documentElement.scrollWidth > innerWidth, cut: y.scrollWidth > y.clientWidth + 1 || R(y).right > R(s).right } })
+  await ph.tap('.td-sheet .btn:has-text("시간 빼기")'); const off = await until(() => !/함께 회의.*at:/.test(md('1. Inbox'))); await wait(1500); const stay = evs()[+i].status !== 'cancelled' && evs()[+i].start.dateTime === iso(m0)
+  check('참석자 있는 일정', { keep, why, both, ...v, off, stay, ok: !!keep && !!why && both && !v.small.length && !v.over && !v.cut && !!off && stay })
+})
+await step('다른 맥이 맞출 때', async () => {
+  // 루틴 주인이 다른 맥이면 여기서는 구글에 아무것도 안 넣고, 어느 맥이 맞추는지 적는다
+  mkdirSync(join(root, '.claude'), { recursive: true }); const f = join(root, '.claude/ops.yml'), was = existsSync(f) ? readFileSync(f, 'utf8') : null; writeFileSync(f, 'host: other-mac\n'); const n = calls().filter((x) => x[1] === 'create').length
+  const m0 = Math.min(Math.floor(nowM / 15) * 15, 22 * 60); await api('/today', { act: 'add', text: `다른 맥 일 ${p2(Math.floor(m0 / 60))}:${p2(m0 % 60)}` }); await api('/today', { act: 'cal-refresh' })
+  const say = await until(async () => (await txt(mac, '.td-cal')).join().match(/시간 칸은 other-mac 에서 맞춰요/)?.[0], 60); await wait(1500); await shot(mac, '30_맥-다른-맥이-맞춤'); await ph.locator('.td-cal').scrollIntoViewIfNeeded().catch(() => {}); await shot(ph, '17_폰-다른-맥이-맞춤')
+  const add = calls().filter((x) => x[1] === 'create').length - n, over = await ph.evaluate(() => document.documentElement.scrollWidth > innerWidth), chip = await mac.locator('.blk[data-kind=t]', { hasText: '다른 맥 일' }).getAttribute('data-cal')
+  if (was === null) writeFileSync(f, ''); else writeFileSync(f, was)
+  check('다른 맥이 맞출 때', { say, add, over, chip, ok: !!say && add === 0 && !over && !chip })
+})
 await step('폰 끊김', async () => {
   await ph.context().setOffline(true); await ph.fill('.td-qa input', '끊긴 채 적은 일'); await ph.press('.td-qa input', 'Enter')
   const held = await until(async () => /적어 둔 1개/.test((await txt(ph, '.td-off')).join())); await shot(ph, '13_폰-끊김'); const none = !md('1. Inbox').includes('끊긴 채')

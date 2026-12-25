@@ -129,7 +129,7 @@ export class Host {
     this.notifier = new Notifier(cfg)
     this.notifier.onEvent = (n) => this.broadcast({ ev: 'notify', n })
     this.day = new DayService({ root: this.registry.root, dataDir: dataDir(), host: () => hostname(), bots: () => this.registry.bots(), inboxRel: () => this.registry.rules.roles.inbox[0],
-      broadcast: (f) => this.broadcast(f), noteTitle: (id, t) => this.noteTodoTitle(id, t), log: (m) => this.log(m) })
+      broadcast: (f) => this.broadcast(f), noteTitle: (id, t) => this.noteTodoTitle(id, t), log: (m) => this.log(m), calOwner: () => (this.ownsRoutines() ? undefined : this.routineOwner()) })
     this.note = new NoteService({ root: this.registry.root, orchId: ORCH_ID, bots: () => this.registry.bots(), events: () => this.runs.events(), hasSession: (id) => !!this.sessions.get(id), book: this.clashes, broadcast: (f) => this.broadcast(f) })
     this.focus = new FocusStore({ dataDir: dataDir(), host: () => hostname(), botAbs: (id) => this.day.recordAbs(id), log: (m) => this.log(m),
       onChange: (t, why) => {

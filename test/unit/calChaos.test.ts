@@ -16,7 +16,7 @@ import { FakeGoogle } from '../fixtures/fake-google'
  * ⛔ 빨간 씨앗이 나오면 씨앗을 빼지 않는다 — 까닭을 고치고 씨앗은 `SEEDS` 에 남긴다. 많이 돌려 보려면 `CHAOS=500 npx vitest run test/unit/calChaos.test.ts`
  */
 const MIN = 60_000, STEPS = 200
-const SEEDS = process.env.CHAOS ? Array.from({ length: Number(process.env.CHAOS) }, (_, i) => i + 1) : [1, 2, 7, 9, 22, 26, 52, 66, 185, 251]   // 만들면서 빨갰던 것들
+const SEEDS = process.env.CHAOS ? Array.from({ length: Number(process.env.CHAOS) }, (_, i) => i + 1 + Number(process.env.CHAOS_FROM ?? 0)) : [1, 2, 7, 9, 22, 26, 52, 66, 185, 251, 62, 250, 552, 1251, 5117, 6082, 6461]   // 만들면서 빨갰던 것들
 const rng = (s: number) => () => { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
 
 async function chaos(seed: number) {
@@ -39,27 +39,30 @@ async function chaos(seed: number) {
   const go = async (ms: number) => { clock += ms; S.sync.kick(); await S.sync.idle() }
   /** 끝낸 채로 줄을 지운 일 — 캘린더에는 기록으로 남는 것이 맞다 */
   const kept = new Set<string>(); let n = 0
+  /** 사람이 시각을 떼거나 구글에서 지운 일 — 여기 없는데 시각이 사라졌으면 앱이 잃은 것이다 */
+  const bare = new Set<string>(), timed = new Set<string>()
+  const put = (x: { id: string; t: TodoItem }) => { const d = day(int(4)), m = 480 + int(40) * 15; if (x.t.id && !(x.t.sched === d && toMin(x.t.at) === m)) bare.delete(x.t.id); S.plan(x.id, x.t.line, x.t.title, d, m); const id = all().find((y) => y.id === x.id && y.t.line === x.t.line)?.t.id; if (id) timed.add(id) }
   const bad = () => { const x = r(); return x < 0.2 ? 'fail' : x < 0.34 ? 'lost' : 'ok' }
   g.mode = bad
   const cut = (id: string, t: TodoItem) => { if (t.done && t.id) kept.add(t.id); todoDelete(abs(id), t.line) }
 
   const acts: Record<string, () => void | Promise<void>> = {
-    넣기: () => { S.add(`일 ${++n}: 하기 — 약 ${pick([15, 25, 40, 90])}분`, pick(DIRS)[0]); const x = all().find((y) => y.t.title === `일 ${n}`)!; S.plan(x.id, x.t.line, x.t.title, day(int(4)), 480 + int(40) * 15) },
-    옮기기: () => { const x = pick(all()); S.plan(x.id, x.t.line, x.t.title, day(int(4)), 480 + int(40) * 15) },
+    넣기: () => { S.add(`일 ${++n}: 하기 — 약 ${pick([15, 25, 40, 90])}분`, pick(DIRS)[0]); put(all().find((y) => y.t.title === `일 ${n}`)!) },
+    옮기기: () => put(pick(all())),
     길이: () => { const x = pick(all()); S.len(x.id, x.t.line, x.t.title, pick([15, 30, 45, 120])) },
     이름: () => { const x = pick(all()); todoEdit(abs(x.id), x.t.line, `이름 ${++n}`, x.t.desc) },
-    빼기: () => { const x = pick(all()); S.plan(x.id, x.t.line, x.t.title, x.t.sched ?? today, null) },
+    빼기: () => { const x = pick(all()); if (x.t.id) bare.add(x.t.id); S.plan(x.id, x.t.line, x.t.title, x.t.sched ?? today, null) },
     지우기: () => { const x = pick(all()); cut(x.id, x.t) },
     끝냄: async () => { const x = pick(all()); S.done(x.id, x.t.line, x.t.title, !x.t.done); await go(0) },   // 앱은 제 손으로 고친 것을 0.4초 안에 본다
-    '폴더 옮기기': () => { const x = all().find((y) => y.id === 'inbox'); if (x) S.assign(x.t.line, x.t.title, pick(['b1', 'b2'])) },
-    '손으로 옮기기': async () => {   // 오려 낸 뒤 잠깐 있다가 붙인다
+    '폴더 옮기기': () => { const x = all().find((y) => y.id === 'inbox' && !y.t.done); if (x) S.assign(x.t.line, x.t.title, pick(['b1', 'b2'])) },
+    '손으로 옮기기': async () => {   // 오려 낸 뒤 잠깐, 또는 몇 분 있다가 붙인다
       const x = pick(all()), to = pick(DIRS)[0], from = join(abs(x.id), 'todo.md'), ls = readFileSync(from, 'utf8').split('\n'), [row] = ls.splice(x.t.line, 1)
-      writeFileSync(from, ls.join('\n')); await go(int(8000)); const f = join(abs(to), 'todo.md'); writeFileSync(f, `${readFileSync(f, 'utf8').trimEnd()}\n${row}\n`)
+      writeFileSync(from, ls.join('\n')); await go(1000); await go(int(pick([7000, 3 * MIN]))); const f = join(abs(to), 'todo.md'); writeFileSync(f, `${readFileSync(f, 'utf8').trimEnd()}\n${row}\n`)
     },
-    '줄 복사': () => { const x = pick(all()), f = join(abs(x.id), 'todo.md'), ls = readFileSync(f, 'utf8').split('\n'); ls.splice(x.t.line, 0, ls[x.t.line]); writeFileSync(f, ls.join('\n')) },
+    '줄 복사': async () => { const x = pick(all()), f = join(abs(x.id), 'todo.md'), ls = readFileSync(f, 'utf8').split('\n'); ls.splice(x.t.line, 0, ls[x.t.line]); writeFileSync(f, ls.join('\n')); await go(0) },
     '파일이 잠깐 빔': async () => { const f = join(abs(pick(DIRS)[0]), 'todo.md'), s = readFileSync(f, 'utf8'); writeFileSync(f, ''); await go(int(5 * MIN)); writeFileSync(f, s) },
     '구글에서 옮기기': () => { const e = mine(); if (!e.length) return; const x = pick(e), at = 480 + int(40) * 15, dd = day(int(4)); g.touch(x.id, { start: { dateTime: rfc3339(dd, at) }, end: { dateTime: rfc3339(dd, at + pick([15, 30, 60])) } }) },
-    '구글에서 지우기': () => { const e = mine(); if (e.length) g.touch(pick(e).id, { status: 'cancelled' }) },
+    '구글에서 지우기': () => { const e = mine(); if (!e.length) return; const x = pick(e); bare.add(x.extendedProperties!.private!.fbid); g.touch(x.id, { status: 'cancelled' }) },
     '로그인 풀림': () => { g.loggedOut = !g.loggedOut },
   }
   const weigh = ['넣기', '넣기', '넣기', '넣기', '옮기기', '옮기기', '옮기기', '길이', '이름', '빼기', '지우기', '끝냄', '폴더 옮기기', '손으로 옮기기', '줄 복사', '파일이 잠깐 빔', '구글에서 옮기기', '구글에서 옮기기', '구글에서 지우기', '로그인 풀림']
@@ -83,13 +86,15 @@ async function chaos(seed: number) {
   const ids = rows.flatMap(({ t }) => t.id ?? []), same = ids.filter((x, i) => ids.indexOf(x) !== i)
   vi.restoreAllMocks()
   for (const d of [root, dataDir]) rmSync(d, { recursive: true, force: true })
-  return { wrong, twice, orphan, same, left: [...ledger.values()].filter((l) => l.mark !== 'ok').map((l) => `${l.id} ${l.mark}`), before, after: others(), timed: rows.filter(({ t }) => t.at).length, log }
+  const lost = rows.filter(({ t }) => t.id && timed.has(t.id) && !t.at && !bare.has(t.id)).map(({ t }) => `${t.id} ${t.title}`)
+  return { wrong, lost, twice, orphan, same, left: [...ledger.values()].filter((l) => l.mark !== 'ok').map((l) => `${l.id} ${l.mark}`), before, after: others(), timed: rows.filter(({ t }) => t.at).length, log }
 }
 
 describe('CS · 마구 섞어 돌려 보기', () => {
   it.each(SEEDS)('씨앗 %i — 끝에는 할 일과 캘린더가 같고 남의 일정은 그대로다', async (seed) => {
     const x = await chaos(seed)
     expect(x.wrong).toEqual([])
+    expect(x.lost).toEqual([])
     expect(x.twice).toEqual([])
     expect(x.orphan).toEqual([])
     expect(x.same).toEqual([])

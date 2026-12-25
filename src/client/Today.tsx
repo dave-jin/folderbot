@@ -167,8 +167,8 @@ interface Acts {
 function useActs(c: TodayCtl, d: TodayData, now: number, go: Go, say: Say): Acts {
   const line = (t: DayTodo) => ({ botId: t.botId, line: t.line, title: t.title })
   /** 하기 앞의 할 날과 시각으로 */
-  const restore = (t: DayTodo) => () => c.act({ act: 'plan', ...line(t), day: t.sched ?? null, at: t.at ?? null })
-  const cal = calOn(d)
+  const restore = (t: DayTodo) => () => c.act({ act: 'plan', ...line(t), day: t.sched ?? null, at: t.at ?? t.wasAt ?? null })
+  const cal = calOn(d) && !d.cal.by
   return {
     c, d, now,
     /** 시각 정하기 — 겹쳐도 넣는다. 겹치면 시간표 위에서 무엇과 겹치는지와 가까운 빈 시각을 알려 준다 */
@@ -180,7 +180,7 @@ function useActs(c: TodayCtl, d: TodayData, now: number, go: Go, say: Say): Acts
       return true
     },
     len: (t, min) => void c.act({ act: 'len', ...line(t), min }).then((r) => { if (r) c.did('', () => c.act({ act: 'len', ...line(t), min: Math.max(15, t.min) })) }),
-    unplace: (t) => void c.act({ act: 'plan', ...line(t), day: d.day, at: null }).then((r) => { if (r) c.did(cal ? '시간을 뺐어요 · 캘린더에서도 빼요' : '시간을 뺐어요', restore(t)) }),
+    unplace: (t) => void c.act({ act: 'plan', ...line(t), day: d.day, at: null }).then((r) => { if (r) c.did(!cal ? '시간을 뺐어요' : t.calKeep ? '시간을 뺐어요 · 구글 일정은 남아요' : '시간을 뺐어요 · 캘린더에서도 빼요', restore(t)) }),
     tomorrow: (t) => void (async () => {
       const r = await c.act({ act: 'plan', ...line(t), day: nextDay(d.day), at: t.at ?? null }); if (!r) return
       if (c.sel === keyOf(t)) c.setSel('')
@@ -244,7 +244,7 @@ function NowCard({ a, phone, go }: { a: Acts; phone?: boolean; go: Go }) {
 }
 
 // ───────── 시간 칸 (CS) ─────────
-const CAL_TEXT: Record<CalMark, string> = { busy: '넣는 중', ok: '들어감', late: '아직 안 들어감', auth: '연결 안 됨' }
+const CAL_TEXT: Record<CalMark, string> = { busy: '넣는 중', ok: '들어감', late: '아직 안 들어감', auth: '연결 안 됨', apart: '구글과 다름' }
 function Cs({ cal }: { cal: CalMark }) { return <span className={`cs ${cal}`}>{cal === 'ok' ? <Icon n="check" size={12} /> : null}{CAL_TEXT[cal]}</span> }
 
 /** 칸 하나로 할 수 있는 것 — 맥은 칸 옆 메뉴, 폰은 아래 시트. 끌기로 되는 것은 여기서도 다 된다 */
@@ -256,9 +256,10 @@ function SlotCtl({ a, t, after }: { a: Acts; t: DayTodo; after?: () => void }) {
   const step = (up: boolean) => { const n = Math.min(600, Math.max(15, up ? Math.floor(v / 15) * 15 + 15 : Math.ceil(v / 15) * 15 - 15)); if (n === v) return; setV(n); send.current = () => { send.current = null; a.len(t, n) }; window.clearTimeout(tm.current); tm.current = window.setTimeout(() => send.current?.(), 350) }
   return <div className="td-slot">
     {t.cal ? <div className="rw"><span>구글 캘린더</span><span className="sp" /><Cs cal={t.cal} />{t.cal === 'late' || t.cal === 'auth' ? <button className="btn sm" onClick={() => void a.c.act({ act: 'cal-retry' })}>{t.cal === 'late' ? '다시 넣기' : '다시 잇기'}</button> : null}</div> : null}
+    {t.cal === 'apart' ? <div className="why">참석자나 반복이 있는 일정이라 구글 쪽은 그대로 뒀어요. 구글의 시각은 시간표에 따로 보여요.</div> : null}
     <div className="rw"><span>걸리는 시간</span><span className="sp" /><span className="stp"><button disabled={v <= 15} onClick={() => step(false)} aria-label="15분 짧게">−</button><b>{minText(v)}</b><button disabled={v >= 600} onClick={() => step(true)} aria-label="15분 길게">+</button></span></div>
     <div className="two"><button className="btn" onClick={() => { a.tomorrow(t); after?.() }}>내일로</button>{t.calUrl ? <a className="btn" href={t.calUrl} target="_blank" rel="noreferrer">캘린더에서 열기</a> : null}</div>
-    <button className="btn danger" onClick={() => { a.unplace(t); after?.() }}>시간 빼기{t.cal ? ' · 캘린더에서도 빼요' : ''}</button>
+    <button className="btn danger" onClick={() => { a.unplace(t); after?.() }}>시간 빼기{!t.cal ? '' : t.calKeep ? ' · 구글 일정은 남아요' : ' · 캘린더에서도 빼요'}</button>
   </div>
 }
 
@@ -348,7 +349,7 @@ function CalLine({ a, say }: { a: Acts; say: Say }) {
   }
   if (cal.state === 'off') return <div className="td-cal off"><span>구글 캘린더를 이으면 일정이 여기 같이 보이고, 시각을 정한 할 일이 캘린더에도 적혀요.</span><button className="btn sm" disabled={busy} onClick={(e) => void link(e.currentTarget)}>{busy ? '찾는 중' : '이어 주기'}</button>
     {pop?.list ? <Float at={pop.at} onClose={() => setPop(null)} width={240}><div className="h">어느 계정의 캘린더를 볼까요?</div>{pop.list.map((x) => <button key={x} onClick={() => { setPop(null); void a.c.act({ act: 'cal', on: true, account: x }) }}>{x}</button>)}</Float> : null}</div>
-  return <div className="td-cal"><button className={`st ${cal.out ? 'ok' : cal.state}`} onClick={(e) => setPop({ at: anchorOf(e.currentTarget), list: null })}>{cal.state === 'wait' ? '구글 일정 읽는 중' : cal.out ? '구글 캘린더' : cal.state === 'err' ? cal.error ?? '일정을 못 읽었어요' : '구글 캘린더 이어짐'}</button>
+  return <div className="td-cal"><button className={`st ${cal.out ? 'ok' : cal.state}`} onClick={(e) => setPop({ at: anchorOf(e.currentTarget), list: null })}>{cal.state === 'wait' ? '구글 일정 읽는 중' : cal.out ? '구글 캘린더' : cal.state === 'err' ? cal.error ?? '일정을 못 읽었어요' : cal.by ? `구글 캘린더 · 시간 칸은 ${cal.by} 에서 맞춰요` : '구글 캘린더 이어짐'}</button>
     {cal.state === 'err' && !cal.out ? <button className="btn sm" onClick={() => void a.c.act({ act: 'cal-refresh' })}>다시 읽기</button> : null}
     {pop ? <Float at={pop.at} onClose={() => setPop(null)} width={220}><div className="h">{cal.account}</div><button onClick={() => { setPop(null); void a.c.act({ act: 'cal-refresh' }) }}>일정 새로 읽기</button><button onClick={() => { setPop(null); void a.c.act({ act: 'cal', on: false }) }}>캘린더 그만 보기</button></Float> : null}</div>
 }

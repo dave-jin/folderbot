@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { planSync, sameSlot, slotOf, type CalMark, type Link, type Op, type Remote, type Slot, type Want } from '../core/calSync'
+import { planSync, sameSlot, sameTime, slotOf, timeKey, type CalMark, type Link, type Op, type Remote, type Slot, type Want } from '../core/calSync'
 import { ymd } from '../core/due'
 import { GCAL_FRESH_MS, GcalError, type Gcal } from './gcal'
 import { atomicWrite } from './paths'
@@ -20,6 +20,8 @@ export interface CalSyncDeps {
   file: string
   gcal: Gcal
   now?: () => number
+  /** 이 볼트의 캘린더를 맞추는 맥이 여기인가 — 두 맥이 같은 줄을 저마다 넣지 않게 하나만 맞춘다 */
+  owner?: () => boolean
   scan: () => Scan
   apply: (op: Extract<Op, { k: 'pull' | 'unplace' }>) => void
   stamp: (id: string, gid: string | undefined) => void
@@ -55,12 +57,13 @@ export class CalSync {
   /** `slot` 을 주면 «방금 옮겨서 아직 안 보낸 것» 도 넣는 중으로 친다 */
   mark(id: string, slot?: Slot): CalMark | undefined {
     const l = this.links.get(id), same = !l || !slot || l.locked || sameSlot(l, slot)
+    if (l?.gid && l.locked) return l.apart || (slot && !sameTime(l, slot)) ? 'apart' : 'ok'
     if (this.out && (l?.mark !== 'ok' || !same)) return 'auth'
     return l?.mark === 'ok' && !same ? 'busy' : l?.mark
   }
   get paused(): boolean { return this.out }
-  /** 우리가 만든 칸의 구글 번호 — 줄에서는 이미 뗐지만 아직 빼는 중인 것도 들어 있다 */
-  gids(): string[] { return [...this.links.values()].flatMap((l) => (l.gid ? [l.gid] : [])) }
+  /** 할 일로 이미 보이는 칸의 구글 번호 — 줄에서는 뗐지만 아직 빼는 중인 것도 들어 있다. 시각이 다른 잠긴 일정은 빼서 따로 보이게 한다 */
+  gids(): string[] { return [...this.links.values()].flatMap((l) => (l.gid && !l.apart ? [l.gid] : [])) }
   held(): string[] { return [...this.links.values()].filter((l) => l.held).map((l) => l.id) }
   late(): number { return [...this.links.values()].filter((l) => l.mark === 'late').length }
   news(): News[] { return this.fresh.filter((n) => this.now() - n.ts < NEWS_MS) }
@@ -91,7 +94,7 @@ export class CalSync {
   close(): void { this.closed = true; for (const t of [this.timer, this.wake]) if (t) clearTimeout(t); this.timer = this.wake = null }
 
   private async run(): Promise<void> {
-    const g = this.d.gcal
+    const g = this.d.gcal; if (this.d.owner?.() === false) return
     try {
       if (g.on) { await this.read(); if (this.out) this.absorb(this.d.scan()) }
       const checked = new Set<string>()
@@ -109,14 +112,21 @@ export class CalSync {
     // 줄은 있는데 시각을 뗐다 — 끝낸 일이라도 이제 기록이 아니다
     for (const l of this.links.values()) if (!timed.has(l.id) && s.seen.has(l.id)) l.done = false
     for (const w of s.want) {
+      // 한 일정은 한 줄만 갖는다. 갖고 있던 줄이 없어졌으면 이 줄이 이어받고(번호 표식을 잃은 옛 사본), 살아 있으면 이 줄은 제 일정을 새로 만든다(복사한 줄)
+      if (w.gid && this.links.get(w.id)?.gid !== w.gid) {
+        const o = [...this.links.values()].find((x) => x.id !== w.id && (x.gid ?? x.hint) === w.gid)
+        if (o && !s.seen.has(o.id) && s.read.has(o.botId)) this.links.delete(o.id)
+        else if (o) { delete w.gid; this.d.stamp(w.id, undefined) }
+      }
       // 짝을 잊은 줄이 번호를 달고 돌아왔다(오려 뒀다 붙이기 · 장부를 잃음) — 번호부터 적어 둔다. 다시 잇기 전에 시각을 떼도 뺄 수 있게
       if (!this.links.has(w.id) && w.gid && w.day >= today) this.links.set(w.id, { id: w.id, botId: w.botId, ...slotOf(w), hint: w.gid, mark: 'busy', done: w.done, tries: 0, next: 0, changedAt: 0 })
       const l = this.links.get(w.id); if (!l) continue
       l.botId = w.botId; l.done = w.done; l.held = l.sure = false; delete l.goneAt
       if (!l.gid) continue
-      const saw = JSON.stringify(slotOf(w)), same = sameSlot(w, l) && !l.sent
-      if (same) l.changedAt = 0; else if (l.saw !== saw || !l.changedAt) l.changedAt = now
-      l.saw = saw
+      l.apart = l.locked && (l.odd || !sameTime(w, l))
+      const saw = timeKey(w), same = sameSlot(w, l) && !l.sent
+      // 원래 시각으로 되돌린 것도 다시 정한 것이다 — 그사이 구글에서 고쳤으면 견줄 때 쓴다
+      if (l.saw !== saw) { if (l.saw !== undefined || !sameTime(w, l)) l.changedAt = now; l.saw = saw }
       if (same || l.locked) { l.mark = 'ok'; l.next = 0; delete l.fails }   // 못 보내는 사이 도로 같아졌으면 할 일이 없다
       if (w.gid !== l.gid) this.d.stamp(w.id, l.gid)
     }
@@ -152,7 +162,7 @@ export class CalSync {
     this.d.apply(o)
     this.tell({ id: o.id, title: w!.title, was: slotOf(w!), ts: this.now(), ...(o.k === 'pull' ? { now: { ...slotOf(w!), day: o.day, at: o.at, min: o.min } } : {}) })
     if (o.k === 'unplace') { this.links.delete(o.id); return }
-    if (l) { l.day = o.day; l.at = o.at; l.min = o.min; l.changedAt = 0; l.updated = r?.updated; l.mark = 'ok'; l.next = 0; delete l.fails; delete l.sent }
+    if (l) { l.day = o.day; l.at = o.at; l.min = o.min; l.changedAt = 0; l.saw = timeKey(l); l.updated = r?.updated; l.mark = 'ok'; l.next = 0; delete l.fails; delete l.sent }
   }
   /** 같은 일이 연달아 바뀌면 맨 처음 값을 남긴다 — 되돌리면 사람이 정했던 시각으로 간다 */
   private tell(n: News): void { const old = this.news().find((x) => x.id === n.id); this.fresh = [...this.news().filter((x) => x.id !== n.id), old ? { ...n, was: old.was } : n] }
@@ -183,7 +193,7 @@ export class CalSync {
   /** 읽은 것 중 우리가 고칠 필요가 없는 사실만 장부에 옮긴다 */
   private note(r: Remote): void {
     const l = [...this.links.values()].find((x) => x.gid === r.gid); if (!l || r.gone) return
-    l.locked = r.locked; l.url = r.url ?? l.url; delete l.cut
+    l.locked = r.locked; l.odd = r.locked && !(r.min >= 1 && r.min <= 600); l.url = r.url ?? l.url; delete l.cut
     if (l.sent) { if (sameSlot(r, l.sent)) Object.assign(l, l.sent, { updated: r.updated }); delete l.sent }
     if (r.updated > (l.updated ?? 0) && r.day === l.day && r.at === l.at && r.min === l.min) l.updated = r.updated
   }
@@ -200,7 +210,7 @@ export class CalSync {
     try {
       if (op.k === 'update' || op.k === 'remove' || op.k === 'adopt') {
         const gid = op.gid
-        if (!gid) { const r = await g.find(op.id); if (r) { this.put(r); link.gid = r.gid; link.locked = r.locked } else this.links.delete(op.id); return }
+        if (!gid) { const r = await g.find(op.id); if (r) { this.put(r); Object.assign(link, slotOf(r), { gid: r.gid, locked: r.locked, updated: r.updated, url: r.url }) } else this.links.delete(op.id); return }
         if (!checked.has(gid)) {
           if (op.k !== 'adopt') link.mark = 'busy'
           const r = await g.check(gid); checked.add(gid)
@@ -209,7 +219,10 @@ export class CalSync {
         }
       }
       if (op.k === 'create') {
-        Object.assign(link, op.slot, { mark: 'busy' }); if (op.look) { const r = await g.find(op.id); if (r) { this.put(r); link.next = 0; return } }
+        Object.assign(link, op.slot, { mark: 'busy' }); delete link.hint
+        if (w?.gid) this.d.stamp(op.id, undefined)   // 지워진 옛 번호를 줄에 남기면, 새로 만들다 답을 잃었을 때 엉뚱한 것을 좇는다
+        // 늘 먼저 찾아본다 — 지난번 답을 못 받았거나, 다른 맥이 방금 넣었을 수 있다
+        const had = await g.find(op.id); if (had && ![...this.links.values()].some((x) => x.gid === had.gid)) { this.put(had); link.next = 0; return }
         if (op.only) { this.links.delete(op.id); return }
         link.tries++; this.save()
         const r = await g.create(op.id, op.slot); this.put(r); checked.add(r.gid)
@@ -238,7 +251,7 @@ export class CalSync {
     try { atomicWrite(this.d.file, s); this.saved = s } catch (e) { this.d.log?.(`캘린더 장부를 못 썼어요: ${(e as Error).message}`) }
   }
   private show(): void {
-    const s = JSON.stringify([this.out, [...this.links.values()].map((l) => [l.id, l.mark, !!l.held, !!l.gid]), this.news()])
+    const s = JSON.stringify([this.out, [...this.links.values()].map((l) => [l.id, l.mark, !!l.held, !!l.gid, !!l.locked, !!l.apart, l.url]), this.news()])
     if (s !== this.shown) { this.shown = s; this.d.changed() }
   }
   /** 다시 할 때나 사라진 줄을 다시 볼 때까지 기다렸다 깬다. 이미 때가 지난 것은 1분마다 도는 것이 잡는다 */

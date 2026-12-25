@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { busyOf, clashes, freeSlots, gridWindow, layoutCols, looseOf, nextDay, nowTodo, onDay, readAdd, readDesc, setMin, toDayTodo, type DayTodo, clashOf, nearFree } from '../../src/core/day'
+import { busyOf, clashes, freeSlots, gridWindow, layoutCols, looseOf, nextDay, nowTodo, onDay, readAdd, readDesc, setMin, toDayTodo, toMin, type DayTodo, clashOf, nearFree } from '../../src/core/day'
 import { editLine, newTodoId, parseTodo, setMetaLine, toggleLine } from '../../src/core/todo'
 
 const D = '2026-12-21'
@@ -65,7 +65,7 @@ describe('DY · 오늘 서는 일', () => {
   })
   it('지난 날의 시각은 오늘 시간표에 쓰지 않는다', () => {
     const [x] = parseTodo('- [ ] 가 ⏳ 2026-12-20 <!-- at:14:00 -->')
-    expect(toDayTodo(x, 'a', 'A', D).at).toBeUndefined()
+    expect(toDayTodo(x, 'a', 'A', D).at).toBeUndefined(); expect(toDayTodo(x, 'a', 'A', D).wasAt).toBe(toMin(x.at))   // 옮겼다 되돌릴 때 돌려놓을 시각
   })
   it('지금 할 일은 시각이 된 일 · 마감 차례 · 뒤에 잡은 일 순이고, 다른 일 보기는 끝에서 처음으로 돈다', () => {
     const l = [todo({ title: '다', due: '2026-12-25' }), todo({ title: '나', due: D }), todo({ title: '가', at: 600 }), todo({ title: '끝', done: true, at: 500 })]
