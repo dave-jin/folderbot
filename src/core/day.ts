@@ -1,6 +1,6 @@
 import { AT_RE } from './todo'
 import type { CalMark, Slot } from './calSync'
-import { splitDue } from './due'
+import { parseDueWord, ymd } from './due'
 import type { TodoItem } from './types'
 import type { HabitView } from './habit'
 
@@ -8,7 +8,8 @@ import type { HabitView } from './habit'
  * «오늘» 화면의 셈 (DY · 2026-12-21 Dave «나머지도 만들어» · 승인 목업 `03_디자인/2026-12-17_오늘-화면-목업/오늘-화면.html`)
  *
  * 왜 — Akiflow 에서 하던 «오늘 무엇을 언제 하나» 를 todo.md 위에서 한다. 할 일의 정본은 그대로 폴더마다의 todo.md 이고, 이 파일은 모아서 셈만 한다.
- * - 오늘 할 일 = 할 날(`⏳`)이 오늘이거나 지난 것 · 할 날이 없고 마감(`📅`)이 오늘이거나 지난 것 · 폴더를 안 정한 Inbox 줄 중 할 날 없는 것.
+ * - 오늘 할 일 = 할 날(`⏳`)이 오늘이거나 지난 것 · 할 날이 없고 마감(`📅`)이 오늘이거나 지난 것.
+ *   TS(12/25) · 날짜 없는 Inbox 줄은 이제 «할 일» 화면의 인박스에 산다 — 오늘에는 수만 보인다. «언젠가» 로 미룬 것도 오늘에 안 선다.
  *   🔴 할 날이 정해져 있으면 그것이 이긴다 — «내일로» 미룬 일이 마감이 지났다고 오늘 다시 뜨면 미룬 뜻이 없다.
  * - 걸리는 시간과 첫 행동은 설명 끝의 «약 N분 · 첫 행동: …»(할 일 규약 4번)에서 읽는다. 없으면 25분으로 본다.
  * - 시각은 `HH:MM` 으로 적고, 셈은 자정부터의 분으로 한다.
@@ -51,6 +52,8 @@ export interface TodayData {
   /** 오늘 할 일이 하나도 없을 때 고르기 쉽게 — 마감이 이레 안인 열린 일 */
   near: DayTodo[]
   proposals: DayProposal[]
+  /** TS · 날짜도 폴더도 안 정한 인박스의 일 수 */
+  inbox?: number
   habits: HabitView[]
   cal: {
     state: CalState; account?: string; error?: string; events: CalEvent[]
@@ -85,9 +88,9 @@ export const toHhmm = (m: number): string => `${String(Math.floor(m / 60)).padSt
 export const hm = (m: number): string => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`
 
 /** 이 줄이 오늘 화면에 서는가 */
-export function onDay(t: Pick<TodoItem, 'done' | 'proposed' | 'sched' | 'due' | 'doneAt'>, day: string, inbox = false): boolean {
-  if (t.proposed) return false
-  const mine = t.sched ? t.sched <= day : t.due ? t.due <= day : inbox
+export function onDay(t: Pick<TodoItem, 'done' | 'proposed' | 'sched' | 'due' | 'doneAt' | 'someday'>, day: string): boolean {
+  if (t.proposed || t.someday) return false
+  const mine = t.sched ? t.sched <= day : t.due ? t.due <= day : false
   if (!t.done) return mine
   // 오늘 끝낸 것은 줄을 그어 남긴다 — 무엇을 했는지 보이게. 어제까지 끝낸 것은 내린다
   return mine && t.doneAt === day
@@ -143,12 +146,8 @@ export function freeSlots(busy: Span[], min: number, now: number, win: Span = { 
   return out.sort((a, b) => a - b)
 }
 
-/** 시간표가 보일 시각 — 9시~20시, 그 밖에 무엇이 있으면 그 시까지 넓힌다 */
-export function gridWindow(spans: Span[], base: Span = { from: 9 * 60, to: 20 * 60 }): Span {
-  const from = Math.min(base.from, ...spans.map((s) => Math.floor(s.from / 60) * 60))
-  const to = Math.max(base.to, ...spans.map((s) => Math.ceil(s.to / 60) * 60))
-  return { from: Math.max(0, from), to: Math.min(24 * 60, to) }
-}
+/** 시간표는 늘 하루 전체다 — 12/25 Dave «전체 시간이 24시까지가 안 나오고 좀 밑에가 잘려». 어디까지 보일지는 스크롤과 간격이 정한다 */
+export const WHOLE: Span = { from: 0, to: 24 * 60 }
 
 export interface Placed<T> { item: T; from: number; to: number; col: number; cols: number }
 /**
@@ -175,24 +174,71 @@ export function layoutCols<T extends Span>(items: T[], minSpan: number, maxCols:
   return { placed, more }
 }
 
-/** 하루 뒤 날짜 — «내일로» */
-export function nextDay(day: string): string {
-  const [y, m, d] = day.split('-').map(Number); const x = new Date(y, m - 1, d + 1)
+/** 며칠 뒤 날짜 */
+export function addDays(day: string, n: number): string {
+  const [y, m, d] = day.split('-').map(Number); const x = new Date(y, m - 1, d + n)
   return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`
 }
+/** 하루 뒤 날짜 — «내일로» */
+export const nextDay = (day: string): string => addDays(day, 1)
 
+/** 설명을 다시 짓는다 — `readDesc` 의 거꾸로. 걸리는 시간이 없으면(null) 안 적는다 */
+export function joinDesc(memo: string, first: string, min: number | null): string {
+  const tail = [min ? `약 ${min}분` : '', first.trim() ? `첫 행동: ${first.trim()}` : ''].filter(Boolean).join(' · ')
+  const m = memo.replace(/\s+/g, ' ').trim()
+  return m && tail ? `${m} — ${tail}` : m || tail
+}
+/** 설명에 걸리는 시간이 적혀 있는가 */
+export const hasMin = (desc: string): boolean => /약\s*\d{1,3}\s*(?:분|시간)/.test(desc)
+
+// ── 한 줄로 적기 (TS · 12/25) ──
+export interface ReadTask {
+  text: string
+  /** 할 날 — 말이 없으면 비어 있다(어디에 넣을지는 적은 화면이 정한다) */
+  day?: string
+  at?: number
+  min?: number
+  due?: string
+  /** `#폴더` 의 글자 — 어느 폴더인지는 부르는 쪽이 찾는다 */
+  tag?: string
+}
+const DAY_NEAR = '오늘|내일|모레|(?:이번|다음|담)\\s?주\\s?[일월화수목금토](?:요일)?|[일월화수목금토]요일'
+const DAY_ANY = `${DAY_NEAR}|\\d{4}-\\d{1,2}-\\d{1,2}|\\d{1,2}\\s?\\/\\s?\\d{1,2}|\\d{1,2}월\\s?\\d{1,2}일|\\d{1,2}일`
+const TIME = '(?:(오전|아침|새벽|오후|낮|저녁|밤)\\s?)?(?:(\\d{1,2}):([0-5]\\d)|(\\d{1,2})시(?:\\s?(반|[0-5]?\\d분))?)(?:에|부터)?'
+const LONG = '(?:약\\s?)?(?:(\\d{1,2})시간(?:\\s?(반|\\d{1,2}분))?|(\\d{1,3})분)'
+const tail = (p: string) => new RegExp(`(?:^|\\s)(?:${p})$`), head = (p: string) => new RegExp(`^(?:${p})(?=\\s|$)`)
+/** «3시» 는 오후로 읽는다 — 오전 · 새벽이라고 적지 않은 1~7시는 낮의 시각이다 */
+function clockOf(m: RegExpExecArray, i: number): number | undefined {
+  const half = m[i] ?? ''; let h = Number(m[i + 1] ?? m[i + 3]); const mm = m[i + 2] !== undefined ? Number(m[i + 2]) : m[i + 4] === '반' ? 30 : Number((m[i + 4] ?? '0').replace('분', ''))
+  if (h > 24 || mm > 59) return undefined
+  if (/오후|낮|저녁|밤/.test(half)) { if (h < 12) h += half === '밤' && h < 6 ? 0 : 12 } else if (/오전|아침|새벽/.test(half)) { if (h === 12) h = 0 } else if (m[i + 1] === undefined && h >= 1 && h <= 7) h += 12
+  return h * 60 + mm < 1440 ? h * 60 + mm : undefined
+}
 /**
- * «할 일 적기» 한 줄 → 제목 · 할 날 · 시각 · 마감. 끝의 날짜 말은 할 날이고, «까지» 나 «마감» 이 붙으면 마감이다.
- * 아무 말이 없으면 오늘 할 일이다 — «오늘» 화면에서 적었으니까. 시각은 끝의 `14:00` 모양만 읽는다.
+ * 한 줄에서 할 날 · 시각 · 걸리는 시간 · 마감 · 폴더를 읽는다 — «내일 3시 견적서 보내기 30분 #자문».
+ * 줄의 **앞과 끝**에서만 뗀다. 가운데의 «30분» 이나 «3시» 는 제목이다. 앞의 날짜는 «내일 · 금요일» 처럼 말로 적은 것만 읽는다(«3월 2일 행사 준비» 는 제목).
+ * 다 떼고 남는 글이 없으면 떼지 않는다.
  */
-export function readAdd(input: string, today = new Date()): { text: string; sched: string; at?: number; due?: string } {
-  const day = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
-  let raw = input.trim().replace(/\s+/g, ' '); let at: number | undefined
-  const h = /^(.+?)\s(\d{1,2}):([0-5]\d)$/.exec(raw)
-  if (h && Number(h[2]) < 24) { at = Number(h[2]) * 60 + Number(h[3]); raw = h[1].trim() }
-  const isDue = /(까지|마감)$/.test(raw) || /📅/.test(raw)
-  const r = splitDue(raw, today)
-  const w = at !== undefined ? { at } : {}
-  if (!r.due) return { text: raw, sched: day, ...w }
-  return isDue ? { text: r.text, sched: day, due: r.due, ...w } : { text: r.text, sched: r.due < day ? day : r.due, ...w }
+export function readTask(input: string, today = new Date()): ReadTask {
+  let s = input.trim().replace(/\s+/g, ' '); const out: ReadTask = { text: '' }
+  const em = /\s*📅\s*(\d{4}-\d{2}-\d{2})\s*$/u.exec(s); if (em && s.slice(0, em.index).trim()) { out.due = em[1]; s = s.slice(0, em.index).trim() }
+  const cut = (m: RegExpExecArray, front: boolean): boolean => { const r = (front ? s.slice(m[0].length) : s.slice(0, m.index)).replace(/^[\s,·]+|[\s,·]+$/g, ''); if (!r) return false; s = r; return true }
+  for (let i = 0; i < 10; i++) {
+    const was = s
+    for (const front of [false, true]) {
+      const on = front ? head : tail; let m: RegExpExecArray | null
+      if (!out.tag && (m = on('#([^\\s#]+)').exec(s)) && cut(m, front)) { out.tag = m[1]; continue }
+      if (out.at === undefined && (m = on(TIME).exec(s))) { const at = clockOf(m, 1); if (at !== undefined && cut(m, front)) { out.at = at; continue } }
+      if (!out.min && (m = on(LONG).exec(s))) { const n = m[3] ? Number(m[3]) : Number(m[1]) * 60 + (m[2] === '반' ? 30 : Number((m[2] ?? '0').replace('분', ''))); if (n >= 1 && n <= 600 && cut(m, front)) { out.min = n; continue } }
+      if ((m = on(`(${front ? DAY_NEAR : DAY_ANY})(\\s?(?:까지|마감))?`).exec(s))) { const d = parseDueWord(m[1], today); const k = m[2] ? 'due' : 'day'; if (d && !out[k] && cut(m, front)) out[k] = d }
+    }
+    if (s === was) break
+  }
+  return { ...out, text: s }
+}
+
+/** «오늘» 화면의 적기 — 할 날 말이 없으면 오늘이고, 지난 날은 오늘로 읽는다 */
+export function readAdd(input: string, today = new Date()): { text: string; sched: string; at?: number; due?: string; min?: number; tag?: string } {
+  const r = readTask(input, today), day = ymd(today)
+  return { text: r.text, sched: r.day && r.day > day ? r.day : day, ...(r.at !== undefined ? { at: r.at } : {}), ...(r.due ? { due: r.due } : {}), ...(r.min ? { min: r.min } : {}), ...(r.tag ? { tag: r.tag } : {}) }
 }

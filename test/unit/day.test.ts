@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { busyOf, clashes, freeSlots, gridWindow, layoutCols, looseOf, nextDay, nowTodo, onDay, readAdd, readDesc, setMin, toDayTodo, toMin, type DayTodo, clashOf, nearFree } from '../../src/core/day'
+import { WHOLE, busyOf, joinDesc, readTask, addDays, clashes, freeSlots, layoutCols, looseOf, nextDay, nowTodo, onDay, readAdd, readDesc, setMin, toDayTodo, toMin, type DayTodo, clashOf, nearFree } from '../../src/core/day'
 import { editLine, newTodoId, parseTodo, setMetaLine, toggleLine } from '../../src/core/todo'
 
 const D = '2026-12-21'
@@ -51,7 +51,7 @@ describe('DY · 오늘 서는 일', () => {
     expect(onDay(t({ due: '2026-12-20', sched: '2026-12-22' }), D)).toBe(false)
     expect(onDay(t({ sched: '2026-12-19' }), D)).toBe(true)
     expect(onDay(t({}), D)).toBe(false)
-    expect(onDay(t({}), D, true)).toBe(true)
+    expect(onDay(t({ sched: D, someday: true }), D)).toBe(false)   // 나중으로 미룬 일은 오늘에 안 선다
   })
   it('제안은 안 서고, 끝낸 것은 오늘 끝낸 것만 남는다', () => {
     expect(onDay(t({ due: D, proposed: true }), D)).toBe(false)
@@ -93,10 +93,7 @@ describe('DY · 빈 시간과 시간표', () => {
     expect(r.placed.map((p) => p.col)).toEqual([0, 1]); expect(r.more[0].items).toHaveLength(3)
     const two = layoutCols([ev(600, 660), ev(660, 700)], 20, 3); expect(two.placed.every((p) => p.cols === 1)).toBe(true)
   })
-  it('9시 앞뒤로 무엇이 있으면 그 시까지 넓힌다', () => {
-    expect(gridWindow([{ from: 7 * 60 + 10, to: 8 * 60 }])).toEqual({ from: 420, to: 1200 })
-    expect(gridWindow([{ from: 1200, to: 1290 }])).toEqual({ from: 540, to: 1320 })
-  })
+  it('시간표는 0시부터 24시까지다', () => { expect(WHOLE).toEqual({ from: 0, to: 1440 }) })
   it('달을 넘어간다', () => { expect(nextDay('2026-12-31')).toBe('2027-01-01') })
 })
 
@@ -107,6 +104,21 @@ describe('DY · 할 일 적기', () => {
     expect(readAdd('우유 사기 내일', now)).toEqual({ text: '우유 사기', sched: '2026-12-22' })
     expect(readAdd('강의안 12/24까지', now)).toEqual({ text: '강의안', sched: D, due: '2026-12-24' })
     expect(readAdd('전화 내일 14:30', now)).toEqual({ text: '전화', sched: '2026-12-22', at: 870 })
+  })
+  it('한 줄에서 날 · 시각 · 걸리는 시간 · 폴더를 읽는다 — 앞과 끝에서만', () => {
+    expect(readTask('내일 3시 견적서 보내기 30분 #자문', now)).toEqual({ text: '견적서 보내기', day: '2026-12-22', at: 900, min: 30, tag: '자문' })
+    expect(readTask('견적서 보내기 내일 오전 9시 반', now)).toEqual({ text: '견적서 보내기', day: '2026-12-22', at: 570 })
+    expect(readTask('강의안 고치기 1시간 반 12/24까지', now)).toEqual({ text: '강의안 고치기', min: 90, due: '2026-12-24' })
+    expect(readTask('다음 주 월 10시 회의 준비', now)).toEqual({ text: '회의 준비', day: '2026-12-28', at: 600 })
+    expect(readTask('밤 11시 백업', now)).toMatchObject({ at: 1380 }); expect(readTask('전화 새벽 5시', now)).toMatchObject({ at: 300 }); expect(readTask('전화 5시', now)).toMatchObject({ at: 1020 })
+  })
+  it('제목에 든 숫자와 날짜는 그대로 둔다', () => {
+    for (const x of ['매일 30분 걷기 계획 짜기', '3월 2일 행사 준비', '3시간짜리 영상 자르기', '2026 결산', '회의실 3', '약 하나 사기', '25시 편의점 가기']) expect(readTask(x, now)).toEqual({ text: x })
+    expect(readTask('내일 3시', now).text).not.toBe('')
+  })
+  it('설명을 풀었다 다시 지어도 뜻이 같다', () => {
+    for (const x of ['초안 다듬기 — 약 40분 · 첫 행동: 파일 열기', '약 25분', '첫 행동: 열기', '메모만', '']) { const r = readDesc(x); expect(joinDesc(r.memo, r.first, /약/.test(x) ? r.min : null)).toBe(x) }
+    expect(addDays('2026-12-31', 3)).toBe('2027-01-03')
   })
   it('날짜 말만 쓴 줄은 제목이다', () => { expect(readAdd('내일', now)).toEqual({ text: '내일', sched: D }) })
 })

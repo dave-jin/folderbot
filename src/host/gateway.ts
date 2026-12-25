@@ -550,12 +550,20 @@ export class Gateway {
     if (p === '/api/today/cal' && m === 'GET') {
       try { return json(200, { accounts: await h.day.gcal.accounts() }) } catch (e) { h.log(`캘린더 계정 읽기 실패: ${(e as Error).message}`); return json(200, { accounts: [], error: '캘린더 계정을 못 읽었어요' }) }
     }
+    /** TS · «할 일» 화면 — 모든 폴더의 할 일과 `from` 부터 `n` 일의 일정. 고치기는 아래 `/api/today` 하나를 같이 쓴다(`view` 를 주면 답에 이 자료도 온다) */
+    const spanOf = (from: unknown, n: unknown): [string, number] => { const k = Number(n) || 7; return [typeof from === 'string' && DUE_RE.test(from) ? from : ymd(new Date()), Math.min(14, Math.max(1, Math.trunc(k)))] }
+    if (p === '/api/tasks' && m === 'GET') return json(200, h.day.tasks(...spanOf(url.searchParams.get('from'), url.searchParams.get('n'))))
     if (p === '/api/today' && m === 'POST') {
-      const b = await body(); const D = h.day; let note = ''
+      const b = await body(); const D = h.day; let note = '', key = ''
+      const v = b.view as { from?: unknown; n?: unknown } | undefined, seen = () => ({ today: D.data(), ...(v ? { tasks: D.tasks(...spanOf(v.from, v.n)) } : {}) })
       const s = (k: string) => (typeof b[k] === 'string' ? (b[k] as string) : ''); const line = Number(b.line), today = ymd(new Date())
       try {
         switch (String(b.act ?? '')) {
-          case 'add': { const r = D.add(s('text'), s('to') || undefined, s('qid').slice(0, 64)); note = r.sched === today ? '' : `${dueText(r.sched)} 할 일로 적었어요`; break }
+          case 'add': {
+            const at = typeof b.at === 'number' ? b.at : NaN, day = b.day === null ? null : DUE_RE.test(s('day')) ? s('day') : undefined
+            const r = D.add(s('text'), s('to') || undefined, s('qid').slice(0, 64), { day, ...(Number.isInteger(at) && at >= 0 && at < 1440 ? { at } : {}), someday: b.someday === true })
+            note = v || b.list === true ? `${r.folder} · ${r.sched ? (r.sched === today ? '오늘' : dueText(r.sched)) : b.someday === true ? '언젠가' : '날짜 없이'} 적었어요` : r.sched === today || !r.sched ? '' : `${dueText(r.sched)} 할 일로 적었어요`; break
+          }
           case 'plan': {
             const day = b.day === null ? null : s('day'); const at = b.at === null || b.at === undefined ? null : Number(b.at)
             if (day !== null && !DUE_RE.test(day)) return json(400, { error: '날짜를 못 읽었어요' })
@@ -564,9 +572,16 @@ export class Gateway {
           }
           case 'len': D.len(s('botId'), line, s('title'), Number(b.min)); break
           case 'done': D.done(s('botId'), line, s('title'), b.on !== false); break
-          case 'accept': D.accept(s('botId'), line, s('title'), today); break
+          case 'accept': D.accept(s('botId'), line, s('title'), b.day === null ? null : today); break
           case 'drop': D.drop(s('botId'), line, s('title')); break
-          case 'assign': note = `${D.assign(line, s('title'), s('to'))} 로 옮겼어요`; break
+          case 'assign': note = `${D.assign(line, s('title'), s('to'), s('botId') || undefined)} 로 옮겼어요`; break
+          case 'someday': D.someday(s('botId'), line, s('title'), b.on !== false); break
+          case 'edit': {
+            const due = b.due === null ? null : b.due === undefined ? undefined : s('due'); if (due && !DUE_RE.test(due)) return json(400, { error: '날짜를 못 읽었어요' })
+            key = D.edit(s('botId'), line, s('title'), { ...(typeof b.name === 'string' ? { title: b.name } : {}), ...(typeof b.desc === 'string' ? { desc: b.desc } : {}), ...(due !== undefined ? { due } : {}) }); break
+          }
+          case 'delete': key = D.remove(s('botId'), line, s('title')); break
+          case 'restore': D.restore(s('key')); break
           case 'habit': D.habitLog(s('name'), Number(b.n)); break
           case 'habit-add': D.habitAdd(s('text')); break
           case 'cal': {
@@ -578,11 +593,11 @@ export class Gateway {
           case 'cal-held': D.sync.release(b.remove === true); break
           case 'cal-undo': D.undo(s('id')); break
           case 'cal-seen': D.sync.seen(s('id')); break
-          case 'cal-refresh': D.sync.look(); await D.gcal.refresh(today); break
+          case 'cal-refresh': D.sync.look(); await Promise.all([D.gcal.refresh(today), ...(v ? [D.gcal.refreshSpan(...spanOf(v.from, v.n))] : [])]); break
           default: return json(400, { error: 'act 를 모르겠어요' })
         }
-      } catch (e) { if (e instanceof DayError) return json(e.status, { error: e.message, today: D.data() }); throw e }
-      return json(200, { today: D.data(), note })
+      } catch (e) { if (e instanceof DayError) return json(e.status, { error: e.message, ...seen() }); throw e }
+      return json(200, { ...seen(), note, ...(key ? { key } : {}) })
     }
     /**
      * NT · 하루 노트 (2026-12-21) — 읽기 · 저장(`was` 로 합친다) · 한 줄 덧붙이기. 셈과 약속은 `host/note.ts`.

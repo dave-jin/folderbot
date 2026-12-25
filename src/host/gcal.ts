@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { Remote, Slot } from '../core/calSync'
-import type { CalEvent, CalState } from '../core/day'
+import { addDays, type CalEvent, type CalState } from '../core/day'
 import { ymd } from '../core/due'
 import { atomicWrite } from './paths'
 
@@ -78,6 +78,8 @@ export class Gcal {
   private reading: Promise<void> | null = null
   /** 끄거나 계정을 바꾸면 하나 오른다 — 그 전에 시작한 읽기가 늦게 와서 옛 일정을 되살리지 않게 */
   private gen = 0
+  /** TS · 한 주 보기가 읽은 기간들 — `시작일|날수` 마다 하나. 오래 안 본 것부터 버린다 */
+  private spans = new Map<string, { at: number; err: string; days: { day: string; events: CalEvent[] }[]; reading: Promise<void> | null }>()
 
   constructor(private d: { dataDir: string; changed: () => void; log?: (m: string) => void; bin?: () => string | null; run?: Run }) {
     this.file = join(d.dataDir, 'gcal.json')
@@ -104,7 +106,7 @@ export class Gcal {
 
   connect(account: string): void { this.save({ on: true, account }); this.reset() }
   disconnect(): void { this.save({ on: false }); this.reset() }
-  private reset(): void { this.gen++; this.day = ''; this.events = []; this.at = 0; this.err = ''; this.reading = null }
+  private reset(): void { this.gen++; this.day = ''; this.events = []; this.at = 0; this.err = ''; this.reading = null; this.spans.clear() }
   private save(s: Saved): void { this.st = s; atomicWrite(this.file, JSON.stringify(s)) }
 
   /** 들고 있는 것을 바로 준다. 낡았으면 뒤에서 새로 읽고 `changed` 를 부른다 */
@@ -140,6 +142,31 @@ export class Gcal {
     return p
   }
 
+  /** TS · 여러 날의 일정 — `view` 와 같은 약속(들고 있던 것을 먼저 주고, 낡았으면 뒤에서 새로 읽는다) */
+  span(from: string, n: number, now = Date.now()): { state: CalState; account?: string; error?: string; days: { day: string; events: CalEvent[] }[] } {
+    const none = Array.from({ length: n }, (_, i) => ({ day: addDays(from, i), events: [] as CalEvent[] }))
+    if (!this.st.on || !this.bin()) return { state: this.bin() ? 'off' : 'none', days: none }
+    const c = this.spans.get(`${from}|${n}`)
+    if (!c || now - c.at > GCAL_FRESH_MS) void this.refreshSpan(from, n)
+    return { state: c?.err ? 'err' : c?.at ? 'ok' : 'wait', account: this.st.account, ...(c?.err ? { error: c.err } : {}), days: c?.days.length ? c.days : none }
+  }
+  refreshSpan(from: string, n: number): Promise<void> {
+    const key = `${from}|${n}`, c = this.spans.get(key) ?? { at: 0, err: '', days: [], reading: null }
+    if (c.reading) return c.reading
+    this.spans.delete(key); this.spans.set(key, c); for (const k of this.spans.keys()) { if (this.spans.size <= 8) break; this.spans.delete(k) }
+    const gen = this.gen
+    c.reading = (async () => {
+      let raw: unknown[] | null = null
+      try { raw = (await this.exec(['calendar', 'events', '--all', `--from=${rfc3339(from, 0)}`, `--to=${rfc3339(addDays(from, n), 0)}`, '--all-pages', '--max=250', `--account=${this.st.account}`]) as { events?: unknown[] }).events ?? [] } catch (e) { this.d.log?.(`캘린더 읽기 실패: ${(e as Error).message}`) }
+      if (gen !== this.gen) return
+      const was = JSON.stringify([c.days, c.err, !!c.at])
+      if (raw) c.days = Array.from({ length: n }, (_, i) => { const day = addDays(from, i), seen = new Set<string>(); return { day, events: raw.map((e) => toCalEvent(e, day)).filter((e): e is CalEvent => !!e && !seen.has(e.id) && !!seen.add(e.id)).sort((a, b) => a.from - b.from) } })
+      c.reading = null; c.at = Date.now(); c.err = raw ? '' : '일정을 못 읽었어요'
+      if (JSON.stringify([c.days, c.err, true]) !== was) this.d.changed()
+    })()
+    return c.reading
+  }
+
   // ── 시간 칸 (부르는 차례는 calSync) ──
   private one(r: unknown): Remote | null { const x = r as { event?: unknown }; return toRemote(x?.event ?? r) }
   private body(id: string, s: Slot): string[] { return [`--summary=${s.title}`, `--from=${rfc3339(s.day, s.at)}`, `--to=${rfc3339(s.day, s.at + s.min)}`, '--send-updates=none', '--private-prop=folderbot=1', `--private-prop=fbid=${id}`, `--account=${this.st.account}`] }
@@ -156,6 +183,7 @@ export class Gcal {
   }
   async remove(gid: string): Promise<void> {
     await this.exec(['calendar', 'delete', calId(), gid, '--force', '--send-updates=none', `--account=${this.st.account}`])
+    for (const c of this.spans.values()) for (const d of c.days) d.events = d.events.filter((e) => e.id !== gid)
     this.events = this.events.filter((e) => e.id !== gid)   // 들고 있던 하루치에 남아 «다른 일정» 으로 다시 그려지지 않게
   }
   /** 할 일 번호로 찾는다 — 만들었는데 답을 못 받았을 때 */

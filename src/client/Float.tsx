@@ -22,7 +22,7 @@ export function anchorOf(el: HTMLElement, opt: { right?: boolean; gap?: number }
   return { x: opt.right ? r.right : r.left, y: up ? r.top - gap : r.bottom + gap, right: opt.right, up }
 }
 
-export function Float({ at, onClose, children, className = 'menu', width = 200 }: { at: Anchor; onClose: () => void; children: ReactNode; className?: string; width?: number }) {
+export function Float({ at, onClose, children, className = 'menu', width = 200, by }: { at: Anchor; onClose: () => void; children: ReactNode; className?: string; width?: number; /** 기준이 되는 것 — 주면 스크롤이 와도 이것이 제자리에 있는 동안은 안 닫는다 */ by?: HTMLElement | null }) {
   const [el] = useState(() => (typeof document === 'undefined' ? null : document.createElement('div')))
   useEffect(() => {
     if (!el) return
@@ -30,12 +30,14 @@ export function Float({ at, onClose, children, className = 'menu', width = 200 }
     return () => { el.remove() }
   }, [el])
   const box = useRef<HTMLDivElement>(null)
+  const by0 = useRef(by?.getBoundingClientRect()); const stay = () => { const a = by0.current, b = by?.isConnected ? by.getBoundingClientRect() : null; return !!a && !!b && Math.abs(a.top - b.top) < 3 && Math.abs(a.left - b.left) < 3 }; const stayRef = useRef(stay); stayRef.current = stay
   useEffect(() => {
     // ⚠ 스크롤·리사이즈에는 닫는다 — 좌표를 열 때 고정했으므로 따라갈 수 없다
     // ⚠ 채팅의 자동 따라가기(O · data-autoscroll)가 만드는 scroll 로는 닫지 않는다 — 스트리밍 중에 연 트리 메뉴가 한 프레임 만에 사라졌다(실측)
     // 🔴 이 예외는 **scroll 에만** 건다 (2026-11-13) — 종전에는 mousedown 에도 걸려서, 채팅 본문(늘 data-autoscroll)을 눌러서는 어느 메뉴도 안 닫혔다
     // 🔴 **메뉴 자기 안의 scroll 로도 닫지 않는다** (2026-11-13 검토) — 화면보다 긴 메뉴(세션이 많은 세션 메뉴)는 안에서 스크롤하는데, 그 scroll 이 capture 로 여기까지 와서 메뉴를 닫았다
-    const off = (e?: Event) => { const t = e?.target as Element | null; if (e?.type === 'scroll' && t && t !== (document as unknown as Element) && typeof t.closest === 'function' && (t.closest('[data-autoscroll]') || (box.current && box.current.contains(t)))) return; onClose() }
+    // ⚠ 시간표처럼 자료가 바뀌며 저절로 조금 스크롤되는 칸(TS · 2026-12-25)은 `by` 를 준다 — 누른 칸이 그대로인데 메뉴만 사라졌다
+    const off = (e?: Event) => { const t = e?.target as Element | null; if (e?.type === 'scroll' && t && t !== (document as unknown as Element) && typeof t.closest === 'function' && (t.closest('[data-autoscroll]') || (box.current && box.current.contains(t)) || stayRef.current())) return; onClose() }
     const offEsc = escPush(onClose)
     window.addEventListener('scroll', off, true)
     window.addEventListener('resize', off)

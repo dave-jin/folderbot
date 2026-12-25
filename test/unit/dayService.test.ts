@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Bot } from '../../src/core/types'
 import { DayService } from '../../src/host/day'
 import { Gcal, rfc3339, toCalEvent } from '../../src/host/gcal'
+import { addDays } from '../../src/core/day'
 import { ymd } from '../../src/core/due'
 import { FakeGoogle } from '../fixtures/fake-google'
 
@@ -83,5 +84,43 @@ describe('DY · 습관 쓰기', () => {
     expect(day.data().habits.map((h) => [h.name, h.value, h.done])).toEqual([['스트레칭', 1, true], ['읽기', 20, false]])
     expect(readdirSync(join(root, '.folderbot/habits'))).toHaveLength(1)
     expect(() => day.habitAdd('스트레칭')).toThrow(/이미 있어요/); expect(() => day.habitLog('없는 것', 1)).toThrow()
+  })
+})
+
+describe('TS · 할 일 화면', () => {
+  const T = () => day.tasks(today, 7), one = (title: string) => T().todos.find((t) => t.title === title)
+  const tom = addDays(today, 1)
+  it('모든 폴더의 열린 줄이 오고, 앞날의 시각도 읽는다 · 제안과 폴더 수는 따로', () => {
+    day.plan('b1', lineOf('강의안'), '강의안', tom, 600); const d = T()
+    expect(d.todos.map((t) => t.title).sort()).toEqual(['강의안', '먼 일']); expect(one('강의안')).toMatchObject({ sched: tom, at: 600, min: 40 })
+    expect(d.proposals.map((p) => p.title)).toEqual(['제안한 일']); expect(d.folders.find((f) => f.id === 'b1')).toMatchObject({ open: 2, done: 0 }); expect(d.days).toHaveLength(7)
+  })
+  it('적은 목록을 따른다 — 날짜 없이 · 언젠가 · 정한 날과 시각', () => {
+    day.add('그냥', 'b1', '', { day: null }); day.add('나중', 'b1', '', { day: null, someday: true }); day.add('회의 준비', undefined, '', { day: tom, at: 0 }); day.add('말이 이긴다 오늘', 'b1', '', { day: null })
+    expect(one('그냥')!.sched).toBeUndefined(); expect(one('나중')).toMatchObject({ someday: true }); expect(one('회의 준비')).toMatchObject({ sched: tom, at: 0, botId: 'inbox' }); expect(one('말이 이긴다')!.sched).toBe(today)
+  })
+  it('#폴더 는 그 폴더로, 없는 폴더면 글에 남긴다', () => {
+    expect(day.add('자료 #강의', undefined, '', { day: null })).toMatchObject({ botId: 'b1', title: '자료' }); expect(day.add('자료 #없는곳', undefined, '', { day: null })).toMatchObject({ botId: 'inbox', title: '자료 #없는곳' })
+  })
+  it('날짜 없는 인박스 줄은 오늘에 안 서고 수만 센다', () => { day.add('언젠가 볼 것', undefined, '', { day: null }); expect(day.data().todos.some((t) => t.title === '언젠가 볼 것')).toBe(false); expect(day.data().inbox).toBe(1) })
+  it('미루면 할 날과 시각이 빠지고, 날을 정하면 미룬 표식이 빠진다', () => {
+    day.plan('b1', lineOf('강의안'), '강의안', today, 600); day.someday('b1', lineOf('강의안'), '강의안', true); expect(md('1. Projects/강의')).toMatch(/강의안: 다듬기 — 약 40분 📅 \S+ <!-- someday -->/)
+    const l = one('강의안')!.line; day.plan('b1', l, '강의안', tom, null); expect(md('1. Projects/강의')).not.toContain('someday')
+  })
+  it('제목의 쌍점은 설명과 섞이지 않고, 마감과 표식은 그대로다', () => {
+    day.plan('b1', lineOf('강의안'), '강의안', today, 600); const name = day.edit('b1', lineOf('강의안'), '강의안', { title: '강의안: 둘째', desc: '새 메모 — 약 20분' })
+    expect(name).toBe('강의안： 둘째'); expect(one(name)).toMatchObject({ memo: '새 메모', min: 20, due: today, at: 600 })
+    day.edit('b1', one(name)!.line, name, { due: null }); expect(one(name)!.due).toBeUndefined(); expect(() => day.edit('b1', one(name)!.line, name, { title: '  ' })).toThrow()
+  })
+  it('지운 것을 되살리면 시각까지 돌아오고 캘린더에도 다시 선다', async () => {
+    day.gcal.connect('me@example.com'); day.plan('b1', lineOf('강의안'), '강의안', today, 600); await settle(); const l = one('강의안')!.line
+    const key = day.remove('b1', l, '강의안'); expect(one('강의안')).toBeUndefined(); await settle()
+    day.restore(key); expect(one('강의안')).toMatchObject({ at: 600, sched: today, due: today, min: 40 }); await settle(); expect(one('강의안')!.cal).toBe('ok'); expect(() => day.restore(key)).toThrow()
+  })
+  it('폴더에서 인박스로도 옮긴다', () => { day.assign(lineOf('강의안'), '강의안', 'inbox', 'b1'); expect(md('0. Inbox')).toContain('강의안: 다듬기 — 약 40분'); expect(md('1. Projects/강의')).not.toContain('강의안') })
+  it('제안을 날짜 없이 넣을 수 있다', () => { day.accept('b1', T().proposals[0].line, '제안한 일', null); expect(one('제안한 일')!.sched).toBeUndefined() })
+  it('며칠의 일정을 읽고, 내가 만든 칸은 일정으로 또 서지 않는다', async () => {
+    day.gcal.connect('me@example.com'); day.plan('b1', lineOf('강의안'), '강의안', tom, 600); await settle(); await day.gcal.refreshSpan(today, 7)
+    const d = T(); expect(d.cal.state).toBe('ok'); expect(d.days.flatMap((x) => x.events)).toEqual([]); expect(one('강의안')!.cal).toBe('ok')
   })
 })

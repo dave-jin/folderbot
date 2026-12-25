@@ -299,6 +299,8 @@ export interface TodoItem {
   gcal?: string
   /** CS · 바뀌지 않는 줄 번호(`<!-- t:ID -->`) — 시각을 정한 줄에만 있다 */
   id?: string
+  /** TS · 나중으로 미룬 일(`<!-- someday -->`) */
+  someday?: boolean
 }
 
 export interface AuthState {
