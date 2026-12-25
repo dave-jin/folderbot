@@ -26,12 +26,14 @@ import { WaitBand, DoneBand, RunBand, ContextLine, ContextPage } from './Context
 import { FocusBand, FocusPick } from './Focus'
 import { ymd as dayOf } from '../core/due'
 import { TodayRail, TodaySide, TodayView, useToday } from './Today'
+import { TodoPage, TodoRail, useTodo } from './TodoPage'
 import { useNote } from './Note'
 import { FindPage, type OpenHit } from './Find'
 import { askJump } from './jump'
-import { leftCount } from '../core/day'
+import { INBOX_ID, leftCount } from '../core/day'
+import type { TaskRow } from '../core/tasks'
 import { findFolders, pillEnter, weekTodo } from '../core/home'
-import { FolderSheet, TodoBoard } from './Manage'
+import { FolderSheet } from './Manage'
 import { Elapsed, Panel } from './Panel'
 import { answerAt, buildRows, markAt, rowId } from '../core/chatRows'
 import { mediaKind } from '../core/media'
@@ -561,6 +563,9 @@ function Main() {
   const openPeer = (p: PeerView) => { picked.current = { bot: '' }; setHashSelf({ bot: p.deliverBot, peer: p.id }); setView('chat') }
   /** DY · «오늘» — 편지 창처럼 가운데를 바꿔 그린다. 보던 폴더는 주소에 남겨 두어 돌아갈 자리를 잃지 않는다 */
   const todayOn = hash.today === '1' && !peerId
+  /** TS · «할 일» — «오늘» 처럼 가운데를 바꿔 그리고, 맥에서는 왼쪽 봇 목록 자리에 할 일 목록이 선다. 값은 목록 이름이나 폴더 id */
+  const todoOn = !!hash.todo && !peerId && !todayOn, dayOn = todayOn || todoOn
+  const tasks = useTodo(say, todoOn, todayRaw.add)
   // NT · 하루 노트는 «오늘» 오른쪽 칸에 산다. 할 일을 누르면 그 칸이 «고른 일» 로 넘어간다
   const note = useNote(say, todayOn, todayRaw.d?.day ?? dayOf(new Date()), (rel) => openDocAt('orch', rel))
   const today = { ...todayRaw, setSel: (k: string) => { todayRaw.setSel(k); if (k) note.setTab('pick') } }
@@ -572,6 +577,9 @@ function Main() {
   }
   const [findQ, setFindQ] = useState('')
   const openFind = (q = '') => { setFindQ(q); setModal('find') }
+  const openTodo = (list = 'today', time = false) => { picked.current = { bot: '' }; setHashSelf({ bot: botId, todo: list, ...(time ? { tm: '1' } : {}) }); setModal(null); setView('chat') }
+  /** 할 일 하나를 폴더 봇의 채팅 칸에 채운다 — 패널의 «맡기기» 와 같은 길 */
+  const giveTodo = (t: TaskRow) => { const b = t.botId === INBOX_ID ? 'orch' : t.botId; go(b); setTodoReq({ botId: b, item: (s.todos[b] ?? []).find((x) => x.title === t.title && !x.done) ?? { line: t.line, done: false, title: t.title, desc: t.desc, by: 'me', section: '', ...(t.due ? { due: t.due } : {}), ...(t.sched ? { sched: t.sched } : {}) }, n: Date.now() }) }
   const openToday = () => { note.setScreen(false); picked.current = { bot: '' }; setHashSelf({ bot: botId, today: '1' }); setModal(null); setView('chat') }
   /**
    * 🔴 **대기 메시지는 «그 세션의 것»이다** (2026-09-15 Dave: *«que 메시지를 보내놓은 상태에서 다른
@@ -639,12 +647,12 @@ function Main() {
   const hist = useRef<{ list: string[]; i: number; nav: boolean }>({ list: [], i: -1, nav: false })
   useEffect(() => {
     if (!hash.bot) return
-    const key = `${hash.bot}|${hash.s ?? ''}${hash.today ? '|t' : ''}`
+    const key = `${hash.bot}|${hash.s ?? ''}${hash.today ? '|t' : hash.todo ? `|d:${hash.todo}` : ''}`
     const h = hist.current
     if (h.nav) { h.nav = false; return }                       // 히스토리로 옮긴 걸음은 다시 안 쌓는다
     if (h.list[h.i] === key) return
     h.list = h.list.slice(0, h.i + 1); h.list.push(key); if (h.list.length > 100) h.list.shift(); h.i = h.list.length - 1
-  }, [hash.bot, hash.s, hash.today])
+  }, [hash.bot, hash.s, hash.today, hash.todo])
   /**
    * S-2 · **밖에서 해시만 갈아끼워도 화면이 따라간다** (2026-09-21 Dave: «알림 버튼을 클릭했을 때 해당 세션으로 이동하는 문제»).
    * 🔴 실측 원인: 앱 **안**의 벨은 `go()` 라 보이는 칸까지 바꾸지만, **맥 알림 배너**는 셸이 `location.hash` 만 놓는다
@@ -665,7 +673,7 @@ function Main() {
     if (j < 0 || j >= h.list.length) return
     h.i = j; h.nav = true
     const [b, sid, t] = h.list[j].split('|')
-    setHashSelf(t ? { bot: b, today: '1' } : sid ? { bot: b, s: sid } : { bot: b }); setView('chat')
+    setHashSelf(t?.startsWith('d:') ? { bot: b, todo: t.slice(2) } : t ? { bot: b, today: '1' } : sid ? { bot: b, s: sid } : { bot: b }); setView('chat')
   }
   /** AJ · 해시가 비었는데 보던 봇이 있으면 **주소도 도로 채운다** — 화면과 주소가 갈리면 다음 되돌리기가 또 튄다 */
   useEffect(() => { if (!hash.bot && lastBot.current) setHashSelf({ bot: lastBot.current }) }, [hash.bot])
@@ -690,7 +698,7 @@ function Main() {
       }
     } catch { /* 처음 켠 기기 */ }
   }, [s.bots.length])
-  useEffect(() => { if (hash.bot) try { localStorage.setItem(LAST_KEY, JSON.stringify({ bot: hash.bot, s: sessionId ?? '', view, ...(hash.today ? { today: true } : {}) })) } catch { /* */ } }, [hash.bot, hash.today, sessionId, view])
+  useEffect(() => { if (hash.bot) try { localStorage.setItem(LAST_KEY, JSON.stringify({ bot: hash.bot, s: sessionId ?? '', view, ...(hash.today || hash.todo ? { today: true } : {}) })) } catch { /* */ } }, [hash.bot, hash.today, hash.todo, sessionId, view])
   const unread = s.notifications.filter((n) => !n.read).length
   const waiting = s.notifications.filter((n) => n.kind === 'awaiting' && !n.read).length
   const showDoc = !!bot && (narrow || !!docOpen[bot.id]) && docs.tabs.length > 0   // 넓음은 열 접기(docOpen) · 중간·좁음은 서랍이 열림/닫힘을 맡는다
@@ -1075,7 +1083,7 @@ function Main() {
    * ⚠ 목록은 `KEYS` 한 곳에 있고 ⌘/ 가 그 목록을 그대로 보여 준다 — 표와 동작이 갈리지 않게.
    */
   // 보여 주기 보기 켜기 · 끄기 — ⌘⇧P 와 명령 팔레트가 같이 쓴다. ⚠ 편지 창에서는 켜지 않는다(끝내는 단추가 채팅 머리줄에만 있다)
-  const togglePresent = () => { if (presentOn()) { setPresent(false); return } if (peerId || todayOn) { say('보여 주기는 세션 화면에서 켤 수 있어요'); return } setModal(null); setPresent(true) }
+  const togglePresent = () => { if (presentOn()) { setPresent(false); return } if (peerId || dayOn) { say('보여 주기는 세션 화면에서 켤 수 있어요'); return } setModal(null); setPresent(true) }
   const togglePresentRef = useRef(togglePresent); togglePresentRef.current = togglePresent
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
@@ -1157,7 +1165,8 @@ function Main() {
           {/* 🔴 검색은 맨 위 (2026-10-02 Dave · 시안 A). «알림»·«세션 정리»(10/16) · «설정»(11/14 A안) 줄은 목록 아래 숫자 줄의 칸이 됐다.
               같은 입구를 두 번 두지 않는다. ⌘⇧U · 명령 팔레트 · 접힌 레일 띠의 종은 남는다 */}
           {/* DY · «오늘» 은 맨 위 — 앱을 켜면 여기부터 연다 */}
-          <TodayRail on={todayOn && view !== 'list'} open={openToday} left={today.d ? leftCount(today.d.todos) : 0} />
+          <div className="td-duo"><TodayRail on={todayOn && view !== 'list'} open={openToday} left={today.d ? leftCount(today.d.todos) : 0} />
+            <button className="nav td-all" onClick={() => openTodo()} title="모든 폴더의 할 일 · 시간표"><Icon n="task" size={14} /><span>할 일</span></button></div>
           <button className="nav nsearch" onClick={() => setModal('search')}><Icon n="search" size={14} /><span>찾기</span><span className="bd kb">⌘K</span></button>
           <button className="nav" onClick={() => setModal('picker')}><Icon n="fplus" size={14} /><span>폴더 선택 · 시작</span><span className="bd">후보 {s.candidates.filter((c) => !c.active).length}</span></button>
         </div>
@@ -1179,7 +1188,7 @@ function Main() {
           <AskStrip go={go} />
           {railRows.map(([sec, list]) => <div key={sec}>
             <div className="secl">{sec === '관제' ? '볼트' : sec}</div>
-            {list.map(({ b, sum }) => <button key={b.id} data-id={b.id} className={`brow ${b.id === bot.id && view !== 'list' && !peerId && !todayOn ? 'on' : ''} ${sum.unread ? 'unread' : ''} ${overBot === b.id ? 'dover' : ''} ${dragBot === b.id ? 'dsrc' : ''}`}
+            {list.map(({ b, sum }) => <button key={b.id} data-id={b.id} className={`brow ${b.id === bot.id && view !== 'list' && !peerId && !dayOn ? 'on' : ''} ${sum.unread ? 'unread' : ''} ${overBot === b.id ? 'dover' : ''} ${dragBot === b.id ? 'dsrc' : ''}`}
               draggable={!b.orchestrator}
               onDragStart={(e) => { setDragBot(b.id); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/x-fb-bot', b.id) }}
               onDragEnd={() => { setDragBot(null); setOverBot(null) }}
@@ -1209,19 +1218,22 @@ function Main() {
         </div></Float> : null}
         {/* ⛔ 맥에서는 사용량을 앱 안에 안 그린다 — **메뉴바에서만** 본다 (2026-09-13 Dave: «맥에서는 그냥 메뉴바 안에서만 이게 보이면 좋겠어»).
             폰은 첫 화면 위 스트립 하나로 남는다. 두 표면 다 있으면 같은 숫자가 두 번 보이고 아래 줄이 또 비좁아진다. */}
-        <div className="sbtiles"><ContextLine open={openCtx} /><NumRow setModal={setModal} /></div>
+        <div className="sbtiles"><ContextLine open={openCtx} /><NumRow setModal={setModal} onTodo={() => openTodo()} /></div>
         <div className="sb-foot two">
           <div className={`r2${footTight ? ' tight' : ''}`} ref={footRef2}><MacSwitcher hostName={s.hostName} online={s.online === 'on'} /><MrBadge />{s.inbox ? <span className="bd">Inbox {s.inbox}</span> : null}<UpdateChip version={s.version} st={upd} onCheck={updCheck} onApply={() => { if (upd?.staged?.ready) setUpdAsk(upd.staged.version) }} />{updAsk && upd ? <UpdateAsk st={upd} onApply={updApply} onLater={() => setUpdAsk('')} onDawn={desk?.update?.dawn ? updDawn : undefined} /> : null}</div>
           {!s.device.main ? <HostUpdateChip say={say} hostName={s.hostName} mine={upd?.current} /> : null}
           <MacOthers />
         </div>
       </div>
+  /** 왼쪽 칸 — «할 일» 에서는 봇 목록 대신 할 일 목록. 폰은 홈이 그대로 선다(목록은 «할 일» 의 첫 장) */
+  const leftEl = todoOn ? <TodoRail c={tasks} list={hash.todo} open={(k) => openTodo(k)} go={go} say={say} width={stage === 'wide' ? fit.sb : undefined} onCollapse={closeSb} onBots={() => go(botId)} /> : sidebarEl
   const stripEl = <div className="strip left" onClick={(e) => { if (mid && e.target === e.currentTarget) setView('list') }}><button className="ib" onClick={openSb} title={mid ? '봇 목록 (덮여서 열림)' : '목록 펼치기 (⌘B)'}><Icon n="panel" size={14} /></button><div className="gap" />
         <button className={`ib ${todayOn ? 'on' : ''}`} onClick={openToday} aria-label="오늘"><Icon n="sun" size={14} />{today.d && leftCount(today.d.todos) ? <span className="bd">{leftCount(today.d.todos)}</span> : null}<span className="fly"><b>오늘</b><span>{today.d ? `남은 일 ${leftCount(today.d.todos)}` : ''}</span></span></button>
+        <button className={`ib ${todoOn ? 'on' : ''}`} onClick={() => openTodo()} aria-label="할 일"><Icon n="task" size={14} /><span className="fly"><b>할 일</b><span>모든 폴더 · 시간표</span></span></button>
         <button className="ib" onClick={() => setModal('picker')}><Icon n="fplus" size={14} /><span className="fly"><b>폴더 선택 · 시작</b><span>후보 {s.candidates.filter((c) => !c.active).length}</span></span></button>
         <button className="ib" onClick={() => setModal('notify')}><Icon n="bell" size={14} />{unread ? <span className="bd">{unread}</span> : null}<span className="fly"><b>알림</b><span>{unread ? `읽지 않음 ${unread}` : '없음'}</span></span></button>
         <div className="gap" />
-        {stripBots.map(({ b, sum }) => <button key={b.id} className={`bot ${b.id === bot.id && !todayOn ? 'on' : ''} ${sum.unread ? 'unread' : ''}`} onPointerEnter={() => prefetch(b.id)} onPointerDown={() => prefetch(b.id)} onClick={() => go(b.id)}><FolderBot color={b.color} size={17} mood={sum.mood} unread={sum.unread} recent={sum.recent} mono /><span className="fly"><b><Mid s={b.displayName} /></b><span><span className={`dot ${stateDot(sum.state ?? undefined)}`} style={{ marginRight: 5 }} />{sum.text}</span><span className="t3">{b.section} · {fmtTime(sum.t)}</span></span></button>)}
+        {stripBots.map(({ b, sum }) => <button key={b.id} className={`bot ${b.id === bot.id && !dayOn ? 'on' : ''} ${sum.unread ? 'unread' : ''}`} onPointerEnter={() => prefetch(b.id)} onPointerDown={() => prefetch(b.id)} onClick={() => go(b.id)}><FolderBot color={b.color} size={17} mood={sum.mood} unread={sum.unread} recent={sum.recent} mono /><span className="fly"><b><Mid s={b.displayName} /></b><span><span className={`dot ${stateDot(sum.state ?? undefined)}`} style={{ marginRight: 5 }} />{sum.text}</span><span className="t3">{b.section} · {fmtTime(sum.t)}</span></span></button>)}
       </div>
   const docwrapEl = showDoc ? <div className="docwrap" style={{ width: wide || narrow ? undefined : fit.doc, flex: wide ? 3 : 'none', display: 'flex', minWidth: 0 }}><DocPane bot={bot} docs={docs} filesTick={s.filesTick[bot.id]} ov={bot.orchestrator ? undefined : { tick: `${s.filesTick[bot.id] ?? 0}|${sessions.map((x) => (x.state === 'awaiting_input' ? x.id : '')).join('')}|${(s.todos[bot.id] ?? []).map((t) => `${t.line}${t.done ? 1 : 0}${t.proposed ? 1 : 0}${t.due ?? ''}`).join(',')}`, askOn: oref && oref.botId === bot.id ? oref.ref.title : '', onAsk: (r) => { setOref({ botId: bot.id, ref: r }); setFocusReq((n) => n + 1); if (phone) setView('chat') }, onSay: (t) => { setPrefill(t); if (phone) setView('chat') }, go }} onHide={() => setDocOpen((d) => ({ ...d, [bot.id]: false }))} wide={wide} onWide={() => setWide(!wide)} onAttach={(rel) => addAttach({ rel, abs: `${bot.abs}/${rel}` })} say={say} phone={phone} onBack={toList} /></div> : null
   /**
@@ -1249,25 +1261,25 @@ function Main() {
     <div className={`cols ${dragSide ? 'dragging' : ''}`} ref={colsRef} onPointerDown={swDown} onPointerMove={swMove} onPointerUp={swUp} onPointerCancel={swCancel}>
       {/* ── 왼쪽 (폰은 홈 화면) ── */}
       {/* H-1 · 넓음: 이름 있는 레일 또는 아이콘 띠(접었을 때) · 중간: 아이콘 띠(52px)만, 레일은 서랍으로 · 좁음: 아무것도 없음(☰ · 쓸기) */}
-      {stage === 'wide' ? (sbOpen ? sidebarEl : stripEl) : mid ? stripEl : null}
+      {stage === 'wide' ? (sbOpen ? leftEl : stripEl) : mid ? stripEl : null}
       {stage === 'wide' ? <div className="divx" onPointerDown={sbOpen ? dragX('sb', 1) : undefined} onDoubleClick={() => setLay({ ...lay, sb: DEF.sb, sbOpen: true, sbPin: true })} /> : null}
 
       {/* ── 채팅 ── */}
-      {peerId ? <BridgeThread peerId={peerId} go={go} say={say} phone={phone} onBack={toList} onSide={narrow || !rpOpen ? () => openRp() : undefined} /> : todayOn ? <TodayView c={today} n={note} onFind={() => openFind()} go={go} say={say} phone={phone} side={stage === 'wide' && rpOpen} onList={narrow ? toList : undefined} onTodo={() => setModal('board')} openDoc={openDocAt} /> : <Chat bot={bot} go={go} oref={oref && oref.botId === bot.id ? oref.ref : null} onOref={(r) => setOref(r ? { botId: bot.id, ref: r } : null)} sessions={sessions} cur={cur} items={items} loaded={!!sessionId && !!s.chats[sessionId]} phase={phase} ghost={phase === 'fade' ? ghost ?? undefined : undefined} pending={pending} prefill={prefill} onPrefilled={() => setPrefill('')} todoReq={todoReq} onTodoReq={() => setTodoReq(null)} sendReq={sendReq} onSendReq={() => setSendReq(null)} attachReq={attachReq} onAttached={() => setAttachReq([])} focusReq={focusReq} cardFocusReq={cardFocusReq} onSession={(sid) => go(bot.id, sid)} onFile={(rel, pin) => openInDocPane(rel, { pin })} docBadge={docs.tabs.length} docTabs={docs.tabs.map((t) => t.rel)} docOn={showDoc} onDocToggle={() => setDocOpen((d) => ({ ...d, [bot.id]: !d[bot.id] }))} say={say} refreshAll={refresh} collapsed={!phone && wide && showDoc} onUncollapse={() => setWide(false)} phone={phone} onBack={toList} onPanel={() => setView('panel')} newSession={newSession} filesTick={s.filesTick[bot.id]} queue={queueFor(sessionId)} onQueue={(f) => { if (sessionId) onQueue(sessionId, f) }} onReveal={reveal} />}
+      {peerId ? <BridgeThread peerId={peerId} go={go} say={say} phone={phone} onBack={toList} onSide={narrow || !rpOpen ? () => openRp() : undefined} /> : todayOn ? <TodayView c={today} n={note} onFind={() => openFind()} go={go} say={say} phone={phone} side={stage === 'wide' && rpOpen} onList={narrow ? toList : undefined} onTodo={openTodo} openDoc={openDocAt} /> : todoOn ? <TodoPage c={tasks} go={go} say={say} phone={phone} list={hash.todo} time={hash.tm === '1'} open={openTodo} onList={narrow ? toList : undefined} onGive={giveTodo} openDoc={openDocAt} /> : <Chat bot={bot} go={go} oref={oref && oref.botId === bot.id ? oref.ref : null} onOref={(r) => setOref(r ? { botId: bot.id, ref: r } : null)} sessions={sessions} cur={cur} items={items} loaded={!!sessionId && !!s.chats[sessionId]} phase={phase} ghost={phase === 'fade' ? ghost ?? undefined : undefined} pending={pending} prefill={prefill} onPrefilled={() => setPrefill('')} todoReq={todoReq} onTodoReq={() => setTodoReq(null)} sendReq={sendReq} onSendReq={() => setSendReq(null)} attachReq={attachReq} onAttached={() => setAttachReq([])} focusReq={focusReq} cardFocusReq={cardFocusReq} onSession={(sid) => go(bot.id, sid)} onFile={(rel, pin) => openInDocPane(rel, { pin })} docBadge={docs.tabs.length} docTabs={docs.tabs.map((t) => t.rel)} docOn={showDoc} onDocToggle={() => setDocOpen((d) => ({ ...d, [bot.id]: !d[bot.id] }))} say={say} refreshAll={refresh} collapsed={!phone && wide && showDoc} onUncollapse={() => setWide(false)} phone={phone} onBack={toList} onPanel={() => setView('panel')} newSession={newSession} filesTick={s.filesTick[bot.id]} queue={queueFor(sessionId)} onQueue={(f) => { if (sessionId) onQueue(sessionId, f) }} onReveal={reveal} />}
 
       {/* ── 문서 열 (넓음만 흐름 안 · 중간·좁음은 오른쪽 서랍) ── */}
-      {stage === 'wide' && showDoc && !peerId && !todayOn ? <><div className="divx" onPointerDown={dragX('doc', -1)} onDoubleClick={() => setLay({ ...lay, doc: DEF.doc })} />{docwrapEl}</> : null}
+      {stage === 'wide' && showDoc && !peerId && !dayOn ? <><div className="divx" onPointerDown={dragX('doc', -1)} onDoubleClick={() => setLay({ ...lay, doc: DEF.doc })} />{docwrapEl}</> : null}
 
       {/* ── 오른쪽 (넓음만 흐름 안) ── */}
-      {stage === 'wide' ? <div className="divx" onPointerDown={rpOpen ? dragX('rp', -1) : undefined} onDoubleClick={() => setLay({ ...lay, rp: DEF.rp, rpOpen: true, rpPin: true })} /> : null}
-      {stage === 'wide' ? (rpOpen ? rpwrapEl : stripRightEl) : null}
+      {stage === 'wide' && !todoOn ? <div className="divx" onPointerDown={rpOpen ? dragX('rp', -1) : undefined} onDoubleClick={() => setLay({ ...lay, rp: DEF.rp, rpOpen: true, rpPin: true })} /> : null}
+      {stage === 'wide' && !todoOn ? (rpOpen ? rpwrapEl : stripRightEl) : null}
 
       {/* ── H · 중간·좁음의 서랍 — 채팅을 밀지 않고 덮는다. 끌리는 동안(dragSide) 미리 붙여 손가락을 따라온다 ── */}
       {narrow && (view !== 'chat' || dragSide) ? <div className={`scrim ${view === 'list' ? 'over' : ''}`} ref={scrimRef} onClick={navClose} /> : null}
-      {narrow && (view === 'list' || dragSide === 'left') ? <div className={`drawer left ${view === 'list' ? 'open' : ''}`} ref={leftRef}>{phone ? homeEl : sidebarEl}</div> : null}
+      {narrow && (view === 'list' || dragSide === 'left') ? <div className={`drawer left ${view === 'list' ? 'open' : ''}`} ref={leftRef}>{phone ? homeEl : leftEl}</div> : null}
       {narrow && (under === 'panel' || under === 'doc' || dragSide === 'right') ? <div className={`drawer right ${under === 'panel' || under === 'doc' ? 'open' : ''}`} ref={rightRef}>{under === 'doc' ? (showDoc ? docwrapEl : docEmptyEl) : rpwrapEl}</div> : null}
       {/* H-4 · 알약 독 — 채팅 오른쪽 가장자리에 세로로. 📄 문서(없으면 흐리게) · ☑ 할 일 · 📁 파일 · ↗ 외부에서 열기(문서가 열려 있을 때). 이모지 대신 앱 아이콘 */}
-      {mid && view === 'chat' && !kb && !peerId && !todayOn ? <div className={`dock ${dockDrag ? 'dragging' : ''}`} ref={dockRef} style={{ translate: `0 ${dockY}px` }}
+      {mid && view === 'chat' && !kb && !peerId && !dayOn ? <div className={`dock ${dockDrag ? 'dragging' : ''}`} ref={dockRef} style={{ translate: `0 ${dockY}px` }}
         onPointerDown={dockDown}>
         <span className="grip" title="잡아서 위아래로 옮기기"><i /></span>
         <button className={`db ${docs.tabs.length ? '' : 'dim'}`} title="문서" disabled={!docs.tabs.length} onClick={() => setView('doc')}><Icon n="doc" size={16} />{docs.tabs.length ? <span className="bd">{docs.tabs.length}</span> : null}</button>
@@ -1277,10 +1289,10 @@ function Main() {
       </div> : null}
 
       {/* ── Z · 폰 하단 탭 (2026-09-22 Dave 확정 「B」) — 봇 목록만 빼고 늘 있고, 읽어 내려가면 비킨다 ── */}
-      {tabsHere && todayOn ? <nav className="tabbar day">
+      {tabsHere && dayOn ? <nav className="tabbar day">
         <button className="tb" data-tab="sessions" onClick={() => setModal('sessions')}><Icon n="chat" size={19} /><span>세션</span></button>
         <button className="tb" data-tab="notify" onClick={() => setModal('notify')}><Icon n="bell" size={19} />{unread ? <span className="bd">{unread}</span> : null}<span>알림</span></button>
-        <button className="tb on" data-tab="today" onClick={() => { note.setScreen(false); setView('chat') }} aria-current="page"><Icon n="sun" size={19} /><span>오늘</span></button>
+        <button className="tb on" data-tab="today" onClick={() => { if (todoOn) openToday(); else { note.setScreen(false); setView('chat') } }} aria-current="page"><Icon n="sun" size={19} /><span>오늘</span></button>
         <button className="tb" data-tab="routines" onClick={() => setModal('routines')}><Icon n="cal" size={19} /><span>루틴</span></button>
       </nav> : tabsHere ? (() => {
         const on = tabActive(view, panelTab)
@@ -1305,12 +1317,11 @@ function Main() {
     {modal === 'context' ? <ContextPage onClose={() => setModal(null)} go={(b, sid) => { setModal(null); go(b, sid) }} goTodo={(id) => { setModal(null); goTodo(id) }} openRoutines={() => setModal('routines')} at={ctxAt} phone={narrow}
       openDoc={(b, rel) => { setModal(null); go(b); setCtxDoc({ botId: b, rel }) }} /> : null}
     {modal === 'sessions' ? <Cleanup manage onClose={() => setModal(null)} say={say} go={go} /> : null}
-    {modal === 'board' ? <TodoBoard onClose={() => setModal(null)} onTodo={goTodo} say={say} /> : null}
     {modal === 'folders' ? <FolderSheet rows={rows.flatMap(([, l]) => l)} onClose={() => setModal(null)} go={go} onPick={() => setModal('picker')} /> : null}
     {/* 🔴 **명령 팔레트 (⌘P)** — 폴더 · 문서 · 세션 · 명령이 한 목록에 선다(Rondo 이식 D1).
         ⛔ 되돌리기 어려운 일(지우기·은퇴)은 여기 두지 않는다 — 손이 빠른 자리라 한 글자 잘못 치고
         ⏎ 를 누르면 그대로 실행된다. */}
-    {modal === 'palette' ? <Palette bots={s.bots} bot={bot} sessions={sessions} onClose={() => setModal(null)} onPresent={togglePresent} onToday={openToday}
+    {modal === 'palette' ? <Palette bots={s.bots} bot={bot} sessions={sessions} onClose={() => setModal(null)} onPresent={togglePresent} onToday={openToday} onTodo={() => openTodo()}
       go={(b, sid) => go(b, sid)} openDoc={(rel, pin) => openDoc(rel, pin)} setModal={setModal} newSession={newSession}
       toggle={(w) => { if (w === 'sb') setLay((l) => ({ ...l, sbOpen: !l.sbOpen })); else if (w === 'rp') setLay((l) => ({ ...l, rpOpen: !l.rpOpen })); else setDocOpen((d) => ({ ...d, [bot.id]: !d[bot.id] })) }} /> : null}
     <AskHost />
@@ -1443,7 +1454,7 @@ function botSummary(bot: Bot, sessions: SessionInfo[], notif: NotifyEvent[]) {
  * 10/16 의 뜻(«세는 곳이 아니라 하는 곳» — 숫자마다 누르면 바로 관리 창)은 그대로다:
  *   ① 세션 — **안 읽은** 세션 수(채팅 세션만) → 세션 창
  *   ② 알림 — 읽지 않은 수 → 알림 창
- *   ③ 할 일 — 마감 7일 안 폴더의 열린 할 일 수(10/16 결정 ① ⓒ 그대로 · 볼트 전체 수는 보드 안에서만) → 전체 할 일 보드
+ *   ③ 할 일 — 마감 7일 안 폴더의 열린 할 일 수(10/16 결정 ① ⓒ 그대로 · 볼트 전체 수는 칸 설명에만) → «할 일 보드
  *   ④ 루틴 — **문제** 수(실패 · 놓침 · 모름) → 루틴 창
  *   ⑤ 맥: 설정 / 폰: 사용량(남은 %) → 사용량 시트. 폰의 설정은 머리줄 ⚙ 가 그대로 연다(10/16)
  * 🔴 **숫자는 모두 «내가 볼 것»** 이다. 0 이면 숫자 대신 흐린 그림만 선다 — «0» 이 다섯 칸에 서 있으면 볼 것이 있는 칸이 묻힌다.
@@ -1451,9 +1462,9 @@ function botSummary(bot: Bot, sessions: SessionInfo[], notif: NotifyEvent[]) {
  * ⚠ 폰·맥이 **같은 컴포넌트**를 쓴다. 판정은 `core/home` · `core/unread`.
  */
 /** 창 — CJ 로 «sessions»(세션 창) · «board»(할 일 보드) · «folders»(폴더 현황) 가 늘었다. «cleanup» 은 셸 메뉴의 옛 «세션 정리» 길 */
-type ModalKey = 'picker' | 'notify' | 'settings' | 'keys' | 'palette' | 'search' | 'find' | 'cleanup' | 'sessions' | 'board' | 'folders' | 'routines' | 'context'
+type ModalKey = 'picker' | 'notify' | 'settings' | 'keys' | 'palette' | 'search' | 'find' | 'cleanup' | 'sessions' | 'folders' | 'routines' | 'context'
 interface TodoAgg { open: number; rows: { botId: string; name: string; open: number; proposed?: number; next: { line: number; title: string } | null }[] }
-function NumRow({ setModal, phone, usage, onUsage, onToday, todayN = 0 }: { /** DY · 폰은 «할 일» 자리가 «오늘» 이다 — 모든 할 일은 «오늘» 머리의 단추로 */ onToday?: () => void; todayN?: number; setModal: (m: ModalKey) => void; phone?: boolean; /** 폰 — 사용량 칸(남은 %). 없으면 칸을 안 그린다 */ usage?: { left: number } | null; onUsage?: () => void }) {
+function NumRow({ setModal, phone, usage, onUsage, onToday, onTodo, todayN = 0 }: { /** TS · «할 일» 화면 열기 */ onTodo?: () => void; /** DY · 폰은 «할 일» 자리가 «오늘» 이다 — 모든 할 일은 «오늘» 머리의 단추로 */ onToday?: () => void; todayN?: number; setModal: (m: ModalKey) => void; phone?: boolean; /** 폰 — 사용량 칸(남은 %). 없으면 칸을 안 그린다 */ usage?: { left: number } | null; onUsage?: () => void }) {
   const { s } = useStore()
   const [todo, setTodo] = useState<TodoAgg | null>(null)
   const load = () => { void api<TodoAgg>('/todos').then(setTodo).catch(() => { /* 없으면 숫자 없이 */ }) }
@@ -1472,7 +1483,7 @@ function NumRow({ setModal, phone, usage, onUsage, onToday, todayN = 0 }: { /** 
   return <div className={`numrow ${phone ? 'ph' : ''}`} role="group" aria-label="바로 가기">
     {cell('t-sess', unreadSess, '세션', 'clock', () => setModal('sessions'), unreadSess ? `안 읽은 세션 ${unreadSess} — 세션 창 열기` : '세션 창 열기 — 안 읽은 세션 없음')}
     {cell('t-note', unread, '알림', 'bell', () => setModal('notify'), unread ? `읽지 않은 알림 ${unread}` : '알림 — 읽지 않은 것 없음', lastErr ? 'bad' : '')}
-    {phone && onToday ? cell('t-day', todayN, '오늘', 'sun', onToday, todayN ? `오늘 남은 일 ${todayN}` : '오늘 — 할 일 · 시간표 · 습관') : cell('t-todo', wk.n, '할 일', 'check', () => setModal('board'), wk.n ? `이번 주 마감 폴더의 열린 할 일 ${wk.n}${todo ? ` · 전체 ${todo.open}` : ''}` : todo ? `이번 주 마감 없음 · 전체 ${todo.open}` : '할 일 보드 열기')}
+    {phone && onToday ? cell('t-day', todayN, '오늘', 'sun', onToday, todayN ? `오늘 남은 일 ${todayN}` : '오늘 — 할 일 · 시간표 · 습관') : cell('t-todo', wk.n, '할 일', 'check', () => onTodo?.(), wk.n ? `이번 주 마감 폴더의 열린 할 일 ${wk.n}${todo ? ` · 전체 ${todo.open}` : ''}` : todo ? `이번 주 마감 없음 · 전체 ${todo.open}` : '할 일 화면 열기')}
     {cell('t-rt', rt?.bad ?? 0, '루틴', 'cal', () => setModal('routines'), rt ? (rt.bad ? `문제 있는 루틴 ${rt.bad} · 전체 ${rt.total}개` : `루틴 ${rt.total}개 — 문제 없음`) : '루틴 창 열기', rt?.bad ? 'bad' : '')}
     {phone
       ? (usage && onUsage ? <button className="ncell t-use has" onClick={onUsage} aria-label={`사용량 ${usage.left}% 남음`} title="사용량 열기"><span className="v"><b style={{ color: colorLeft(usage.left) }}>{usage.left}%</b></span><span className="l">남음</span></button> : null)

@@ -698,7 +698,7 @@ export class Gateway {
     }
     /**
      * 볼트 할 일 — 폴더마다 열린 수와 첫 줄. 🔴 CJ · 제안(`<!-- bot:proposed -->`)은 정식 할 일이 아니라 `open` 에서 빼고 `proposed` 로 따로 센다(10/16 규칙 2).
-     * `?items=1` 이면 열린 줄 전체와 폴더별 Akiflow 상태(켜졌을 때만)까지 — 전체 할 일 보드가 쓴다(읽기 전용 · 60초 주기 읽기와 같은 양).
+     * `?items=1` 이면 열린 줄 전체와 폴더별 Akiflow 상태(켜졌을 때만)까지 — «오늘» 의 찾기가 쓴다(읽기 전용 · 60초 주기 읽기와 같은 양).
      */
     if (p === '/api/todos' && m === 'GET') {
       const full = url.searchParams.get('items') === '1'

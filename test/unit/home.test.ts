@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { boardRows, findFolders, folderDue, folderGroup, pillEnter, weekTodo, type BoardItem } from '../../src/core/home'
+import { findFolders, folderDue, folderGroup, pillEnter, weekTodo } from '../../src/core/home'
 
 /** CJ · 홈 네 칸 · 할 일 보드 · 폰 알약 폴더 찾기 (2026-10-16 Dave «전부 추천대로») */
 const T = new Date(2026, 9, 16, 10)
@@ -34,32 +34,6 @@ describe('할 일 칸 큰 숫자 — 마감 7일 안 폴더의 열린 할 일 (�
     expect(folderDue({ due: { date: '2026-10-01', precision: 'month' }, todoDue: '2026-10-05' })).toBe('2026-10-05')
     expect(folderDue({ due: { date: '2026-10-03', precision: 'day' }, todoDue: '2026-10-05' })).toBe('2026-10-03')
     expect(folderDue({ due: null })).toBeNull()
-  })
-})
-
-describe('전체 할 일 보드 — 폴더로 묶고 마감 가까운 폴더부터', () => {
-  const it_ = (line: number, title: string, by: 'me' | 'bot' = 'me', due?: string, desc = ''): BoardItem => ({ line, title, desc, by, ...(due ? { due } : {}) })
-  const bots = [bot('a', { name: '가', date: '2026-10-30' }), bot('b', { name: '나', date: '2026-10-17' }), bot('c', { name: '다', section: 'Area' })]
-  const rows = [
-    { botId: 'a', items: [it_(3, '사진 받기'), it_(5, '명단 확정', 'bot', '2026-10-20'), it_(9, '정산', 'me', '2026-10-18')] },
-    { botId: 'b', items: [it_(2, '심사위원 명단 확정'), it_(4, '진행표 인쇄', 'bot')] },
-    { botId: 'c', items: [it_(1, '디캠프 멘토링 정리', 'me', undefined, '자료 묶기')] },
-    { botId: 'gone', items: [it_(1, '사라진 봇')] },
-  ]
-  it('폴더 차례 = byDue (날짜 없는 폴더는 뒤) · 사라진 봇은 뺀다', () => {
-    expect(boardRows(bots, rows).map((r) => r.bot.id)).toEqual(['b', 'a', 'c'])
-  })
-  it('폴더 안: 📅 박힌 줄이 이른 날부터 앞 · 나머지는 파일 차례', () => {
-    expect(boardRows(bots, rows).find((r) => r.bot.id === 'a')!.items.map((t) => t.line)).toEqual([9, 5, 3])
-  })
-  it('거름 — 내가 쓴 것 · 봇이 남긴 것 · 줄이 안 남은 폴더는 빠진다', () => {
-    expect(boardRows(bots, rows, 'bot').map((r) => [r.bot.id, r.total])).toEqual([['b', 1], ['a', 1]])
-    expect(boardRows(bots, rows, 'me').find((r) => r.bot.id === 'b')!.items.map((t) => t.title)).toEqual(['심사위원 명단 확정'])
-  })
-  it('검색 — 제목·설명 · 조합 중 한글(«디ㅋ»)도 걸린다', () => {
-    expect(boardRows(bots, rows, 'all', '명단').flatMap((r) => r.items.map((t) => t.title))).toEqual(['심사위원 명단 확정', '명단 확정'])
-    expect(boardRows(bots, rows, 'all', '디ㅋ').map((r) => r.bot.id)).toEqual(['c'])
-    expect(boardRows(bots, rows, 'all', '자료').map((r) => r.bot.id)).toEqual(['c'])
   })
 })
 

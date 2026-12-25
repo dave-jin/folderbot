@@ -11,7 +11,7 @@
  *   U7 묻기 창의 어둠막이 아래 창을 덮는다(죽어 있던 쌓임 규칙)
  *
  * 2026-11-13 «부품 넷» 둘째 묶음(창의 한 틀)도 여기서 잰다 — 같은 창들을 돌기 때문이다.
- *   M1 창 열 개의 폭은 480 · 720 · 1080 중 하나 · 바깥 누르기와 오른쪽 위 ✕ 로도 닫힌다(찾기는 ✕ 없이 — 예외)
+ *   M1 창 아홉 개의 폭은 480 · 720 · 1080 중 하나 · 바깥 누르기와 오른쪽 위 ✕ 로도 닫힌다(찾기는 ✕ 없이 — 예외)
  *   M2 루틴 편집 — [취소][저장] 은 발 오른쪽 끝 · 지우기는 발 왼쪽 빨간 테두리 · 푸시는 «켬 | 끔» · 한 줄 칸의 ⏎ 로 저장
  *   M3 하나만 고르는 거르기는 세그먼트 · 체크는 한 모양 · 루틴 창에 이모지가 없다 · 상황판 «루틴» 은 단추
  *   M4 폰 루틴 편집 — ✕ 44px · [취소][저장] 은 하단 탭 바로 위에 반씩 · 지우기는 본문 맨 아래
@@ -74,7 +74,6 @@ export async function uxuiEight({ br, check, port = 7481, shots = '' }) {
         ['알림', () => pg.click('.side.left .numrow .t-note'), '.modal.nmodal'],
         ['세션', () => pg.click('.side.left .numrow .t-sess'), '.modal.clean'],
         ['폴더봇', () => pg.click('.side.left .lhead .lf'), '.modal.fsheet'],
-        ['할 일', () => pg.click('.side.left .numrow .t-todo'), '.modal.board'],
         ['설정', () => pg.keyboard.press('Meta+,'), '.modal.setw'],
         ['단축키', () => pg.keyboard.press('Meta+/'), '.modal.keys'],
         ['찾기', () => pg.click('.nav.nsearch'), '.modal.pal.srch'],
@@ -240,14 +239,13 @@ export async function uxuiEight({ br, check, port = 7481, shots = '' }) {
       await esc(); must(await gone('.modal.ask'), '묻기 창이 ⎋ 로 안 닫혔다(입력칸에 초점)')
     })
     // ── 부품 넷 둘째 묶음 «창의 한 틀» (2026-11-13) ─────────────────────────────────
-    // 창 열 개는 폭이 셋(480 · 720 · 1080) 중 하나이고, 닫는 길이 셋(⎋ 는 U1 · 바깥 누르기 · 오른쪽 위 ✕)이다.
+    // 창 아홉 개는 폭이 셋(480 · 720 · 1080) 중 하나이고, 닫는 길이 셋(⎋ 는 U1 · 바깥 누르기 · 오른쪽 위 ✕)이다.
     // 찾기는 ✕ 없이 둔다(팔레트는 ⎋ 가 관례 — 기획서의 예외).
     const FRAME = [
       ['알림', () => pg.click('.side.left .numrow .t-note'), '.modal.nmodal', 480],
       ['폴더봇', () => pg.click('.side.left .lhead .lf'), '.modal.fsheet', 480],
       ['찾기', () => pg.click('.nav.nsearch'), '.modal.pal.srch', 720, 'noX'],
       ['폴더 선택', () => pg.keyboard.press('Meta+Shift+N'), '.modal.pk', 720],
-      ['할 일', () => pg.click('.side.left .numrow .t-todo'), '.modal.board:not(.rt):not(.cx)', 720],
       ['루틴 편집', () => openRoutineEdit(), '.modal.rted', 720],
       ['세션', () => pg.click('.side.left .numrow .t-sess'), '.modal.clean', 1080],
       ['설정', () => pg.keyboard.press('Meta+,'), '.modal.setw', 1080],
@@ -326,7 +324,6 @@ export async function uxuiEight({ br, check, port = 7481, shots = '' }) {
         await esc(); await gone(sel)
       }
       await segOf('알림', () => pg.click('.side.left .numrow .t-note'), '.modal.nmodal', '.modal-bar .seg', 2)
-      await segOf('할일', () => pg.click('.side.left .numrow .t-todo'), '.modal.board:not(.rt):not(.cx)', '.modal-bar .seg', 3)
       await segOf('폴더선택', () => pg.keyboard.press('Meta+Shift+N'), '.modal.pk', '.fl .seg', 3)
       // 세션 창의 체크
       await pg.click('.side.left .numrow .t-sess'); await pg.waitForSelector('.modal.clean', { timeout: 3000 }); await wait(300)

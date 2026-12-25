@@ -1783,31 +1783,12 @@ code.code-path.root { text-decoration:underline dashed color-mix(in srgb, var(--
 
 /* ── CJ · 홈 네 칸 = 관리 입구 넷 (2026-10-16 · 목업 03_디자인/2026-10-16_홈-네-칸-목업 ①) — 큰 숫자 + 이름. 확인 대기면 알림 칸이 주황 ── */
 
-/* ── CJ R2 · 전체 할 일 보드 · 폴더 현황 시트 — 맥은 가운데 창(세션 창 크기), 폰은 위 `.modal` 폰 규칙이 전체 높이 시트로 덮는다 ── */
+/* ── CJ R2 · 가운데 창(루틴 · 상황판) · 폴더 현황 시트 — 맥은 가운데 창(세션 창 크기), 폰은 위 `.modal` 폰 규칙이 전체 높이 시트로 덮는다 ── */
 .modal > .grip { display:none }
 .modal.board, .modal.fsheet { height:min(680px, calc(100% - 24px)) }
 .modal.board .modal-h .cnt, .modal.fsheet .modal-h .cnt { font-size:12px; color:var(--t3) }
-.modal.board .bsearch { display:flex; align-items:center; gap:8px; margin:0 18px 8px; padding:0 10px; height:34px; border-radius:8px; background:var(--bg); border:1px solid var(--line2) }
-.modal.board .bsearch input { flex:1; min-width:0; background:transparent; border:0; outline:0; color:var(--w); font:inherit; font-size:13px }
-.modal.board .bbar { display:flex; gap:6px; padding:0 18px 10px }
 .modal.board .bbody, .modal.fsheet .bbody { flex:1; min-height:0; overflow:auto; padding:0 10px 12px }
 .modal.board .bempty { color:var(--t3); text-align:center; padding:28px 12px; font-size:13px; line-height:1.6 }
-.modal.board .bfold { margin-top:4px }
-.modal.board .fh { display:flex; align-items:center; gap:7px; width:100%; padding:9px 8px 5px; text-align:left; border-radius:8px; font-size:13px }
-.modal.board .fh:hover { background:var(--hover) }
-.modal.board .fh .nm { color:var(--w); font-weight:600; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.modal.board .fh .duec.sm { margin-left:0; vertical-align:0 }
-.modal.board .fh .c { color:var(--t3); font-size:12px; font-variant-numeric:tabular-nums } .modal.board .fh .sp { flex:1 }
-.modal.board .fh .bprop { flex:none; font-size:11px; color:var(--t2); background:var(--sel); padding:1px 7px; border-radius:6px }
-.modal.board .fh .bak { flex:none; font-size:11px; color:var(--t3); white-space:nowrap } .modal.board .fh .bak b { color:var(--done); font-weight:500 } .modal.board .fh .bak.wait { color:var(--wait) }
-.modal.board .bti { display:flex; align-items:center; gap:10px; padding:7px 8px 7px 10px; border-radius:8px; cursor:pointer; font-size:13px; color:var(--t) }
-.modal.board .bti:hover { background:var(--hover) }
-.modal.board .bti .cb { flex:none; width:16px; height:16px; border-radius:4px; border:1.5px solid var(--t3); display:inline-flex; align-items:center; justify-content:center; font-size:11px; color:var(--t3) }
-.modal.board .bti .cb:hover { border-color:var(--w) }
-.modal.board .bti .tt { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.modal.board .bti .duec.sm { margin-left:0; vertical-align:0 }
-.modal.board .bti .bt { flex:none; font-size:11px; color:var(--t3); border:1px solid var(--line2); border-radius:4px; padding:0 5px; line-height:16px }
-.modal.board .more { display:block; padding:4px 8px 6px 36px; font-size:12px; color:var(--t3) } .modal.board .more:hover { color:var(--w) }
 .modal.fsheet .fgrp { margin-top:6px }
 .modal.fsheet .gh { display:flex; align-items:center; gap:6px; padding:8px 8px 4px; font-size:12px; color:var(--t3); cursor:default } .modal.fsheet .g-idle .gh { cursor:pointer }
 .modal.fsheet .gh .c { font-variant-numeric:tabular-nums }
@@ -1851,9 +1832,6 @@ code.code-path.root { text-decoration:underline dashed color-mix(in srgb, var(--
 @media (max-width: 767px) {
   .modal > .grip { display:block; width:36px; height:4px; border-radius:2px; background:var(--line2); margin:8px auto 0; flex:none }
   .modal.board, .modal.fsheet { width:auto; height:auto }
-  .modal.board .bti { padding:11px 8px 11px 10px; font-size:15px } .modal.board .bti .cb { width:20px; height:20px; border-radius:50% }
-  .modal.board .fh { font-size:14px; padding-top:12px }
-  .modal.board .bsearch { height:40px } .modal.board .bsearch input { font-size:16px }
   .modal.fsheet .frow { padding:10px 8px }
   /* CJ · 폰 알약 = 폴더 찾기(A안) — 그 자리가 입력칸이 된다. 결과는 위 목록 자리에 */
   .mpill.edit { color:var(--w) } .mpill.edit input.tx { min-width:0; background:transparent; border:0; outline:0; color:var(--w); font:inherit; font-size:17px }
@@ -2719,7 +2697,7 @@ body:has(.app.kb) .tfull .tf-bar { padding-bottom:6px }   /* 키보드가 떠 �
 .td-it .hit { flex:none; width:24px; height:30px; margin:0 -4px; display:inline-flex; align-items:center; justify-content:center; cursor:pointer }
 .td-it .b { flex:1; min-width:0; min-height:30px; display:flex; align-items:center; gap:8px } .td-it .n { flex:0 1 auto; color:var(--w) } .td-it .f { flex:1 1 0; font-size:12px; color:var(--t3) }
 .td-it .x { flex:none; font-size:12px; color:var(--t3); font-variant-numeric:tabular-nums } .td-it .duec.sm { margin-left:0; vertical-align:0 }
-.td-it .td-go { flex:none; opacity:0 } .td-it:hover .td-go, .td-it:focus-within .td-go, .td-it.on .td-go { opacity:1 } .td-it .btn { flex:none }
+.td-it { position:relative } .td-it .td-go { position:absolute; right:8px; opacity:0 } .td-it:hover .td-go, .td-it .td-go:focus-visible, .td-it.on .td-go { opacity:1; background:var(--bg) } .td-it:is(:hover, .on):has(.td-go) > .x, .td-it:has(.td-go:focus-visible) > .x { visibility:hidden } .td-it .btn { flex:none }
 .td-it.fin .n { color:var(--t3); text-decoration:line-through }
 .td-more { display:block; min-height:28px; font-size:12px; color:var(--t3) } .td-more:hover { color:var(--w) }
 .td-none { font-size:13px; color:var(--t3); line-height:1.55 }
@@ -2754,10 +2732,11 @@ body:has(.app.kb) .tfull .tf-bar { padding-bottom:6px }   /* 키보드가 떠 �
 .td-grid .blk.ev { background:var(--box); border-color:transparent; border-left:3px solid var(--t3); border-radius:4px 6px 6px 4px; color:var(--t2) } .td-grid .blk:hover, .td-grid .blk.on { border-color:var(--t3) } .td-grid .blk.on { box-shadow:0 0 0 1px var(--t3) } .td-grid .blk.fin { opacity:.75 } .td-grid .blk.fin .bb .el:first-child { text-decoration:line-through; color:var(--t3) }
 .td-grid .blk.more { justify-content:center; padding:0; border-left-width:1px; border-radius:6px } .td-grid .blk.new { z-index:4; background:var(--box); border-color:var(--w); left:2px; right:4px } .td-grid .blk.new input { flex:1; min-width:0; background:none; border:0; outline:0; color:var(--w); font-size:12px }
 /* 좁은 칸(한 주 · 겹친 칸)은 글자가 먼저다 — 네모는 올렸을 때 나온다 */
+@container (max-width: 120px) { .td-grid .blk:not(.tall) .bb .s { display:none } }
 @container (max-width: 84px) { .td-grid .blk > .hit { width:0; margin:0 -6px 0 0; overflow:hidden } .td-grid .blk:hover > .hit, .td-grid .blk > .hit:focus-within { width:20px; margin:0 -3px 0 -4px } .td-grid .blk > .cs { display:none } }
 .td-grid .nl { position:absolute; left:-1px; right:0; height:2px; margin-top:-1px; background:var(--run); z-index:2; pointer-events:none } .td-grid .nl::before { content:''; position:absolute; left:-3px; top:-3px; width:8px; height:8px; border-radius:50%; background:var(--run) }
 .td-grid .gh { position:absolute; left:2px; right:4px; z-index:3; pointer-events:none; border:1px dashed var(--t2); border-radius:6px; padding:2px 8px; font-size:12px; color:var(--w); background:var(--box); opacity:.92 } .td-grid .gh.over { border-color:var(--wait) }
-.tg-chip { position:fixed; left:0; top:0; z-index:var(--z-over); margin:-44px 0 0 -40px; max-width:220px; padding:8px 12px; border-radius:8px; background:var(--box); border:1px solid var(--line2); box-shadow:var(--sh-2); font-size:14px; color:var(--w); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; pointer-events:none }
+.tg-chip { position:fixed; left:0; top:0; z-index:var(--z-over); margin:-44px 0 0 -40px; max-width:220px; padding:8px 12px; border-radius:8px; background:var(--box); border:1px solid var(--line2); box-shadow:var(--sh-2); font-size:13px; color:var(--w); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; pointer-events:none }
 /* 시간 잡기 · 폴더 고르기 · 고른 일 */
 /* CS · 시간 칸이 캘린더에 들어갔는지 · 칸 메뉴 · 시간표 위의 알림 (승인 목업 `03_디자인/2026-12-25_할일-타임박싱-목업`) */
 .cs { display:inline-flex; align-items:center; gap:4px; flex:none; font-size:11px; color:var(--t2); white-space:nowrap } .cs.ok { color:var(--done) } .cs.late, .cs.auth, .cs.apart { color:var(--wait) } .td-slot .why { font-size:12px; color:var(--t2) } .td-det .cs, .td-slot .cs { font-size:12px }
@@ -2777,7 +2756,6 @@ body:has(.app.kb) .tfull .tf-bar { padding-bottom:6px }   /* 키보드가 떠 �
 .td-det .dkv { display:grid; grid-template-columns:76px minmax(0,1fr); gap:6px 8px; margin:12px 0; font-size:12px } .td-det .dkv span { color:var(--t3) } .td-det .dkv em { font-style:normal; color:var(--t); overflow-wrap:anywhere }
 .td-det .bt { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0 4px } .td-det .ln { display:flex; align-items:center; gap:8px; width:100%; min-height:30px; border-radius:6px; font-size:13px; color:var(--t) } .td-det .ln:hover { color:var(--w) }
 .td-off { flex:none; margin:12px 20px 0; padding:8px 12px; border:1px solid var(--wait); border-radius:8px; font-size:13px; color:var(--t) } .td-off b { color:var(--wait) }
-.modal.board .td-day { flex:none; font-size:12px } .modal.board .bti span.td-day { color:var(--t3) } .modal.board .bti button.td-day { opacity:0 } .modal.board .bti:hover button.td-day, .modal.board .bti button.td-day:focus-visible { opacity:1 }
 /* 폰 — 한 줄로 서고, 누를 것은 44px. 아래 알약은 탭 막대 위에 선다 */
 .app.phone .col.today { min-width:0 } .app.phone .td-h.hdr { height:calc(48px + var(--sat)); min-height:calc(48px + var(--sat)); padding:var(--sat) 12px 0; border-bottom:0 }
 .app.phone .td-h .ttl { font-size:17px } .app.phone .td-h .dd { font-size:14px } .app.phone .td-h .btn { min-height:44px; font-size:14px }
@@ -2794,8 +2772,8 @@ body:has(.app.kb) .tfull .tf-bar { padding-bottom:6px }   /* 키보드가 떠 �
 .td-qa .snd { flex:none; width:44px; height:44px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; color:var(--w) } .td-qa .snd:disabled { color:var(--t3) } .app.phone .td-qa .tofold { min-height:44px; max-width:110px; font-size:14px }
 @media (max-width: 767px) { .td-slot .rw { min-height:44px; font-size:14px } .td-slot .cs, .td-slot .why { font-size:14px } .td-slot .stp button { width:48px; height:44px } .td-slot .stp b { font-size:14px; min-width:76px } .td-slot .btn { min-height:44px; font-size:14px } }
 @media (max-width: 767px) { .modal.td-sheet { top:auto; height:auto; max-height:calc(100% - var(--sat) - var(--sab) - 16px) } .td-det .tt { font-size:17px } .td-det .dkv { font-size:14px; grid-template-columns:92px minmax(0,1fr) } .td-det .memo, .td-det .ln { font-size:14px } .td-det .ln { min-height:44px } .td-slots .btn, .td-det .btn { min-height:44px; padding:0 14px; font-size:14px }
-  .modal.board .bti button.td-day { opacity:1; min-height:44px } .menu.td-fold input { font-size:16px; min-height:44px } .menu.td-fold button { min-height:44px } }
-@media (hover: none) { .td-it .td-go { opacity:1 } }
+.menu.td-fold input { font-size:16px; min-height:44px } .menu.td-fold button { min-height:44px } }
+@media (hover: none) { .td-it .td-go { position:static; opacity:1; background:none } .td-it:has(.td-go) > .x { visibility:visible !important } }
 .app.phone .td-now button.t { min-height:44px; display:flex; align-items:center; margin:-8px 0 -6px } .modal.td-sheet .td-det { padding:0 8px 8px }
 .app.phone:has(.td-qa) .toast { bottom:calc(max(var(--tablift), var(--sab)) + 80px) }   /* 적기 알약을 안 덮는다 */
 .app.app:has(.modal.td-sheet) .toast { bottom:auto; top:calc(var(--sat) + 60px) }   /* 아래에서 올라온 시트의 단추를 되돌리기 알림이 덮지 않게 위로 */
@@ -2837,3 +2815,69 @@ body:has(.mdtools) .tabbar { display:none } body:has(.mdtools) .app.phone { --ta
 .td-qa .qpill { padding-left:4px } .td-qa .seg { flex:none; border-radius:999px; padding:0; border-color:var(--line2); background:transparent } .app.phone .td-qa .seg button { min-height:44px; padding:0 11px; border-radius:999px; font-size:14px } .app.phone .td-to { display:flex; align-items:center; justify-content:flex-end; gap:8px; font-size:14px; color:var(--t3); padding-bottom:6px }
 .app.phone .td-qa .tofold { max-width:200px }
 .mfind .orchrow.fdline { margin-top:0 }
+
+/* ── TS · «할 일» 화면 (2026-12-25 · 승인 목업 `03_디자인/2026-12-25_할일-타임박싱-목업` 04 맥 · 05 폰) ──
+   세 칸이 같은 선에서 시작한다: 머리 44px(`--hh`) 아래에 내용. 바깥 여백 16 · 묶음 사이 24 · 줄 안 8 — 4의 배수만 쓴다.
+   왼쪽 끝도 하나로 맞춘다: 제목 · 묶음 이름 · 체크박스가 모두 16px 선, 글은 40px 선(체크박스 16 + 사이 8). */
+.td-duo { display:flex; gap:2px } .td-duo .nav { flex:1 1 0; min-width:0 } .td-duo .nav.on { background:var(--sel); color:var(--w) }
+.col.tkpage { position:relative; flex:1; min-width:360px }
+.tk-rail .hdr { border-bottom:0 } .tk-rail .tk-find { margin:8px 12px 12px }
+.tk-find { flex:none; display:flex; align-items:center; gap:8px; height:32px; padding:0 4px 0 10px; border-radius:6px; background:var(--box); color:var(--t3) } .tk-find input { flex:1; min-width:0; height:100%; background:none; border:0; outline:0; color:var(--w) } .tk-find input::placeholder, .tk-add input::placeholder, .tk-det textarea::placeholder { color:var(--t3) } .tk-find:focus-within { box-shadow:inset 0 0 0 1px var(--line2) }
+.tk-lists { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; padding:0 8px 16px }
+.tk-g { margin-bottom:16px } .tk-gh { height:28px; padding:0 8px; display:flex; align-items:center; font-size:12px; font-weight:600; color:var(--t2) }
+.tk-nav { min-height:32px; padding:0 8px; gap:8px; color:var(--t) } .tk-nav svg { flex:none; color:var(--t2) } .tk-nav .el, .tk-row .el, .tk-ev .el, .tk-tray .el { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap } .tk-nav .el { flex:1 } .tk-nav .bd { margin-left:0; font-size:12px; font-variant-numeric:tabular-nums }
+.tk-nav.on { background:var(--sel); color:var(--w) } .tk-nav.on svg:not(.tk-ring) { color:var(--w) } .tk-nav.over { background:var(--sel); box-shadow:inset 0 0 0 1px var(--t2) }
+.tk-nav .late { flex:none; min-width:18px; height:18px; padding:0 5px; border-radius:999px; display:inline-flex; align-items:center; justify-content:center; font-size:11px; font-weight:600; font-variant-numeric:tabular-nums; color:#fff; background:var(--err) }
+.tk-more { display:block; min-height:32px; padding:0 8px; font-size:12px; color:var(--t3) } .tk-more:hover { color:var(--w) }
+.tk-bots { flex:none; width:auto; margin:0 8px 8px; padding:0 8px; gap:8px; min-height:32px }
+/* 고른 목록 | 시간표 */
+.tk-two { flex:1; min-height:0; display:grid; grid-template-columns:minmax(0,var(--tkl, 36%)) 0 minmax(0,1fr) } .tk-two > .tk-list { border-right:1px solid var(--line) }
+.tk-list { position:relative; flex:1; min-width:0; min-height:0; display:flex; flex-direction:column } .tk-list.drop { box-shadow:inset 0 0 0 1px var(--t2) }
+.tk-sc { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; padding:0 16px 24px }
+.tk-t { position:sticky; top:0; z-index:2; display:flex; align-items:center; gap:8px; height:var(--hh); margin:0 -16px; padding:0 16px; color:var(--w); background:var(--bg) } .tk-t > svg { flex:none; width:20px; height:20px } .tk-t h2 { margin:0; font-size:22px; font-weight:700; line-height:28px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap } .tk-t > span { flex:none; padding-top:6px; font-size:13px; color:var(--t3) }
+.tk-sub { display:flex; align-items:center; gap:4px; min-height:28px; font-size:12px; color:var(--t3) } .tk-sub > span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap } .tk-sub .btn { flex:none }
+.tk-lb { display:flex; align-items:center; gap:8px; min-height:44px; margin:8px 0 0; padding:0 8px 0 12px; border-radius:8px; background:var(--box) } .tk-lb .b { flex:1; min-width:0; display:flex; align-items:center; gap:6px; min-height:44px; color:var(--w) } .tk-lb b { font-weight:500 } .tk-lb .b svg { color:var(--t3) }
+.tk-sh { display:flex; align-items:center; gap:8px; min-height:32px; margin-top:24px; border-bottom:1px solid var(--line); font-size:12px; color:var(--t3) } .tk-lb + section > .tk-sh, .tk-sub + section > .tk-sh { margin-top:16px } .tk-t + section > .tk-sh { margin-top:8px } .tk-sh b, .tk-sh > button:first-child { font-size:13px; font-weight:600; color:var(--w); min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap } .tk-sh > button:first-child:hover { text-decoration:underline } .tk-sh > span { font-variant-numeric:tabular-nums } .tk-sh .sp { flex:1 }
+.tk-t + section:not(:has(.tk-sh)), .tk-sub + section:not(:has(.tk-sh)) { padding-top:8px }
+.tk-row { margin:0 -8px; padding:0 8px; border-radius:6px } .tk-row:hover { background:var(--hover) } .tk-row.on { background:var(--sel) } .tk-row.open { margin-block:8px; padding-block:8px; border-radius:8px; background:var(--box); box-shadow:inset 0 0 0 1px var(--line2) }
+.tk-l { position:relative; display:flex; align-items:flex-start; gap:8px; min-height:44px; padding:4px 0 } .tk-l .hit { flex:none; width:24px; height:28px; margin:0 -4px; display:inline-flex; align-items:center; justify-content:center; cursor:pointer } .tk-l .hit i { width:16px; height:16px; border:1.5px dashed var(--t3); border-radius:4px }
+.tk-l .b { flex:1; min-width:0; min-height:36px; display:flex; flex-direction:column; justify-content:center; text-align:left } .tk-l .n { color:var(--w); line-height:20px; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden } .tk-l .m { display:flex; align-items:center; gap:8px; min-width:0; font-size:12px; line-height:16px; color:var(--t3); font-variant-numeric:tabular-nums } .tk-l .m > .el:not(:last-child) { flex:0 1 auto } .tk-l .m .duec.sm { margin:0; vertical-align:0 }
+.tk-l .b:has(.n:only-child) { min-height:28px } .tk-l:has(.n:only-child) { min-height:36px }
+.tk-l .w, .tk-l > .cs { flex:none; min-height:28px; display:inline-flex; align-items:center; font-size:12px; color:var(--t3); font-variant-numeric:tabular-nums } .tk-l .w.late { color:var(--err) }
+.tk-l > .btn { flex:none; margin-top:2px }
+/* 올렸을 때만 서는 단추 — 자리를 미리 비워 두지 않고 줄 끝을 덮는다 */
+.tk-h { position:absolute; right:0; top:4px; height:28px; padding-left:24px; display:none; align-items:center; gap:4px; background:linear-gradient(to right, var(--hover0), var(--hover) 20px) } .tk-row:hover .tk-h, .tk-h:focus-within { display:flex } .tk-row.on .tk-h { background:linear-gradient(to right, transparent, var(--sel) 20px) } .tk-q { display:inline-flex; gap:4px } .tk-h .btn { background:var(--bg) } .tk-h .btn:hover { background:var(--sel) }
+.tk-row.fin .n { color:var(--t3); text-decoration:line-through } .tk-row.pr .n { color:var(--t) }
+.tk-none { padding:24px 0 }
+/* 할 일 하나 */
+.tk-det { gap:4px } .tk-row .tk-det { padding:0 0 0 24px } .tk-det textarea { display:block; width:100%; min-height:24px; padding:2px 0; resize:none; overflow:hidden; background:none; border:0; outline:0; font:inherit; line-height:20px; color:var(--t) } .tk-1st { display:flex; gap:8px } .tk-1st > span { flex:none; font-size:12px; line-height:24px; color:var(--t3) } .tk-det .nm { font-size:15px; font-weight:600; color:var(--w) }
+.tk-row.open > .tk-l .b { visibility:hidden; height:0; min-height:0 } .tk-row.open > .tk-l { min-height:0; height:0; padding:0; z-index:1 } .tk-row.open > .tk-l > :not(.hit, .b) { display:none }
+.tk-det .rw { min-height:36px; border-top:1px solid var(--line); flex-wrap:wrap } .tk-det .tk-1st + .rw { margin-top:8px } .tk-ds { flex:1; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:4px; padding:4px 0 } .tk-det .btn.on { color:var(--w); background:var(--sel) }
+.tk-det input[type=date], .tk-re input[type=date] { min-height:24px; padding:0 8px; border:1px solid var(--line2); border-radius:6px; background:none; color:var(--t3); font-size:12px } .tk-det input[type=date].on { color:var(--w) } .tk-det input[type=date]:not(.on)::-webkit-datetime-edit { color:var(--t3) }
+.tk-f { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding-top:8px; border-top:1px solid var(--line) } .tk-f .sp { flex:1 } .modal.tk-one .tk-det { padding:0 8px 16px } .tk-det .td-slots { padding:4px 0 8px }
+/* 적기 */
+.tk-add { flex:none; margin:0 16px 16px; border-radius:8px; background:var(--box) } .tk-add .r { display:flex; align-items:center; gap:8px; height:40px; padding:0 12px; color:var(--t3) } .tk-add input { flex:1; min-width:0; height:100%; background:none; border:0; outline:0; color:var(--w) } .tk-add:focus-within { box-shadow:inset 0 0 0 1px var(--line2) }
+.tk-chips { display:flex; flex-wrap:wrap; gap:6px; padding:0 12px 10px } .tk-chips > * { display:inline-flex; align-items:center; gap:4px; min-height:24px; padding:0 8px; border-radius:6px; font-size:12px; color:var(--t); background:var(--sel) } .tk-chips button:hover { color:var(--w) }
+.tk-add.sheet { margin:0; background:none; box-shadow:none } .tk-add.sheet .r { padding:0 8px } .tk-add.sheet .tk-chips { padding:0 8px 12px } .tk-add .ft { display:flex; align-items:center; gap:12px; padding:8px 8px 12px; font-size:12px; color:var(--t3) } .tk-add .ft span { flex:1 }
+.tk-dz { position:absolute; left:16px; right:16px; bottom:16px; height:40px; z-index:2; display:flex; align-items:center; justify-content:center; border-radius:8px; border:1px dashed var(--t2); background:var(--box); color:var(--w); pointer-events:none }
+/* 밀린 일 하나씩 */
+.tk-re { display:flex; flex-direction:column; gap:4px; padding:4px 8px 12px } .tk-re > b { font-size:15px; color:var(--w) } .tk-re > span, .tk-re .dt { font-size:12px; color:var(--t3) } .tk-re p { margin:4px 0 0; color:var(--t2) } .tk-re .g { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin:16px 0 8px } .tk-re .btn { justify-content:center; text-align:center } .tk-re .dt { display:flex; align-items:center; justify-content:space-between; min-height:32px }
+/* 시간표 */
+.tk-time { flex:1; min-width:0; min-height:0; display:flex; flex-direction:column } .tk-th { flex:none; display:flex; align-items:center; gap:8px; height:var(--hh); padding:0 12px 0 16px } .tk-th b { font-size:15px; font-weight:600; color:var(--w); white-space:nowrap; min-width:0; overflow:hidden; text-overflow:ellipsis } .tk-th .sp { flex:1 } .tk-th .btn, .tk-th .seg { flex:none } .tk-time > .td-cal { min-height:36px; margin:0; padding:0 12px 0 16px } .tk-time > .td-cal.off { margin:0 12px 8px; padding:10px 12px } .tk-time > .td-asks { flex:none; margin:0 12px 12px }
+.app.desktop :is(.tk-th, .tk-two .tk-t) { -webkit-app-region:drag } .app.desktop .tk-th :is(button, .seg, .tg-gap) { -webkit-app-region:no-drag }
+/* 폰 — 누를 것은 모두 44px, 글은 14 · 15 · 17 */
+.col.tkpage.ph { min-width:0 } .tk-home { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; padding:4px 16px calc(var(--tablift) + 88px) } .tk-home > .tk-list { min-height:0 } .tk-home > .tk-list > .tk-sc { overflow:visible; padding:0 }
+.app.phone .tk-find { height:44px; margin-bottom:16px; padding:0 0 0 14px; border-radius:8px } .app.phone .tk-find input, .app.phone .tk-add input { font-size:16px } .app.phone .tk-find .ib { width:44px; height:44px }
+.app.phone .tk-g { margin-bottom:24px } .app.phone .tk-gh { height:36px; padding:0; font-size:15px; color:var(--w); border-bottom:1px solid var(--line) } .app.phone .tk-nav { min-height:48px; padding:0; gap:12px; font-size:16px; border-radius:0; color:var(--w) } .app.phone .tk-nav .bd, .app.phone .tk-more { font-size:14px } .app.phone .tk-more { min-height:44px; padding:0 } .app.phone .tk-nav .late { min-width:24px; height:22px; font-size:12px }
+.tk-back { display:inline-flex; align-items:center; gap:4px; min-height:44px; padding-right:12px; margin-left:-4px; font-size:15px; color:var(--w) } .app.phone .td-h .seg { padding:0 } .app.phone .td-h .seg button { min-height:44px; padding:0 14px; font-size:14px }
+.app.phone .tk-sc { padding:0 16px calc(var(--tablift) + 88px) } .app.phone .tk-t { position:static } .app.phone .tk-t > span, .app.phone .tk-sub { font-size:14px } .app.phone .tk-sub { flex-wrap:wrap } .app.phone .tk-sub > span { flex:1 1 100% } .app.phone .tk-sub .btn { min-height:44px; padding:0 12px 0 0; font-size:14px; color:var(--t2) }
+.app.phone .tk-ev { margin-top:8px; padding:8px 12px; border-radius:8px; background:var(--box); font-size:14px; line-height:24px } .tk-ev > div { display:flex; gap:12px } .tk-ev span { flex:none; width:44px; color:var(--t3); font-variant-numeric:tabular-nums } .tk-ev b { font-weight:400; color:var(--t) }
+.app.phone .tk-lb { min-height:52px; margin-top:8px; font-size:15px } .app.phone .tk-lb .btn { min-height:44px; padding:0 14px; font-size:14px } .app.phone .tk-sh { min-height:36px; font-size:14px } .app.phone .tk-sh :is(b, button:first-child) { font-size:15px } .app.phone .tk-sh .btn { min-height:44px; font-size:14px } .app.phone .tk-sh > button:first-child { min-height:44px }
+.app.phone .tk-l { min-height:56px; padding:6px 0; gap:10px } .app.phone .tk-l .hit { width:44px; height:44px; margin:0 -12px } .app.phone .tk-l .hit .chk, .app.phone .tk-l .hit i { width:20px; height:20px } .app.phone .tk-l .b { min-height:44px } .app.phone .tk-l .n { font-size:16px; line-height:22px } .app.phone .tk-l .m { font-size:14px; line-height:18px } .app.phone .tk-l .w, .app.phone .tk-l > .cs { min-height:44px; font-size:14px } .app.phone .tk-l > .btn { min-height:44px; margin:0; padding:0 14px; font-size:14px }
+.app.phone .tk-q { display:flex; gap:8px; padding:0 0 12px 30px } .app.phone .tk-q .btn { min-height:44px; padding:0 16px; font-size:14px }
+.tk-fab { position:absolute; right:16px; bottom:calc(var(--tablift) + 16px); z-index:3; width:56px; height:56px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; color:var(--onAccent); background:var(--w); box-shadow:var(--sh-1) } .tk-fab:active { transform:scale(.96) } .app.phone:has(.tk-fab) .toast { bottom:calc(max(var(--tablift), var(--sab)) + 84px) }
+.app.phone .tk-time { padding-bottom:var(--tablift) } .app.phone .tk-th { height:48px; padding:0 8px 0 16px; gap:4px } .app.phone .tk-th .ib { width:44px; height:44px } .app.phone .tk-th .btn { min-height:44px; padding:0 12px; font-size:14px } .app.phone .tk-th b { font-size:17px }
+.tk-wk { flex:none; display:flex; padding:0 8px 4px; border-bottom:1px solid var(--line) } .tk-wk button { flex:1 1 0; min-width:0; min-height:60px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; font-size:12px; line-height:16px; color:var(--t3) } .tk-wk b { width:30px; height:30px; display:inline-flex; align-items:center; justify-content:center; border-radius:50%; font-size:17px; font-weight:500; color:var(--w); font-variant-numeric:tabular-nums } .tk-wk .now b { color:var(--run); font-weight:700 } .tk-wk .on b { background:var(--w); color:var(--onAccent) } .tk-wk i { width:4px; height:4px; border-radius:50% } .tk-wk i.dot { background:var(--t3) }
+.tk-tray { flex:none; max-height:34%; overflow:auto; overscroll-behavior:contain; padding:0 16px 8px; border-top:1px solid var(--line2); background:var(--bg) } .tk-tray .tk-sh { margin:0; position:sticky; top:0; border:0; background:var(--bg) } .tk-tray button { width:100%; min-height:44px; margin-bottom:6px; padding:0 12px; display:flex; align-items:center; justify-content:space-between; gap:12px; border-radius:8px; font-size:15px; color:var(--w); background:var(--box); user-select:none; -webkit-user-select:none; -webkit-touch-callout:none } .app.phone .tk-tray button > span:last-child { flex:none; font-size:14px; color:var(--t3) }
+@media (max-width: 767px) { .tk-det .nm { font-size:17px; line-height:24px } .tk-det textarea { font-size:16px; line-height:22px; min-height:32px; padding:5px 0 } .tk-det .rw { min-height:52px } .tk-ds { flex:1 1 100%; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; padding:0 0 12px } .tk-ds .btn { justify-content:center; padding:0 !important } .tk-ds input { grid-column:1 / -1 } .tk-1st > span { font-size:14px; line-height:32px } .tk-det .btn { min-height:44px; padding:0 14px; font-size:14px } .tk-det input[type=date], .tk-re input[type=date] { min-height:44px; font-size:16px } .tk-re > b { font-size:17px } .tk-re > span, .tk-re .dt, .tk-re p { font-size:14px } .tk-re .btn { min-height:48px } .tk-re .dt { min-height:52px } .tk-chips > * { min-height:44px; padding:0 12px; font-size:14px } .tk-add.sheet .r { height:52px } .tk-add .ft { font-size:14px } .tk-add .ft .btn { min-height:44px } .modal.tk-one .tk-det { padding-bottom:calc(var(--sab) + 16px) } }
+@media (hover: none) { .app:not(.phone) .tk-row .tk-h { display:flex; position:static; background:none; padding:0 } }

@@ -116,7 +116,7 @@ await step('폰 적기 칸', async () => {
   await ph.tap('.nts .td-h .rb >> nth=0'); await ph.waitForSelector('.td-qa'); await ph.tap('.td-qa .seg button:has-text("노트")'); await ph.fill('.td-qa .qpill input', '적기 칸으로 적은 생각'); await shot(ph, '12_폰-적기-칸'); await ph.press('.td-qa .qpill input', 'Enter')
   const put = await until(() => md().endsWith('- 적기 칸으로 적은 생각\n')); const inbox = existsSync(join(root, '1. Inbox/todo.md')) && /적은 생각/.test(readFileSync(join(root, '1. Inbox/todo.md'), 'utf8')); const s = await small(ph, '.td-qa button')
   await ph.tap('.td-qa .seg button:has-text("할 일")'); await ph.fill('.td-qa .qpill input', '우유'); const to = (await txt(ph, '.td-to')).join(); await shot(ph, '13_폰-넣을-곳'); await ph.fill('.td-qa .qpill input', '')
-  check('폰 적기 칸', { put, inbox, s, to, ok: !!put && !inbox && !s.length && /넣을 곳.*Inbox/.test(to) })
+  check('폰 적기 칸', { put, inbox, s, to, ok: !!put && !inbox && !s.length && /넣을 곳.*인박스/.test(to) })
 })
 await step('폰 끊긴 채 적기', async () => {
   await ph.tap('.nt-row'); await ph.waitForSelector('.nts .cm-content'); await wait(500); await ph.context().setOffline(true)

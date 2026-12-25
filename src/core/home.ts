@@ -31,34 +31,8 @@ export function weekTodo<B extends DueBot>(bots: B[], rows: { botId: string; ope
   return { n: hit.reduce((a, b) => a + (open.get(b.id) ?? 0), 0), folders: hit.length, nearest: hit[0] ?? null }
 }
 
-/** 보드 거름 — 전체 · 내가 쓴 것(봇 표식 없는 줄) · 봇이 남긴 것(`<!-- bot -->`) */
-export type BoardFilter = 'all' | 'me' | 'bot'
-export const BOARD_FILTER_LABEL: Record<BoardFilter, string> = { all: '전체', me: '내가 쓴 것', bot: '봇이 남긴 것' }
-/** 폴더마다 처음에 펴 두는 줄 수 — 나머지는 «더 보기 N» */
-export const BOARD_PEEK = 3
-
+/** 폴더 할 일 한 줄 — `/api/todos?items=1` 이 준다(«오늘» 의 찾기가 쓴다) */
 export interface BoardItem { line: number; title: string; desc: string; by: 'me' | 'bot'; due?: string; /** DY · 할 날 */ sched?: string; ak?: string }
-export interface BoardRow<B> { bot: B; items: BoardItem[]; total: number }
-
-/**
- * 전체 할 일 보드 — 폴더로 묶고 **마감이 가까운 폴더부터**(레일과 같은 `byDue`).
- * 폴더 안 줄은 파일 차례 그대로 두되 📅 가 박힌 줄을 이른 날부터 앞으로 올린다 — 폴더 머리의 칩이 그 줄에서 왔다.
- * 검색은 제목·설명에서(한글 조합 중 «디ㅋ» 도 걸리는 `core/search`). 거름·검색에 아무 줄도 안 남은 폴더는 뺀다.
- */
-export function boardRows<B extends DueBot>(bots: B[], rows: { botId: string; items: BoardItem[] }[], filter: BoardFilter = 'all', q = ''): BoardRow<B>[] {
-  const byId = new Map(bots.map((b) => [b.id, b]))
-  const out: BoardRow<B>[] = []
-  for (const r of rows) {
-    const bot = byId.get(r.botId); if (!bot) continue
-    let items = r.items.filter((t) => filter === 'all' || t.by === filter)
-    if (q.trim()) { const hit = new Set(rank(q, items, (t) => ({ name: t.title, path: `${t.title} ${t.desc}` }), 10_000)); items = items.filter((t) => hit.has(t)) }
-    if (!items.length) continue
-    const dated = items.filter((t) => t.due).sort((a, b) => (a.due! < b.due! ? -1 : a.due! > b.due! ? 1 : a.line - b.line))
-    out.push({ bot, items: [...dated, ...items.filter((t) => !t.due)], total: items.length })
-  }
-  return out.sort((a, b) => byDue(a.bot, b.bot))
-}
-
 /**
  * 폰 알약 «폴더 찾기» (결정 ③ A안) — 표시 이름 · 폴더 경로 · 칸(Projects/Area)에서 찾는다.
  * 조합 중인 한글(«디ㅋ»)도 걸린다(CD 의 자모 비교). 빈 질의면 아무것도 안 걸린다 — 목록은 원래 홈이 보여 준다.

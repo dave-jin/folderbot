@@ -81,6 +81,8 @@ export interface TimeGridP {
   /** 요일 머리 — 한 주일 때 */
   head?: boolean
   onDay?: (day: string) => void
+  /** 할 일 하나를 자세히 — 주면 종일 줄과 칸 메뉴의 제목, 메뉴가 없는 화면(폰)의 칸이 이것을 부른다 */
+  onOpen?: (key: string) => void
   /** 빈 자리에 적기 */
   onAdd?: (text: string, day: string, at: number) => void
 }
@@ -135,23 +137,23 @@ export function TimeGrid(p: TimeGridP) {
   if (near) return inner
   return <div className="tg">
     {p.head ? <div className="tg-h"><span className="tg-g" />{days.map((a) => { const [, , dd] = a.d.day.split('-'); const w = new Date(`${a.d.day}T12:00`).getDay(); return <button key={a.d.day} className={`${a.d.day === a.today ? 'now' : ''} ${w === 0 || w === 6 ? 'end' : ''}`} onClick={() => p.onDay?.(a.d.day)} title="이날만 보기">{'일월화수목금토'[w]}<b>{Number(dd)}</b></button> })}</div> : null}
-    <AllDay days={days} head={!!p.head} />
+    <AllDay days={days} head={!!p.head} onOpen={p.onOpen} />
     <div ref={sc} className="tg-sc" onScroll={(e) => { if (was.current) mid.current = (e.currentTarget.scrollTop + h / 2 - PAD) / was.current }}>{inner}</div>
   </div>
 }
 
 /** 종일 줄 — 종일 일정과, 한 주에서는 시각 없이 그날 하기로 한 일. 여기에 놓으면 그날로만 옮긴다 */
-function AllDay({ days, head }: { days: Acts[]; head: boolean }) {
+function AllDay({ days, head, onOpen }: { days: Acts[]; head: boolean; onOpen?: (key: string) => void }) {
   if (!head && !days.some((a) => a.d.cal.events.some((e) => e.allDay))) return null
-  return <div className="tg-ad"><span className="tg-g">종일</span>{days.map((a) => <AllCell key={a.d.day} a={a} head={head} />)}</div>
+  return <div className="tg-ad"><span className="tg-g">종일</span>{days.map((a) => <AllCell key={a.d.day} a={a} head={head} onOpen={onOpen} />)}</div>
 }
 const PEEK = 3
-function AllCell({ a, head }: { a: Acts; head: boolean }) {
+function AllCell({ a, head, onOpen }: { a: Acts; head: boolean; onOpen?: (key: string) => void }) {
   const dr = useDrop((t) => { if (!(t.sched === a.d.day && t.at === undefined)) a.toDay(t) }, () => a.d.day >= a.today); const [all, setAll] = useState(false)
   const ev = a.d.cal.events.filter((e) => e.allDay), todo = head ? looseOf(a.d.todos).filter((t) => !t.done) : [], n = ev.length + todo.length, room = all || n <= PEEK ? n : PEEK - 1
   return <div className={`cell ${dr.over ? 'over' : ''}`} data-day={a.d.day} {...dr.props}>
     {ev.slice(0, room).map((e) => <button key={e.id} className="ev el" onClick={() => a.c.setSel(`e:${e.id}`)} title={e.title}>{e.title}</button>)}
-    {todo.slice(0, Math.max(0, room - ev.length)).map((t) => <button key={keyOf(t)} className={`el ${a.c.sel === keyOf(t) ? 'on' : ''}`} onClick={() => a.c.setSel(keyOf(t))} title={`${t.title} · ${t.folder}`} {...dragProps(t)}>{t.title}</button>)}
+    {todo.slice(0, Math.max(0, room - ev.length)).map((t) => <button key={keyOf(t)} className={`el ${a.c.sel === keyOf(t) ? 'on' : ''}`} onClick={() => { a.c.setSel(keyOf(t)); onOpen?.(keyOf(t)) }} title={`${t.title} · ${t.folder}`} {...dragProps(t)}>{t.title}</button>)}
     {n > PEEK ? <button className="mo" onClick={() => setAll(!all)}>{all ? '접기' : `+${n - room}`}</button> : null}
   </div>
 }
@@ -171,7 +173,7 @@ function DayCol({ a, p, win, ppm, ghost, end }: { a: Acts; p: TimeGridP; win: Sp
   const open = (x: Cell, el?: HTMLElement) => {
     c.setSel(x.k === 't' ? keyOf(x.t) : `e:${x.e.id}`); if (!el) return
     const b = el.getBoundingClientRect(), at = { x: b.right + 292 > window.innerWidth ? Math.max(8, b.left - 292) : b.right + 8, y: b.top }
-    if (x.k === 'e') { if (p.evPop) setEvp({ at: phone ? anchorOf(el) : at, e: x.e }) } else if (p.menu && !x.t.done) setMenu({ at, key: keyOf(x.t), by: el })
+    if (x.k === 'e') { if (p.evPop) setEvp({ at: phone ? anchorOf(el) : at, e: x.e }) } else if (p.menu && !x.t.done) setMenu({ at, key: keyOf(x.t), by: el }); else p.onOpen?.(keyOf(x.t))
   }
   const grip = (e: React.PointerEvent, t: DayTodo) => {
     if (e.button !== 0) return; e.preventDefault(); e.stopPropagation(); const el = e.currentTarget as HTMLElement, y0 = e.clientY, min0 = t.min, key = keyOf(t); let min = min0; rzOn.current = true; el.setPointerCapture(e.pointerId)
@@ -199,7 +201,7 @@ function DayCol({ a, p, win, ppm, ghost, end }: { a: Acts; p: TimeGridP; win: Sp
     {ghost ? <div className={`gh ${ghost.over ? 'over' : ''}`} style={{ top: y(ghost.at), height: Math.max(minPx, ghost.min * ppm) }}>{hm(ghost.at)}{ghost.over ? ' · 겹쳐요' : ''}</div> : null}
     {draft !== null ? <form className="blk new" style={{ top: y(draft) + 1, height: Math.max(30, 30 * ppm) }} onSubmit={(e) => { e.preventDefault(); const v = String(new FormData(e.currentTarget).get('t') ?? '').trim(); setDraft(null); if (v) p.onAdd!(v, d.day, draft) }}><input name="t" autoFocus placeholder={`${hm(draft)} 에 할 일`} aria-label={`${whenText(d.day, draft, a.today)} 에 할 일 적기`} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); setDraft(null) } }} onBlur={(e) => { if (!e.currentTarget.value.trim()) setDraft(null) }} /></form> : null}
     {d.day === a.today && a.now >= win.from && a.now <= win.to ? <div className="nl" style={{ top: y(a.now) }} aria-label={`지금 ${hm(a.now)}`} /> : null}
-    {menu && mt ? <Float at={menu.at} by={menu.by} onClose={() => setMenu(null)} className="menu td-pop" width={284}><div className="td-mh"><b className="el">{mt.title}</b><span className="el">{whenText(d.day, mt.at, a.today)}–{hm(mt.at! + mt.min)} · {mt.folder}</span></div><SlotCtl key={menu.key} a={a} t={mt} after={() => setMenu(null)} /></Float> : null}
+    {menu && mt ? <Float at={menu.at} by={menu.by} onClose={() => setMenu(null)} className="menu td-pop" width={284}><div className="td-mh">{p.onOpen ? <button className="el" onClick={() => { setMenu(null); p.onOpen!(menu.key) }} title="자세히 보기 · 고치기">{mt.title}</button> : <b className="el">{mt.title}</b>}<span className="el">{whenText(d.day, mt.at, a.today)}–{hm(mt.at! + mt.min)} · {mt.folder}</span></div><SlotCtl key={menu.key} a={a} t={mt} after={() => setMenu(null)} /></Float> : null}
     {evp ? <Float at={evp.at} onClose={() => setEvp(null)} className="menu td-pop" width={260}><div className="td-mh"><b>{evp.e.title}</b><span>{hm(evp.e.from)}–{hm(evp.e.to)} · 구글 캘린더 일정</span></div></Float> : null}
     {pop ? <Float at={pop.at} onClose={() => setPop(null)} width={240}>{pop.items.map((x, i) => <button key={i} onClick={() => { setPop(null); open(x) }}><span className="el">{nameOf(x)}</span><span className="k">{hm(x.from)}</span></button>)}</Float> : null}
   </div>

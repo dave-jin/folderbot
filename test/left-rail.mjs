@@ -73,7 +73,7 @@ export async function leftRail({ br, check, port = 7487, shots = '' }) {
           cells: [...sb.querySelectorAll('.numrow .ncell .l')].map((x) => x.textContent), old: ['.mcards', '.rtline', '.sortbar', '.cx-fold', '.cx-sbody', '.t-fold'].filter((q) => sb.querySelector(q)), rows: sb.querySelectorAll('.sb-list .brow').length,
           sw: sb.scrollWidth, cw: sb.clientWidth, docSw: document.documentElement.scrollWidth, vw: innerWidth }
       })
-      must(JSON.stringify(o.nav) === JSON.stringify(['오늘', '찾기', '폴더 선택 · 시작']), '맨 위 줄 ' + JSON.stringify(o.nav))
+      must(JSON.stringify(o.nav) === JSON.stringify(['오늘', '할 일', '찾기', '폴더 선택 · 시작']), '맨 위 줄 ' + JSON.stringify(o.nav))
       must(!o.band, '기다리는 세션이 없는데 띠가 섰다')
       must(o.navT > 0 && o.navT < o.head && o.head < o.list && o.list < o.line && o.line < o.nums && o.nums < o.foot, '순서 ' + JSON.stringify(o))
       must(JSON.stringify(o.cells) === JSON.stringify(['세션', '알림', '할 일', '루틴', '설정']), '숫자 줄 칸 ' + JSON.stringify(o.cells))
@@ -90,12 +90,15 @@ export async function leftRail({ br, check, port = 7487, shots = '' }) {
       const u = await ui()
       must(u['루틴'].n === null && u['루틴'].icon && u['설정'].n === null && u['설정'].icon, '0 인 칸에 숫자가 섰다 ' + JSON.stringify(u))
       must(u['세션'].aria === '세션 1' && u['루틴'].aria === '루틴', '읽어 주는 이름 ' + JSON.stringify(u))
-      for (const [cls, title] of [['t-sess', '세션'], ['t-note', '알림'], ['t-todo', '할 일'], ['t-rt', '루틴'], ['t-set', '설정']]) {
+      for (const [cls, title] of [['t-sess', '세션'], ['t-note', '알림'], ['t-rt', '루틴'], ['t-set', '설정']]) {
         await pg.click(`.side.left .numrow .${cls}`); await pg.waitForSelector('.modal', { timeout: 4000 }); await wait(350)
         const t = await modalTitle(); await escAll(); const shut = await closed('.modal')
         must(t.includes(title), `«${title}» 칸이 다른 창을 열었다 — ${t}`)
         must(shut, `«${title}» 창이 안 닫힌다`)
       }
+      // TS · «할 일» 은 창이 아니라 화면이다 — 왼쪽 칸이 목록으로 바뀌고, «폴더 봇 목록으로» 가 되돌린다
+      await pg.click('.side.left .numrow .t-todo'); await pg.waitForSelector('.tk-rail .tk-nav[data-list=today]', { timeout: 4000 }); must(!(await pg.$('.modal')), '할 일 칸이 창을 띄웠다')
+      await pg.click('.tk-bots'); await pg.waitForSelector('.side.left .numrow', { timeout: 4000 }); await wait(300)
     })
 
     await check('L3 목록 머리 — 정렬 단추 하나가 메뉴 셋 · 고르면 단추 글자와 저장값 · 같은 단추 · ⎋ · 바깥으로 닫힌다 · «폴더 N» 은 폴더 현황', async () => {

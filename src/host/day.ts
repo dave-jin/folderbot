@@ -53,7 +53,7 @@ export class DayService {
   // ── 자리 ──
   inbox(): Place | null {
     const rel = this.d.inboxRel(); if (!rel) return null
-    return { id: INBOX_ID, name: 'Inbox', abs: join(this.d.root, rel) }
+    return { id: INBOX_ID, name: '인박스', abs: join(this.d.root, rel) }
   }
   place(id: string): Place | null {
     if (id === INBOX_ID) { const i = this.inbox(); if (i) return i; id = this.d.bots().find((b) => b.orchestrator)?.id ?? '' }

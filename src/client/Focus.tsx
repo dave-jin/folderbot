@@ -50,7 +50,7 @@ export function FocusBand({ botId, rail, phone, go }: { botId?: string; rail?: b
   const now = useNow(!!f && f.phase !== 'pick')
   if (!f || (botId && homeOf(f.botId) !== botId)) return null
   const bot = s.bots.find((b) => b.id === f.botId)
-  const folder = bot ? (bot.orchestrator ? '오케스트레이터' : bot.displayName || bot.name) : f.botId === 'inbox' ? 'Inbox' : ''
+  const folder = bot ? (bot.orchestrator ? '오케스트레이터' : bot.displayName || bot.name) : f.botId === 'inbox' ? '인박스' : ''
   const total = f.phase === 'rest' ? REST_MS : FOCUS_MS
   // 화면 시계가 호스트보다 조금 앞설 수 있다 — 전체 길이를 넘겨 «5:01» 로 보이지 않게 묶는다
   const left = Math.min(total, leftMs(f, now))
@@ -90,7 +90,7 @@ export function FocusPick({ say }: { say: (m: string) => void }) {
   useEffect(() => { const on = () => setShut(0); window.addEventListener(REOPEN, on); return () => window.removeEventListener(REOPEN, on) }, [])
   if (!f || f.phase !== 'pick' || shut === f.startedAt) return null
   const bot = s.bots.find((b) => b.id === f.botId)
-  const folder = bot ? (bot.orchestrator ? '오케스트레이터' : bot.displayName || bot.name) : f.botId === 'inbox' ? 'Inbox' : '이 폴더'
+  const folder = bot ? (bot.orchestrator ? '오케스트레이터' : bot.displayName || bot.name) : f.botId === 'inbox' ? '인박스' : '이 폴더'
   const pick = async (k: FocusChoice) => {
     if (busy) return
     setBusy(true)

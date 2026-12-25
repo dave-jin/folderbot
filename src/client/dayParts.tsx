@@ -6,7 +6,7 @@ import { Float, anchorOf, type Anchor } from './Float'
 import { errText } from './errText'
 import { startFocus } from './Focus'
 import type { Say } from './Sheets'
-import { INBOX_ID, busyOf, clashOf, freeSlots, hm, nearFree, nextDay, toMin, type DayTodo, type TodayData } from '../core/day'
+import { INBOX_ID, addDays, busyOf, clashOf, freeSlots, hm, nearFree, nextDay, toMin, type DayTodo, type TodayData } from '../core/day'
 import { dueChipOf, dueText, ymd } from '../core/due'
 import type { CalMark } from '../core/calSync'
 import { findFolders } from '../core/home'
@@ -24,6 +24,21 @@ export const keyOf = (t: { botId: string; title: string }) => `${t.botId}|${t.ti
 export const calOn = (d: Pick<TodayData, 'cal'>): boolean => d.cal.state !== 'off' && d.cal.state !== 'none'
 /** 오늘이면 시각만, 아니면 날까지 — «내일 10:00» · «12월 30일(수) 10:00» */
 export const whenText = (day: string, at: number | undefined, today: string): string => [day === today ? (at === undefined ? '오늘' : '') : day === nextDay(today) ? '내일' : dueText(day), at === undefined ? '' : hm(at)].filter(Boolean).join(' ')
+
+/** 좁은 자리의 날 — «오늘» · «내일» · 이레 안은 요일 · 그 뒤는 «1/8» */
+export const dayShort = (day: string, today: string): string => (day === today ? '오늘' : day === nextDay(today) ? '내일' : day > today && day < addDays(today, 7) ? '일월화수목금토'[new Date(`${day}T12:00`).getDay()] : `${Number(day.slice(5, 7))}/${Number(day.slice(8, 10))}`)
+/** 줄 번호는 다른 손이 파일을 고치면 밀린다 — 부르기 직전에 폴더와 제목으로 지금 번호를 다시 찾는다(되돌리기는 한참 뒤에 눌린다) */
+export function fixLine(todos: DayTodo[] | undefined, b: Record<string, unknown>): Record<string, unknown> {
+  if (typeof b.line !== 'number' || !todos) return b
+  const same = todos.filter((t) => t.botId === (b.botId ?? INBOX_ID) && t.title === b.title)
+  return !same.length || same.some((t) => t.line === b.line) ? b : { ...b, line: same[0].line }
+}
+/** 두 칸의 경계 — 왼쪽 칸의 너비(%). 기기마다 기억한다 */
+export function useSplit(key: string, def: number, min: number, max: number) {
+  const [w, setS] = useState(() => { try { return Number(localStorage.getItem(key)) || def } catch { return def } }); const set = (v: number) => { setS(v); try { localStorage.setItem(key, String(v)) } catch { /* 꽉 찬 저장소 */ } }
+  const down = (ev: React.PointerEvent) => { const el = ev.currentTarget as HTMLElement, r = el.parentElement!.getBoundingClientRect(); ev.preventDefault(); el.setPointerCapture(ev.pointerId); const move = (x: PointerEvent) => set(Math.round(Math.min(max, Math.max(min, ((x.clientX - r.left) / r.width) * 100)))); const up = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up) }; el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up) }
+  return { w, bar: { onPointerDown: down, onDoubleClick: () => set(def), title: '끌어서 너비 바꾸기' } }
+}
 
 // ───────── 되돌리기 ─────────
 export interface Clash { key: string; at: number; day: string }
@@ -73,7 +88,7 @@ export function FolderPop({ at, onClose, onPick, inbox }: { at: Anchor; onClose:
   const hits = useMemo<Bot[]>(() => (q.trim() ? findFolders(s.bots, q) : s.bots.filter((b) => !b.orchestrator)).slice(0, 8), [s.bots, q])
   return <Float at={at} onClose={onClose} className="menu td-fold" width={240}>
     <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="폴더 찾기" aria-label="폴더 찾기" onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && hits[0]) onPick(hits[0].id, hits[0].displayName || hits[0].name) }} />
-    {inbox && !q.trim() ? <button onClick={() => onPick(INBOX_ID, 'Inbox')}><Icon n="inbox" size={13} />Inbox</button> : null}
+    {inbox && !q.trim() ? <button onClick={() => onPick(INBOX_ID, '인박스')}><Icon n="inbox" size={13} />인박스</button> : null}
     {hits.map((b) => <button key={b.id} onClick={() => onPick(b.id, b.displayName || b.name)}><Icon n="folder" size={13} /><span className="el">{b.orchestrator ? '오케스트레이터' : b.displayName || b.name}</span></button>)}
     {!hits.length ? <div className="h">맞는 폴더가 없어요</div> : null}
   </Float>
@@ -124,7 +139,7 @@ export function makeActs(c: Ctl, d: TodayData, now: number, go: Go, say: Say, to
       c.did(`${whenText(day, t.at, today)}${t.at !== undefined ? ' 로' : '로'} 옮겼어요`, back(t))
     })(),
     laterText: on === today ? '내일로' : '하루 뒤로',
-    done: (t) => void c.act({ act: 'done', ...lineOf(t), on: !t.done }),
+    done: (t) => void c.act({ act: 'done', ...lineOf(t), on: !t.done }).then((r) => { if (r && !t.done) c.did('끝냈어요', () => c.act({ act: 'done', ...lineOf(t), on: false })) }),
     start: (t) => void startFocus({ id: t.botId }, t, (id) => goOf(go, id), say)
   }
 }
@@ -149,17 +164,20 @@ export function Slots({ a, t, after }: { a: Acts; t: DayTodo; after?: () => void
 export const CAL_TEXT: Record<CalMark, string> = { busy: '넣는 중', ok: '들어감', late: '아직 안 들어감', auth: '연결 안 됨', apart: '구글과 다름' }
 export function Cs({ cal }: { cal: CalMark }) { return <span className={`cs ${cal}`}>{cal === 'ok' ? <Icon n="check" size={12} /> : null}{CAL_TEXT[cal]}</span> }
 
+/** 걸리는 시간 − ＋ — 연달아 눌러도 마지막 값 하나만 보낸다 */
+export function Long({ min, onLen }: { min: number; onLen: (n: number) => void }) {
+  const [v, setV] = useState(min); const tm = useRef<number | undefined>(undefined); const send = useRef<(() => void) | null>(null), len = useRef(onLen); len.current = onLen
+  useEffect(() => { if (!send.current) setV(min) }, [min])
+  useEffect(() => () => { window.clearTimeout(tm.current); send.current?.() }, [])
+  const step = (up: boolean) => { const n = Math.min(600, Math.max(15, up ? Math.floor(v / 15) * 15 + 15 : Math.ceil(v / 15) * 15 - 15)); if (n === v) return; setV(n); send.current = () => { send.current = null; len.current(n) }; window.clearTimeout(tm.current); tm.current = window.setTimeout(() => send.current?.(), 350) }
+  return <span className="stp"><button disabled={v <= 15} onClick={() => step(false)} aria-label="15분 짧게">−</button><b>{minText(v)}</b><button disabled={v >= 600} onClick={() => step(true)} aria-label="15분 길게">+</button></span>
+}
 /** 칸 하나로 할 수 있는 것 — 맥은 칸 옆 메뉴, 폰은 아래 시트. 끌기로 되는 것은 여기서도 다 된다 */
 export function SlotCtl({ a, t, after }: { a: Acts; t: DayTodo; after?: () => void }) {
-  const [v, setV] = useState(t.min); const tm = useRef<number | undefined>(undefined); const send = useRef<(() => void) | null>(null)
-  useEffect(() => { if (!send.current) setV(t.min) }, [t.min])
-  useEffect(() => () => { window.clearTimeout(tm.current); send.current?.() }, [])
-  // 연달아 눌러도 마지막 값 하나만 보낸다
-  const step = (up: boolean) => { const n = Math.min(600, Math.max(15, up ? Math.floor(v / 15) * 15 + 15 : Math.ceil(v / 15) * 15 - 15)); if (n === v) return; setV(n); send.current = () => { send.current = null; a.len(t, n) }; window.clearTimeout(tm.current); tm.current = window.setTimeout(() => send.current?.(), 350) }
   return <div className="td-slot">
     {t.cal ? <div className="rw"><span>구글 캘린더</span><span className="sp" /><Cs cal={t.cal} />{t.cal === 'late' || t.cal === 'auth' ? <button className="btn sm" onClick={() => void a.c.act({ act: 'cal-retry' })}>{t.cal === 'late' ? '다시 넣기' : '다시 잇기'}</button> : null}</div> : null}
     {t.cal === 'apart' ? <div className="why">참석자나 반복이 있는 일정이라 구글 쪽은 그대로 뒀어요. 구글의 시각은 시간표에 따로 보여요.</div> : null}
-    <div className="rw"><span>걸리는 시간</span><span className="sp" /><span className="stp"><button disabled={v <= 15} onClick={() => step(false)} aria-label="15분 짧게">−</button><b>{minText(v)}</b><button disabled={v >= 600} onClick={() => step(true)} aria-label="15분 길게">+</button></span></div>
+    <div className="rw"><span>걸리는 시간</span><span className="sp" /><Long min={t.min} onLen={(n) => a.len(t, n)} /></div>
     <div className="two"><button className="btn" onClick={() => { a.later(t); after?.() }}>{a.laterText}</button>{t.calUrl ? <a className="btn" href={t.calUrl} target="_blank" rel="noreferrer">캘린더에서 열기</a> : null}</div>
     <button className="btn danger" onClick={() => { a.unplace(t); after?.() }}>시간 빼기{!t.cal ? '' : t.calKeep ? ' · 구글 일정은 남아요' : ' · 캘린더에서도 빼요'}</button>
   </div>

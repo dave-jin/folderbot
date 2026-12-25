@@ -3600,7 +3600,7 @@ try {
          */
         {
           const navs = await pg.$$eval('.col.side.left .nav > span:nth-child(2)', (r) => r.map((x) => x.textContent))
-          if (navs[0] !== '오늘' || navs[1] !== '찾기' || navs.includes('알림') || navs.includes('세션 정리')) fail('🔴 메뉴: «오늘»·검색이 맨 위가 아니거나 «알림»·«세션 정리» 줄이 남았다(CJ — 네 칸이 흡수) ' + JSON.stringify(navs))
+          if (navs[0] !== '오늘' || navs[1] !== '할 일' || navs[2] !== '찾기' || navs.includes('알림') || navs.includes('세션 정리')) fail('🔴 메뉴: «오늘»·«할 일»·검색이 맨 위가 아니거나 «알림»·«세션 정리» 줄이 남았다(CJ — 네 칸이 흡수) ' + JSON.stringify(navs))
           const back = await pg.evaluate(() => location.hash)
           await pg.keyboard.press('Meta+k'); await pg.waitForSelector('.modal.srch', { timeout: 3000 }).catch(() => {})
           if (!(await pg.$('.modal.srch'))) fail('🔴 검색: ⌘K 로 안 열린다')
@@ -4947,26 +4947,21 @@ try {
               const r409 = await fetch(base + '/api/bots/' + bot.id + '/todo/toggle', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ line: l0.line, done: true, title: '다른 줄' }) })
               if (r409.status !== 409 || (await api(`/bots/${bot.id}/todo`)).find((t) => t.title === '보드 검사용 줄')?.done) fail('🔴 CJ 보드: 제목이 다른데 그 줄 번호를 끝냈다 · ' + r409.status)
             }
-            await pg.click('.side.left .numrow .t-todo'); await pg.waitForSelector('.modal.board .bfold', { timeout: 6000 }).catch(() => {})
-            if (!(await pg.$('.modal.board .bfold'))) fail('🔴 CJ 보드: 할 일 칸을 눌렀는데 보드(폴더 묶음)가 안 열린다 · ' + await pg.evaluate(() => document.querySelector('.modal.board')?.textContent?.slice(0, 200)))
-            const cnt = await pg.textContent('.modal.board .modal-h .cnt'); const allN = (await api('/todos')).open
-            if (!cnt?.includes(`열린 ${allN}`)) fail('CJ 보드: 머리의 «열린 N» 이 호스트와 다르다 · ' + JSON.stringify([cnt, allN]))
-            await pg.fill('.modal.board .bsearch input', '보드 검사용'); await wait(250)
-            const hitT = await pg.$$eval('.modal.board .bti .tt', (r) => r.map((x) => x.textContent))
-            if (hitT.length !== 1 || hitT[0] !== '보드 검사용 줄') fail('CJ 보드: 검색이 그 줄 하나만 남기지 않는다 · ' + JSON.stringify(hitT))
-            await pg.click('.modal.board .bti .cb')
+            // TS · 칸을 누르면 «할 일» 화면(2026-12-25 · 옛 보드 창 자리). 화면의 나머지는 `test/tasks.mjs`
+            const backB = await pg.evaluate(() => location.hash)
+            await pg.click('.side.left .numrow .t-todo'); const t0T = Date.now(); await pg.waitForSelector('.tk-rail .tk-nav[data-list=today]', { timeout: 6000 }).catch(() => {}); console.log('  · 할 일 화면이 서기까지', Date.now() - t0T, 'ms')
+            if (!(await pg.$('.tk-rail .tk-nav[data-list=today]'))) fail('🔴 TS: 할 일 칸을 눌렀는데 «할 일» 화면(왼쪽 목록)이 안 선다 · ' + await pg.evaluate(() => location.hash))
+            await pg.fill('.tk-rail .tk-find input', '보드 검사용'); let hitT = []; for (let i = 0; i < 30; i++) { hitT = await pg.$$eval('.tk-row .n', (r) => r.map((x) => x.textContent)); if (hitT.length === 1 && hitT[0] === '보드 검사용 줄') break; await wait(200) }
+            if (hitT.length !== 1 || hitT[0] !== '보드 검사용 줄') fail('TS: 찾기가 그 줄 하나만 남기지 않는다 · ' + JSON.stringify(hitT))
+            await pg.click('.tk-row .chk')
             let doneT = false
             for (let i = 0; i < 20; i++) { doneT = (await api(`/bots/${bot.id}/todo`)).some((t) => t.title === '보드 검사용 줄' && t.done); if (doneT) break; await wait(200) }
-            if (!doneT) fail('🔴 CJ 보드: 줄 왼쪽 칸을 눌렀는데 todo.md 에서 안 끝났다')
-            await wait(300)
-            if ((await pg.$$eval('.modal.board .bti .tt', (r) => r.map((x) => x.textContent))).includes('보드 검사용 줄')) fail('CJ 보드: 끝낸 줄이 보드에 남아 있다')
+            if (!doneT) fail('🔴 TS: 체크박스를 눌렀는데 todo.md 에서 안 끝났다')
             const lineT = (await api(`/bots/${bot.id}/todo`)).find((t) => t.title === '보드 검사용 줄'); if (lineT) await api(`/bots/${bot.id}/todo/delete`, { line: lineT.line })
-            await pg.fill('.modal.board .bsearch input', 'PRD'); await wait(250)
-            const backB = await pg.evaluate(() => location.hash)
-            await pg.click(`.modal.board .bfold[data-bot="${bot.id}"] .bti`); await wait(600)
-            const hB = await pg.evaluate(() => new URLSearchParams(location.hash.slice(1)).get('bot'))
-            if (await pg.$('.modal.board') || hB !== bot.id) fail('CJ 보드: 줄을 눌렀는데 그 폴더로 안 갔다 · ' + JSON.stringify(hB))
-            await pg.evaluate((x) => { location.hash = x }, backB); await wait(400)
+            await pg.fill('.tk-rail .tk-find input', ''); await pg.click(`.tk-rail .tk-nav[data-list="${bot.id}"]`); await pg.waitForSelector('.tk-sub', { timeout: 4000 }); await pg.click('.tk-sub .btn:has-text("봇에게 가기")'); await wait(600)
+            const hB = await pg.evaluate(() => { const h = new URLSearchParams(location.hash.slice(1)); return h.get('todo') ? 'todo' : h.get('bot') })
+            if (hB !== bot.id) fail('TS: [봇에게 가기] 를 눌렀는데 그 폴더로 안 갔다 · ' + JSON.stringify(hB))
+            await pg.evaluate((x) => { location.hash = x }, backB); await pg.waitForSelector('.side.left .lhead .lf', { timeout: 4000 }); await wait(400)
             // 폴더봇 칸 → 현황 시트 — 폴더 수만큼 줄(오래 쉼은 접혀 있어 묶음 머리의 수로 센다) · 줄을 누르면 그 대화
             await pg.click('.side.left .lhead .lf'); await pg.waitForSelector('.modal.fsheet', { timeout: 4000 }).catch(() => {})   // 왼쪽 목록 A안(2026-11-14) — 폴더봇 칸(`.t-fold`) → 목록 머리의 «폴더 N»
             if (!(await pg.$('.modal.fsheet'))) fail('🔴 CJ: 목록 머리의 «폴더 N» 을 눌렀는데 현황 시트가 안 열린다')
@@ -4976,7 +4971,7 @@ try {
             await pg.keyboard.press('Escape'); await wait(200)
             if (await pg.$('.modal.fsheet')) fail('CJ 현황 시트: ⎋ 로 안 닫힌다')
             await (await pg.$('.sbtiles')).screenshot({ path: 'test/tmp/cj-tiles-rail.png' })
-            ok('CJ 숫자 줄 — 숫자가 호스트와 같다(세션 = 안 읽은 채팅 세션 · 알림 = 안 읽은 알림 · 할 일 = 마감 7일 안 · 루틴 = 문제 수 · 0 이면 그림만) · 레일 «알림»·«세션 정리» 줄 없음 · 보드 검색·칸으로 완료·줄로 그 폴더 · 현황 시트')
+            ok('CJ 숫자 줄 — 숫자가 호스트와 같다(세션 = 안 읽은 채팅 세션 · 알림 = 안 읽은 알림 · 할 일 = 마감 7일 안 · 루틴 = 문제 수 · 0 이면 그림만) · 레일 «알림»·«세션 정리» 줄 없음 · «할 일» 화면에서 찾기·체크박스·폴더로 · 현황 시트')
           }
           /**
            * 🔴 **모델 목록 — 첫 목록은 짧게, 「더 많은 모델」에 옛 판** (2026-09-15 Dave 스크린샷).

@@ -8,7 +8,7 @@ import { errText } from './errText'
 import { focusAct, reopenPick, useNow } from './Focus'
 import { NotePane, NoteState, dayTitle, type NoteCtl } from './Note'
 import type { Say } from './Sheets'
-import { Asks, CalLine, Cs, Due, FolderPop, Sec, SlotCtl, Slots, calOn, goOf, keyOf, makeActs, minText, useMinute, useUndo, useUndoKey, type Acts, type Ctl, type Go } from './dayParts'
+import { Asks, CalLine, Cs, Due, FolderPop, Sec, SlotCtl, Slots, calOn, goOf, keyOf, makeActs, minText, useMinute, useSplit, useUndo, useUndoKey, fixLine, type Acts, type Ctl, type Go } from './dayParts'
 import { GapBtns, TimeGrid, dragProps, useDrop, useGap } from './TimeGrid'
 import { DEFAULT_MIN, INBOX_ID, hm, leftCount, looseOf, nowTodo, timedOf, type CalEvent, type DayProposal, type DayTodo, type TodayData } from '../core/day'
 import { dueText } from '../core/due'
@@ -44,7 +44,7 @@ export interface TodayCtl extends Ctl {
 
 export function useToday(say: Say): TodayCtl {
   const { s } = useStore()
-  const [d, setD] = useState<TodayData | null>(null)
+  const [d, setD] = useState<TodayData | null>(null); const cur = useRef(d); cur.current = d
   const [err, setErr] = useState('')
   const [held, setHeldS] = useState<Held[]>(readHeld)
   const [sel, setSel] = useState('')
@@ -64,7 +64,7 @@ export function useToday(say: Say): TodayCtl {
 
   const act: TodayCtl['act'] = async (body) => {
     try {
-      const r = await api<{ today: TodayData; note: string; key?: string }>('/today', { body })
+      const r = await api<{ today: TodayData; note: string; key?: string }>('/today', { body: fixLine(cur.current?.todos, body) })
       gen.current++; setD(r.today); setErr('')
       return { note: r.note, key: r.key }
     } catch (e) {
@@ -198,7 +198,7 @@ function AddBox({ a, phone, off }: { a: TActs; phone?: boolean; off: boolean }) 
   const { s } = useStore()
   /** NT · 폰의 적기 칸은 할 일과 노트 둘 다 받는다 */
   const [note, setNote] = useState(false)
-  const [v, setV] = useState(''); const [to, setTo] = useState<{ id: string; name: string }>({ id: INBOX_ID, name: 'Inbox' }); const [pop, setPop] = useState<Anchor | null>(null)
+  const [v, setV] = useState(''); const [to, setTo] = useState<{ id: string; name: string }>({ id: INBOX_ID, name: '인박스' }); const [pop, setPop] = useState<Anchor | null>(null)
   const [open, setOpen] = useState<{ botId: string; name: string; items: BoardItem[] }[]>([])
   const load = () => { if (!off) void api<{ rows: { botId: string; name: string; items?: BoardItem[] }[] }>('/todos?items=1').then((r) => setOpen(r.rows.map((x) => ({ botId: x.botId, name: x.name, items: x.items ?? [] })))).catch(() => { /* 없으면 찾아 주지 않을 뿐 */ }) }
   const q = v.trim().normalize('NFC').toLowerCase()
@@ -210,7 +210,7 @@ function AddBox({ a, phone, off }: { a: TActs; phone?: boolean; off: boolean }) 
   const folder = pop ? <FolderPop at={pop} inbox onClose={() => setPop(null)} onPick={(id, name) => { setTo({ id, name }); setPop(null) }} /> : null
   return phone
     ? <form className="td-qa" onSubmit={submit}>{list}{chip ? <div className="td-to"><span>넣을 곳</span>{chip}</div> : null}<div className="qpill"><span className="seg" role="group" aria-label="무엇으로 적을지" onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()}>{([[false, '할 일'], [true, '노트']] as const).map(([k, t]) => <button key={t} type="button" className={note === k ? 'on' : ''} aria-pressed={note === k} onClick={() => setNote(k)}>{t}</button>)}</span><input value={v} onChange={(e) => setV(e.target.value)} onFocus={load} placeholder={note ? '떠오른 생각 적기' : '할 일 적기'} aria-label={note ? '오늘 노트에 적기' : '할 일 적기'} enterKeyHint="done" /><button className="snd" disabled={!v.trim()} aria-label="적기"><Icon n="up" size={18} /></button></div>{folder}</form>
-    : <form className="td-add" onSubmit={submit}><div className="r"><Icon n="plus" size={14} color="var(--t3)" /><input value={v} onChange={(e) => setV(e.target.value)} onFocus={load} placeholder="할 일 적기 — 폴더를 안 정하면 Inbox 로" aria-label="할 일 적기" />{chip}</div>{list}{folder}</form>
+    : <form className="td-add" onSubmit={submit}><div className="r"><Icon n="plus" size={14} color="var(--t3)" /><input value={v} onChange={(e) => setV(e.target.value)} onFocus={load} placeholder="할 일 적기 — 폴더를 안 정하면 인박스로" aria-label="할 일 적기" />{chip}</div>{list}{folder}</form>
 }
 
 // ───────── 습관 · 제안 ─────────
@@ -303,7 +303,7 @@ export function TodayView(p: TodayViewP) {
     <div className="hdr td-h"><button className={phone ? 'rb glassb' : 'ib'} onClick={() => n.setScreen(false)} title="오늘로" aria-label="오늘로"><Icon n="back" size={phone ? 20 : 14} /></button><span className="ttl">노트</span><NoteState n={n} /><span className="sp" />{find}</div>
     <div className="td-scr"><NotePane n={n} go={p.go} say={p.say} openDoc={p.openDoc} phone={phone} /></div>
   </div>
-  const head = <div className="hdr td-h">{p.onList ? <button className={phone ? 'rb glassb' : 'ib'} onClick={p.onList} title="목록" aria-label="목록"><Icon n="list" size={phone ? 20 : 14} /></button> : null}<span className="ttl">오늘</span><span className="dd">{d ? dayTitle(d.day) : ''}</span><span className="sp" /><button className="btn ghost sm" onClick={() => p.onTodo()}>모든 할 일</button>{find}</div>
+  const head = <div className="hdr td-h">{p.onList ? <button className={phone ? 'rb glassb' : 'ib'} onClick={p.onList} title="목록" aria-label="목록"><Icon n="list" size={phone ? 20 : 14} /></button> : null}<span className="ttl">오늘</span><span className="dd">{d ? dayTitle(d.day) : ''}</span><span className="sp" /><button className="btn ghost sm" onClick={() => p.onTodo(phone ? 'lists' : 'today')}>모든 할 일</button>{find}</div>
   return <div className={`col today ${phone ? 'ph' : ''}`} data-today={d?.day ?? ''}>
     {head}
     {off || held ? <div className="td-off" role="status"><b>{off ? '연결이 끊겼어요' : '보내는 중이에요'}</b> — {held ? `적어 둔 ${held}개는 이어지면 보내요` : `적은 것은 ${phone ? '폰' : '여기'}에 두었다가 이어지면 보내요`}</div> : null}
@@ -313,9 +313,7 @@ export function TodayView(p: TodayViewP) {
 function TodayBody({ p, d, now, off, folded }: { p: TodayViewP; d: TodayData; now: number; off: boolean; folded: boolean }) {
   const { c, n, go, say, phone, openDoc } = p; const a = actsOf(c, d, now, go, say)
   const { t, e } = picked(d, c.sel); const close = () => c.setSel('')
-  /** 두 칸의 경계 — 기기마다 기억한다 */
-  const [lw, setLwS] = useState(() => { try { return Number(localStorage.getItem('fb:day-split')) || 52 } catch { return 52 } }); const setLw = (v: number) => { setLwS(v); try { localStorage.setItem('fb:day-split', String(v)) } catch { /* */ } }
-  const split = (ev: React.PointerEvent) => { const el = ev.currentTarget as HTMLElement, r = el.parentElement!.getBoundingClientRect(); ev.preventDefault(); el.setPointerCapture(ev.pointerId); const move = (x: PointerEvent) => setLw(Math.round(Math.min(68, Math.max(32, ((x.clientX - r.left) / r.width) * 100)))); const up = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up) }; el.addEventListener('pointermove', move); el.addEventListener('pointerup', up) }
+  const sp = useSplit('fb:day-split', 52, 32, 68)
   useUndoKey(c.undo, say)
   // 고른 일이 사라졌으면(끝내고 내려감 · 다른 데서 지움) 고른 표시도 걷는다
   useEffect(() => { if (c.sel && !t && !e) c.setSel('') }, [d]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -324,7 +322,7 @@ function TodayBody({ p, d, now, off, folded }: { p: TodayViewP; d: TodayData; no
   return <>
     {/* TS · 맥은 두 칸이 저마다 굴러간다 — 시간표는 창 아래까지 닿고, 오른쪽 목록이 길어도 시간표가 따라 올라가지 않는다 */}
     {phone ? <div className="td-scr"><div className="td-n">{top}</div><div className="td-l"><Near a={a} say={say} onWhole={() => p.onTodo('today', true)} /></div><div className="td-r">{rest}</div></div>
-      : <div className="td-two" style={{ '--tdl': `${lw}%` } as React.CSSProperties}><div className="td-l"><Whole a={a} say={say} side={p.side} /></div><i className="td-div" onPointerDown={split} onDoubleClick={() => setLw(52)} title="끌어서 너비 바꾸기" /><div className="td-r"><div className="td-n">{top}</div>{rest}</div></div>}
+      : <div className="td-two" style={{ '--tdl': `${sp.w}%` } as React.CSSProperties}><div className="td-l"><Whole a={a} say={say} side={p.side} /></div><i className="td-div" {...sp.bar} /><div className="td-r"><div className="td-n">{top}</div>{rest}</div></div>}
     {phone ? <AddBox a={a} phone off={off} /> : null}
     {!p.side && !folded && (t || e) ? <Modal size="s" cls="td-sheet" title="고른 일" onClose={close}>{t ? <Detail a={a} t={t} go={go} openDoc={openDoc} phone={phone} after={close} sheet /> : <EventDetail e={e!} />}</Modal> : null}
   </>
