@@ -153,7 +153,8 @@ export async function leftRail({ br, check, port = 7487, shots = '' }) {
       await escAll(); must(await closed('.modal'), '상황판이 안 닫힌다')
     })
 
-    await check('L6 답 대기가 넷이어도 봇 목록이 레일의 절반을 넘게 쓰고 봇 줄이 모두 보인다(창 높이 900)', async () => {
+    await check('L6 답 대기가 넷이어도 봇 목록이 레일의 절반을 넘게 쓰고, 파일을 접으면 봇 줄이 모두 보인다(창 높이 900)', async () => {
+      if (await pg.$('.rfiles .trow')) { await pg.click('.rfiles button.sech'); await wait(300) }
       const g = await pg.evaluate(() => { const sb = document.querySelector('.side.left').getBoundingClientRect(); const l = document.querySelector('.side.left .sb-list'); const lr = l.getBoundingClientRect(); const rows = [...l.querySelectorAll('.brow')]; return { sbH: Math.round(sb.height), listH: Math.round(lr.height), rows: rows.length, seen: rows.filter((r) => { const b = r.getBoundingClientRect(); return b.top >= lr.top - 1 && b.bottom <= lr.bottom + 1 }).length, band: Math.round(document.querySelector('.side.left .wband').getBoundingClientRect().height) } })
       must(g.listH >= g.sbH * 0.5 && g.seen === g.rows && g.rows === 6, '봇 목록 자리 ' + JSON.stringify(g))
       must(!perrs.length, '화면 오류 ' + perrs.join(' | '))

@@ -32,9 +32,9 @@ const same = (k, got, want) => { const good = JSON.stringify(got) === JSON.strin
 /** 메뉴의 항목 이름 — 오른쪽 단축키 글자(.k)는 뺀다 */
 const names = (pg) => pg.$$eval('.menu button:not(.mb)', (l) => l.map((b) => [...b.querySelectorAll(':scope > span:not(.k)')].map((x) => x.textContent.trim()).join('') || b.textContent.trim()))
 const plus = (pg) => pg.$$eval('.cpop.plus > *', (l) => l.map((e) => (e.tagName === 'HR' ? '—' : e.querySelector('.t b')?.textContent.trim())).filter(Boolean))
-const heads = (pg, t) => pg.evaluate((t) => [...([...document.querySelectorAll('.panel .sech')].find((x) => x.querySelector(':scope > span')?.textContent === t)?.querySelectorAll('.tools .ib') ?? [])].map((e) => e.title.split(' — ')[0]), t)
+const heads = (pg, t) => pg.evaluate((t) => [...([...document.querySelectorAll('.panel .sech, .rfiles .sech')].find((x) => x.querySelector(':scope > span')?.textContent === t)?.querySelectorAll('.tools .ib') ?? [])].map((e) => e.title.split(' — ')[0]), t)
 const docMenu = async (pg, rel, ready, tap) => {
-  const r = pg.locator(`.panel .trow[data-rel="${rel}"]`); await (tap ? r.tap() : r.click()); await pg.waitForSelector(ready, { timeout: 8000 }); await wait(400)
+  const r = pg.locator(`.trow[data-rel="${rel}"]`); await (tap ? r.tap() : r.click()); await pg.waitForSelector(ready, { timeout: 8000 }); await wait(400)
   await pg.click('.docwrap .dtb .ib[title="더 보기"]'); await pg.waitForSelector('.menu'); await wait(150)
   const got = [...await names(pg), ...((await pg.$('.menu .mrow')) ? ['글자 크기'] : [])]; await pg.keyboard.press('Escape'); await wait(200); return got
 }
@@ -50,12 +50,12 @@ try {
     const macs = [{ id: 'A', name: '가 맥', url: 'http://a', state: 'on', waiting: 0, active: true, shortcut: 1 }, { id: 'B', name: '나 맥', url: 'http://b', state: 'on', waiting: 0, active: false, shortcut: 2 }]
     window.folderbotDesktop = { macs: { list: async () => macs, onChange: () => () => {}, switchTo: () => {}, manage: () => { window.__managed++ } } }
   })
-  await pg.goto(base + `/#bot=${bot.id}`); await pg.waitForSelector('.panel .trow[data-rel="가.md"]', { timeout: 15000 }); await wait(500)
+  await pg.goto(base + `/#bot=${bot.id}`); await pg.waitForSelector('.trow[data-rel="가.md"]', { timeout: 15000 }); await wait(500)
   same('파일 머리', await heads(pg, '파일'), ['정렬', '이름으로 거르기 (⌘F)', '새 문서', '모두 접기'])
-  await pg.hover('.panel .sech:has-text("파일")'); await pg.click('.panel .sech .ib[title="정렬"]'); await wait(250); same('정렬 메뉴가 화면 안에서 눌린다', await sortOk(pg), true)
-  await pg.click('.panel .sech .ib[title="정렬"]'); await wait(200); same('정렬을 다시 누르면 닫힌다', await pg.$$eval('.menu', (l) => l.length), 0)
+  await pg.hover('.rfiles .sech:has-text("파일")'); await pg.click('.rfiles .sech .ib[title="정렬"]'); await wait(250); same('정렬 메뉴가 화면 안에서 눌린다', await sortOk(pg), true)
+  await pg.click('.rfiles .sech .ib[title="정렬"]'); await wait(200); same('정렬을 다시 누르면 닫힌다', await pg.$$eval('.menu', (l) => l.length), 0)
   same('할 일 머리', await heads(pg, '할 일'), ['새 할 일', '이름으로 거르기', 'todo.md 를 열어 원문 고치기'])
-  same('참조 폴더는 아래 줄에', await pg.$$eval('.panel .trefadd', (l) => l.length), 1)
+  same('참조 폴더는 아래 줄에', await pg.$$eval('.rfiles .trefadd', (l) => l.length), 1)
   same('웹페이지 ⋯', await docMenu(pg, '쪽.html', '.docwrap .hframe'), ['첨부로 보내기', 'Finder에서 열기', '탭 고정'])
   same('그림 ⋯', await docMenu(pg, '그림.png', '.docwrap .imgv img'), ['첨부로 보내기', 'Finder에서 열기', '탭 고정'])
   same('그림 복사 단추는 위쪽 하나', [await pg.$$eval('.docwrap .zbar .cp', (l) => l.length), await pg.$$eval('.docwrap .dtb .copyb', (l) => l.length)], [0, 1])
@@ -104,14 +104,14 @@ try {
   same('메뉴 안을 만지면 안 닫힌다', await ph.$$eval('.menu', (l) => l.length), 1)
   await ph.evaluate(() => document.body.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', bubbles: true }))); await wait(200)
   same('빈 곳을 만지면 닫힌다', await ph.$$eval('.menu', (l) => l.length), 0)
-  await ph.locator('[data-tab="files"]').tap(); await ph.waitForSelector('.panel .trow[data-rel="가.md"]', { timeout: 8000 }); await wait(400)
+  await ph.locator('[data-tab="files"]').tap(); await ph.waitForSelector('.trow[data-rel="가.md"]', { timeout: 8000 }); await wait(400)
   same('폰 파일 머리', await heads(ph, '파일'), ['정렬', '이름으로 거르기 (⌘F)', '새 문서', '모두 접기'])
   same('폰 머리 단추는 모두 보이고 손가락 크기', await ph.$$eval('.panel .sech .tools .ib', (l) => l.every((e) => { const r = e.getBoundingClientRect(); return getComputedStyle(e).opacity === '1' && r.width >= 34 && r.right <= innerWidth })), true)
   await ph.locator('.panel .sech .ib[title="정렬"]').tap(); await wait(250)
   same('폰 정렬 메뉴가 화면 안에서 눌린다', await sortOk(ph), true); await ph.screenshot({ path: 'test/tmp/menu-audit-phone-sort.png' }).catch(() => {})
   await ph.locator('.menu button', { hasText: '이름 (폴더 먼저)' }).tap().catch(() => {}); await wait(200)
   same('폰 글 ⋯', await docMenu(ph, '가.md', '.docwrap .dtb', true), ['목차', '첨부로 보내기', '바깥으로 열기…', '탭 고정', '내용 복사', 'PDF 로 저장', '글자 크기'])
-  await ph.locator('[data-tab="files"]').tap().catch(() => {}); await ph.waitForSelector('.panel .trow[data-rel="그림.png"]', { timeout: 8000 }); await wait(400)
+  await ph.locator('[data-tab="files"]').tap().catch(() => {}); await ph.waitForSelector('.trow[data-rel="그림.png"]', { timeout: 8000 }); await wait(400)
   same('폰 그림 ⋯', await docMenu(ph, '그림.png', '.docwrap .imgv img', true), ['첨부로 보내기', '바깥으로 열기…', '탭 고정'])
   same('폰 그림 복사는 아래쪽에 남는다', await ph.$$eval('.docwrap .zbar .cp', (l) => l.length), 1)
   for (const [k, b] of [['폰 할 일', bot], ['폰 할 일 · 다 끝난 폴더', bot2]]) {

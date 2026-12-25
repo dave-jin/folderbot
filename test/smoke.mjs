@@ -1580,7 +1580,7 @@ try {
         }
 
         if (!(await pg.$('.sub'))) fail('ui subagent line missing'); if (!(await pg.$('.todow'))) fail('ui todo widget missing')
-        if (!(await pg.$('.panel .trow'))) fail('ui tree missing')
+        if (!(await pg.$('.trow'))) fail('ui tree missing')
         if (!(await pg.$('.chat-hdr.glass')) || !(await pg.$('.composer .cbar')) || !(await pg.$('.ring'))) fail('ui composer bar / glass header missing')
         if (!(await pg.$('.sb-foot .mr.main'))) fail('ui main badge')
         // 테마 — 설정에서 라이트로 바꾸면 토큰이 갈리고 배경이 밝아진다 (다시 다크로 되돌린다)
@@ -1602,7 +1602,7 @@ try {
           const pg3 = await br.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 })
           await pg3.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark'); localStorage.setItem('fb:layout', JSON.stringify({ sb: 480, rp: 290, doc: 1100, sbOpen: true, rpOpen: true, sbPin: true, rpPin: true, secH: { sessions: 120, todo: 128 } })) })
           await pg3.goto(base + `/#bot=${bot.id}`); await pg3.waitForSelector('.col.chat .hdr', { timeout: 15000 }); await wait(500)
-          await pg3.click('.panel .secb button.trow:not(.dir)'); await wait(700)
+          await pg3.click('.secb button.trow:not(.dir)'); await wait(700)
           const lw = await pg3.evaluate(() => { const q = (s) => document.querySelector(s)?.getBoundingClientRect().width ?? 0; return { chat: q('.cols > .col.chat'), doc: q('.docwrap'), sb: q('.col.side.left'), rp: q('.rpwrap'), win: innerWidth } })
           if (!(lw.chat >= 360 && lw.doc >= 380 && lw.doc > 0)) fail('ui column min widths ' + JSON.stringify(lw))
           await pg3.screenshot({ path: 'test/tmp/desktop-minwidth.png' }); await pg3.close()
@@ -1670,9 +1670,9 @@ try {
         { await sortOpen(pg, '.side.left'); const opts = await pg.$$eval('.menu.sortm button b', (bs) => bs.map((b) => b.textContent)); await pg.click(sortBtn('.side.left')); await pg.waitForSelector('.menu.sortm', { state: 'detached', timeout: 3000 }).catch(() => fail('정렬 메뉴가 같은 단추로 안 닫힌다'))
           if (!opts.includes('마감일')) fail('정렬 갈래에 «마감일» 이 없다 · ' + JSON.stringify(opts)) }
         // NFD 파일명이 자모 분리 없이 합쳐져 보인다
-        const nfdName = await pg.$$eval('.panel .trow .n', (els) => els.map((e) => e.textContent).find((t) => t && t.includes('_MAP_'))); if (!nfdName || nfdName !== nfdName.normalize('NFC') || !/전체구조/.test(nfdName)) fail('ui NFD name: ' + JSON.stringify(nfdName))
+        const nfdName = await pg.$$eval('.trow .n', (els) => els.map((e) => e.textContent).find((t) => t && t.includes('_MAP_'))); if (!nfdName || nfdName !== nfdName.normalize('NFC') || !/전체구조/.test(nfdName)) fail('ui NFD name: ' + JSON.stringify(nfdName))
         // 트리 이름은 가운데 말줄임 — 꼬리(.mt)가 남아 있다 (레일은 F 로 «제목 끝 자르기» 가 됐다)
-        if (!(await pg.$('.brow .n .bname .dn')) || !(await pg.$('.panel .trow .n .mid'))) fail('ui mid ellipsis')
+        if (!(await pg.$('.brow .n .bname .dn')) || !(await pg.$('.trow .n .mid'))) fail('ui mid ellipsis')
         /**
          * 🔴 **레일 이름 파생** (F · 2026-09-19 Dave 1안 확정) — 폴더명 `날짜_타입-이름` 을 파싱해 «제목 굵게 · 타입 태그 ·
          *    오른쪽 날짜 칩». 정렬·rel 은 폴더명 그대로(위 정렬 검사가 title 속성 = 폴더명으로 재는 이유).
@@ -1759,7 +1759,7 @@ try {
           // ① 같으면 바로 이 기기의 Finder — 호스트 stat 과 같은 값을 돌려주는 가짜 stat
           const hs = await api(`/bots/${bot.id}/stat?rel=CLAUDE.md`); if (!hs.head || !hs.size) fail('E stat: ' + JSON.stringify(hs))
           await rp.evaluate((h) => { window.__local.stat = () => ({ exists: true, size: h.size, head: h.head, mtime: Date.now() }) }, hs)
-          const revealClaude = async () => { await rp.evaluate(() => { const b = [...document.querySelectorAll('.panel .trow')].find((x) => /CLAUDE\.md/.test(x.textContent ?? '')); b?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 700, clientY: 300 })) }); await wait(250); const lab = await rp.textContent('.menu button:has-text("Finder에서 열기")'); await rp.click('.menu button:has-text("Finder에서 열기")'); await wait(500); return lab }
+          const revealClaude = async () => { await rp.evaluate(() => { const b = [...document.querySelectorAll('.trow')].find((x) => /CLAUDE\.md/.test(x.textContent ?? '')); b?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 700, clientY: 300 })) }); await wait(250); const lab = await rp.textContent('.menu button:has-text("Finder에서 열기")'); await rp.click('.menu button:has-text("Finder에서 열기")'); await wait(500); return lab }
           const lab = await revealClaude(); if (/내려받기|맥에서만/.test(lab ?? '')) fail('E: 원격 맥의 «Finder에서 열기» 는 이 기기의 Finder 다 · ' + lab)
           const localPath = `${CANDS[0].path}/3. Area/제품_Rondo/CLAUDE.md`
           if (!(await calls()).some((c) => c[0] === 'reveal' && c[1] === localPath)) fail('E ① 같음: 이 기기의 Finder 로 reveal 해야 한다 ' + JSON.stringify(await calls()))
@@ -1780,7 +1780,7 @@ try {
           await rp.click('.setw .seg button:has-text("메인에서 받기")'); await wait(300)
           if ((await rp.evaluate(() => window.__local.settings.openMode)) !== 'download') fail('E 설정: 모드 전환이 저장되지 않았다')
           await rp.keyboard.press('Escape'); await wait(300)
-          await rp.evaluate(() => { const b = [...document.querySelectorAll('.panel .trow')].find((x) => /CLAUDE\.md/.test(x.textContent ?? '')); b?.click() }); await rp.waitForSelector('.docwrap .dtb', { timeout: 5000 }); await wait(300)
+          await rp.evaluate(() => { const b = [...document.querySelectorAll('.trow')].find((x) => /CLAUDE\.md/.test(x.textContent ?? '')); b?.click() }); await rp.waitForSelector('.docwrap .dtb', { timeout: 5000 }); await wait(300)
           if (!(await rp.$('.docwrap .dtb .scp.copy'))) fail('E ②: 문서 탭에 「사본」 배지가 없다')
           await rp.click('.docwrap .ib[title="이 기기에서 열기"]'); await wait(600)
           { const c = await calls(); const d = c.find((x) => x[0] === 'download'); if (!d || !/\/api\/bots\/.*\/raw\?rel=CLAUDE\.md/.test(d[1]) || d[3] !== '3. Area/제품_Rondo/CLAUDE.md') fail('E ②: 캐시로 내려받기 호출 ' + JSON.stringify(d))
@@ -1798,7 +1798,7 @@ try {
           if (await rp.$('.docwrap .dtb .scp.copy')) fail('E: 동기화 볼트로 바꾸면 「사본」 배지가 사라져야 한다')
           await rp.close()
           // 메인(호스트 맥)에서는 설정 없이 종전대로 — 메뉴 이름에 «이 기기» 표식이 없고 호스트가 연다
-          await pg.evaluate(() => { const b = [...document.querySelectorAll('.panel .trow')].find((x) => /CLAUDE\.md/.test(x.textContent ?? '')); b?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 700, clientY: 300 })) }); await wait(250)
+          await pg.evaluate(() => { const b = [...document.querySelectorAll('.trow')].find((x) => /CLAUDE\.md/.test(x.textContent ?? '')); b?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 700, clientY: 300 })) }); await wait(250)
           const mlab = await pg.textContent('.menu button:has-text("Finder에서 열기")'); if (!mlab || /이 기기|내려받기|맥에서만/.test(mlab)) fail('E 메인: 종전 이름 그대로여야 한다 · ' + mlab)
           await pg.keyboard.press('Escape'); await wait(200)
           ok('원격에서 파일 열기 — 온보딩 단계·후보 순위 · ① 같음→이 기기 Finder · 다름→[기다렸다 열기] 기본→도착 후 열림 · iCloud 자리표시자 · ② 캐시+「사본」 · 설정 즉시 반영 · 메인은 그대로')
@@ -1825,11 +1825,11 @@ try {
           // 2026-10-19 Dave «문서 상단에도 클립보드 복사» — 글 문서는 «내용 복사» 가 ⋯ 밖 상단에도 있다
           if ((await pg.getAttribute('.docwrap .dtb .copyb', 'title').catch(() => null)) !== '내용 복사') fail('상단 복사: 글 문서 상단에 «내용 복사» 버튼이 없다')
           // 🔴 시안 C (2026-10-02 Dave «채팅이나 문서에서 선택하면 폴더에서도 박싱») — 트리가 files 를 펴고 메모.md 에 상자를 남긴다
-          if (await pg.$('.panel .trow')) {
+          if (await pg.$('.trow')) {
             let bx = null
-            for (let i = 0; i < 20 && !bx; i++) { bx = await pg.$eval('.panel .trow.box', (e) => e.getAttribute('data-rel')).catch(() => null); if (!bx) await wait(150) }
+            for (let i = 0; i < 20 && !bx; i++) { bx = await pg.$eval('.trow.box', (e) => e.getAttribute('data-rel')).catch(() => null); if (!bx) await wait(150) }
             if (bx !== 'files/메모.md') fail('🔴 C 트리 상자: 채팅에서 고른 파일 자리가 트리에 상자로 안 섰다 · ' + bx)
-            await wait(1600); if (!(await pg.$('.panel .trow.box[data-rel="files/메모.md"]'))) fail('C 트리 상자: 잠깐 비추고 사라졌다(남아 있어야 한다)')
+            await wait(1600); if (!(await pg.$('.trow.box[data-rel="files/메모.md"]'))) fail('C 트리 상자: 잠깐 비추고 사라졌다(남아 있어야 한다)')
           }
           // 에이전트 rondo_open — 창 닫힘 → 열림 · 같은 턴 두 번째는 무시 · 볼트 밖 거부
           await closeDoc()
@@ -1873,7 +1873,7 @@ try {
           await api(`/bots/${bot.id}/refs`, { path: join(root, '1. Inbox'), remove: true })   // 되돌린다 — 뒤 검사가 봇 설정을 믿는다
           if ((await api('/bots')).find((b) => b.id === bot.id).refs) fail('D: 참조 폴더 빼기')
           // 폴더 안 문서는 그대로 — 배지·띠 없음 + 편집기
-          await pg.evaluate(() => { const b = [...document.querySelectorAll('.panel .trow')].find((x) => /CLAUDE\.md/.test(x.textContent ?? '')); b?.click() }); await wait(800)
+          await pg.evaluate(() => { const b = [...document.querySelectorAll('.trow')].find((x) => /CLAUDE\.md/.test(x.textContent ?? '')); b?.click() }); await wait(800)
           if (await pg.$('.docwrap .scp.out, .docwrap .outband')) fail('D: 폴더 안 문서에 폴더 외 표시가 붙었다')
           if (!(await pg.$('.docwrap .mded'))) fail('D: 폴더 안 문서의 편집기가 사라졌다')
           for (let i = 0; i < 3 && (await pg.$('.docwrap')); i++) { await pg.keyboard.press('Meta+Shift+D'); await wait(300) }
@@ -1933,9 +1933,9 @@ try {
          *    ⋯ 로 빼기. ＋ 는 폴더 창을 「고르기만」 으로 띄운다(새 폴더 줄 없음 · 시작 대신 더하기).
          */
         {
-          if (await pg.$('.panel .trow.tref')) fail('BC: 참조가 없는데 참조 줄이 있다')
-          if (!(await pg.$('.panel .trefadd'))) fail('BC: 트리 맨 아래 「참조 폴더 더하기」 줄이 없다')
-          await pg.click('.panel .trefadd'); await wait(700)
+          if (await pg.$('.trow.tref')) fail('BC: 참조가 없는데 참조 줄이 있다')
+          if (!(await pg.$('.trefadd'))) fail('BC: 트리 맨 아래 「참조 폴더 더하기」 줄이 없다')
+          await pg.click('.trefadd'); await wait(700)
           const pk = (await pg.textContent('.modal.pk').catch(() => '')) ?? ''
           if (!pk.includes('참조 폴더로 더할 폴더를 고르세요')) fail('BC: 고르기만 모드 제목이 없다 · ' + pk.slice(0, 80))
           if (/새 폴더 만들기/.test(pk)) fail('BC: 고르기만 모드에 새 폴더 줄이 보인다')
@@ -1945,20 +1945,20 @@ try {
           const rb2 = (await api('/bots')).find((b) => b.id === bot.id)
           if (!(rb2.refs ?? []).some((r) => r.endsWith('/3. Area/재무_CFO'))) fail('BC: 고른 폴더가 refs 에 없다 ' + JSON.stringify(rb2.refs))
           if (rb2.repo) fail('BC: 참조를 더했는데 작업 폴더(repo)가 바뀌었다')
-          const refRow = await pg.$('.panel .trow.tref'); if (!refRow) fail('BC: 트리에 참조 줄이 안 생겼다')
+          const refRow = await pg.$('.trow.tref'); if (!refRow) fail('BC: 트리에 참조 줄이 안 생겼다')
           const rt = (await refRow.textContent()) ?? ''; if (!rt.includes('재무_CFO') || !rt.includes('읽기만')) fail('BC: 참조 줄에 이름·읽기만이 없다 · ' + rt)
-          if (!(await pg.$('.panel .trefsep + .trow.tref'))) fail('BC: 참조 줄이 구분선 바로 뒤(트리 맨 아래)가 아니다')
+          if (!(await pg.$('.trefsep + .trow.tref'))) fail('BC: 참조 줄이 구분선 바로 뒤(트리 맨 아래)가 아니다')
           await refRow.click(); await wait(800)
-          const inRow = await pg.$('.panel .trow.trefin:has-text("CLAUDE.md")'); if (!inRow) fail('BC: 참조 폴더를 펼쳤는데 안의 파일이 안 보인다')
+          const inRow = await pg.$('.trow.trefin:has-text("CLAUDE.md")'); if (!inRow) fail('BC: 참조 폴더를 펼쳤는데 안의 파일이 안 보인다')
           await inRow.click(); await wait(800)
           if (!(await pg.$('.docwrap .outband'))) fail('BC: 참조 폴더의 파일이 「폴더 외 문서」(읽기만)로 안 열렸다')
           if (await pg.$('.docwrap .mded')) fail('BC: 참조 폴더의 파일이 편집기로 열렸다')
           for (let i = 0; i < 3 && (await pg.$('.docwrap')); i++) { await pg.keyboard.press('Meta+Shift+D'); await wait(300) }
-          await pg.hover('.panel .trow.tref'); await pg.click('.panel .trow.tref .trefmore'); await wait(300)
+          await pg.hover('.trow.tref'); await pg.click('.trow.tref .trefmore'); await wait(300)
           const mt = (await pg.textContent('.menu.ctx').catch(() => '')) ?? ''
           if (!/참조에서 빼기/.test(mt) || !/Finder에서 열기/.test(mt) || !/여기서 봇 시작/.test(mt)) fail('BC: ⋯ 메뉴 항목 · ' + mt)
           await pg.click('.menu.ctx button:has-text("참조에서 빼기")'); await wait(800)
-          if (await pg.$('.panel .trow.tref')) fail('BC: 뺐는데 참조 줄이 남았다')
+          if (await pg.$('.trow.tref')) fail('BC: 뺐는데 참조 줄이 남았다')
           if ((await api('/bots')).find((b) => b.id === bot.id).refs) fail('BC: 뺐는데 refs 가 남았다')
           ok('참조 폴더 · 파일 영역 — 맨 아래 ＋ → 고르기만 창 → 트리 끝에 「참조 · 읽기만」 → 펼쳐 열면 폴더 외 문서 · ⋯ 빼기 · 작업 폴더 불변')
         }
@@ -2174,8 +2174,8 @@ try {
           const closeDoc = async (p) => { for (let i = 0; i < 3 && (await p.$('.docwrap')); i++) { await p.keyboard.press('Meta+Shift+D'); await wait(300) } }
           // ── M-1 뷰어 (호스트 화면) ──
           const rowName = (x) => (x.querySelector('.n')?.textContent ?? x.textContent ?? '').trim()
-          const clickRow = async (p, name) => { const hit = await p.evaluate((n) => { const b = [...document.querySelectorAll('.panel .trow')].find((x) => (x.querySelector('.n')?.textContent ?? x.textContent ?? '').trim() === n); if (b) b.click(); return !!b }, name); await wait(500); return hit }
-          await closeDoc(pg); if (!(await pg.$('.panel .trow:has-text("그림.png")'))) await clickRow(pg, 'files')
+          const clickRow = async (p, name) => { const hit = await p.evaluate((n) => { const b = [...document.querySelectorAll('.trow')].find((x) => (x.querySelector('.n')?.textContent ?? x.textContent ?? '').trim() === n); if (b) b.click(); return !!b }, name); await wait(500); return hit }
+          await closeDoc(pg); if (!(await pg.$('.trow:has-text("그림.png")'))) await clickRow(pg, 'files')
           if (!(await clickRow(pg, '큰그림.png'))) fail('M-1: 트리에 큰그림.png 가 없다'); await wait(600)
           await pg.waitForSelector('.docwrap .imgv img', { timeout: 5000 })
           const pct = async () => Number(((await pg.textContent('.docwrap .zbar .pct')) ?? '0').replace('%', ''))
@@ -2208,14 +2208,14 @@ try {
                   cancel: async (id) => { L.calls.push(['cancel', id]); L.cancelled = id; return true }, cachePath: async (h, rel) => '/cache/' + rel, cacheInfo: async () => ({ files: 3, bytes: 12345678, limit: 2147483648 }), cacheClear: async () => { L.calls.push(['cacheClear']); return { files: 0, bytes: 0, limit: 2147483648 } }, onProgress: (cb) => { L.prog = cb; return () => { L.prog = null } } } }
               if (remote) { const of = window.fetch.bind(window); window.fetch = (u, o = {}) => { const h = new Headers(o.headers || {}); h.set('x-fb-as', 'macbook'); return of(u, { ...o, headers: h }) } }
             }, remote)
-            await p.goto(base + `/#bot=${bot.id}`); await p.waitForSelector('.panel .trow', { timeout: 15000 }); await wait(600)
+            await p.goto(base + `/#bot=${bot.id}`); await p.waitForSelector('.trow', { timeout: 15000 }); await wait(600)
             if (await p.$('.perm-gate')) { await p.click('.perm-gate button.btn.primary:has-text("계속")').catch(() => {}); await wait(400) }
             return p
           }
           const calls = (p) => p.evaluate(() => window.__local.calls)
           // 폰은 줄 끝 ⋯ 로 연다(PF) — 데스크톱은 우클릭
-          const ctxOn = async (p, name, label) => { const hit = await p.evaluate((n) => { const b = [...document.querySelectorAll('.panel .trow')].find((x) => (x.querySelector('.n')?.textContent ?? x.textContent ?? '').trim() === n); const more = b?.querySelector('.frowmore'); if (more) more.dispatchEvent(new MouseEvent('click', { bubbles: true })); else if (b) b.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 700, clientY: 300 })); return !!b }, name); if (!hit) fail(`M-3: 트리에 ${name} 이 없다`); await wait(250); const btn = await p.$(`.menu button:has-text("${label}"), .tsheet.fmenu button:has-text("${label}")`); if (!btn) fail(`M-3: 메뉴에 «${label}» 이 없다`); await btn.click(); await wait(300) }
-          const expandFiles = async (p) => { if (!(await p.$('.panel .trow:has-text("설명서.pdf")'))) await clickRow(p, 'files') }
+          const ctxOn = async (p, name, label) => { const hit = await p.evaluate((n) => { const b = [...document.querySelectorAll('.trow')].find((x) => (x.querySelector('.n')?.textContent ?? x.textContent ?? '').trim() === n); const more = b?.querySelector('.frowmore'); if (more) more.dispatchEvent(new MouseEvent('click', { bubbles: true })); else if (b) b.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 700, clientY: 300 })); return !!b }, name); if (!hit) fail(`M-3: 트리에 ${name} 이 없다`); await wait(250); const btn = await p.$(`.menu button:has-text("${label}"), .tsheet.fmenu button:has-text("${label}")`); if (!btn) fail(`M-3: 메뉴에 «${label}» 이 없다`); await btn.click(); await wait(300) }
+          const expandFiles = async (p) => { if (!(await p.$('.trow:has-text("설명서.pdf")'))) await clickRow(p, 'files') }
           // 호스트 맥 앱 — 경로 그대로 · 뷰어 [복사] 는 파일 경로로 nativeImage
           const hp = await mkBridge(false); await expandFiles(hp)
           await ctxOn(hp, '설명서.pdf', '파일 복사')
@@ -2223,7 +2223,7 @@ try {
           await clickRow(hp, '그림.png'); await hp.waitForSelector('.docwrap .imgv img', { timeout: 5000 }); await wait(300); await hp.click('.docwrap .dtb .copyb'); await wait(300)
           c = await calls(hp); if (!c.some((x) => x[0] === 'copyImage' && x[1].path === `${bot.abs}/files/그림.png` && /raw\?rel=/.test(x[1].url))) fail('M-2 호스트: copyImage 에 파일 경로 + raw url ' + JSON.stringify(c.filter((x) => x[0] === 'copyImage')))
           // ⌘C — 트리 줄에 초점이 있으면 파일 복사, ⌥⌘C 는 경로 복사
-          await hp.focus('.panel .trow:has-text("설명서.pdf")'); await hp.keyboard.press('ControlOrMeta+C'); await wait(300)
+          await hp.focus('.trow:has-text("설명서.pdf")'); await hp.keyboard.press('ControlOrMeta+C'); await wait(300)
           c = await calls(hp); if (c.filter((x) => x[0] === 'copyFiles').length < 2) fail('M-3: 트리에서 ⌘C 가 파일 복사여야 한다 ' + JSON.stringify(c))
           // Y · md 한 개 — 문서 창을 안 만졌으면 ⌘C 는 여전히 파일 복사(Dave: «md 한 개만 안 된다»)
           // BJ(2026-09-27) · 편집기는 열릴 때 초점을 가져가지 않는다 — 초점은 누른 트리 줄에 남는다(종전 전제 «편집기가 가져간다» 는 뒤집혔다)
@@ -2276,7 +2276,7 @@ try {
           await ph.goto(base + `/#bot=${bot.id}`); await ph.waitForSelector('.composer .cin', { timeout: 15000 }); await wait(500)
           // 폴더 패널은 독의 📁 로 연다 (Z-2 뒤 👈 는 «앞으로» 라 폴더를 열지 않는다)
           await tapNav(ph, 'files'); await wait(700)
-          await ph.waitForSelector('.panel .trow', { timeout: 5000 }); await expandFiles(ph)
+          await ph.waitForSelector('.trow', { timeout: 5000 }); await expandFiles(ph)
           await ctxOn(ph, '설명서.pdf', '공유…'); await wait(800)
           await ctxOn(ph, 'many', '공유…'); await wait(1500)
           const shared = await ph.evaluate(() => window.__shared)
@@ -2881,8 +2881,13 @@ try {
               const g = await hp.evaluate(() => ({ view: document.querySelector('.app').dataset.view, bot: new URLSearchParams(location.hash.slice(1)).get('bot'), drawer: !!document.querySelector('.drawer.left.open') }))
               if (!other || g.view !== 'chat' || g.drawer || g.bot !== other) fail('H 중간: 레일에서 봇 탭 → 닫히며 그 봇 ' + JSON.stringify({ other, ...g }))
               await hp.goto(base + `/#bot=${bot.id}&s=${sidH}`); await wait(600)
-              // 독 📁 → 파일 칸이 열린 패널이 덮여 나온다 · 채팅 폭 불변 · Esc 로 닫힘
+              // UN · 독 📁 → 파일은 왼쪽 폴더 아래에 있으므로 왼쪽 서랍 · 채팅 폭 불변 · Esc 로 닫힘
               await tapNav(hp, 'files'); await wait(500)
+              const lf = await hp.evaluate(() => { const d = document.querySelector('.drawer.left'); return { open: d?.classList.contains('open'), tree: !!d?.querySelector('.rfiles .trow'), chatW: document.querySelector('.col.chat').getBoundingClientRect().width } })
+              if (!lf.open || !lf.tree || lf.chatW !== st.chatW) fail('H 중간: 독 📁 → 왼쪽 서랍에 파일 ' + JSON.stringify(lf))
+              await hp.keyboard.press('Escape'); await wait(400); if ((await hp.evaluate(() => document.querySelector('.app').dataset.view)) !== 'chat') fail('H 중간: 왼쪽 서랍이 Esc 로 안 닫힌다')
+              // 독 ✓ → 할 일 칸이 오른쪽에서 덮여 나온다
+              await tapNav(hp, 'todo'); await wait(500)
               const r = await hp.evaluate(() => { const d = document.querySelector('.drawer.right'); return { open: d?.classList.contains('open'), panel: !!d?.querySelector('.rpwrap .panel'), chatW: document.querySelector('.col.chat').getBoundingClientRect().width, view: document.querySelector('.app').dataset.view } })
               if (!r.open || !r.panel || r.chatW !== st.chatW || r.view !== 'panel') fail('H 중간: 독 → 패널 서랍 ' + JSON.stringify(r))
               await hp.screenshot({ path: 'test/tmp/h-mid-panel.png' })
@@ -3014,7 +3019,7 @@ try {
                   await tab.click(); await wait(600)
                   if (id === 'doc' && !(await hp.$('.dfoot'))) {           // 문서는 실제로 열어야 아래 줄이 생긴다
                     const back = await hp.$('.tabbar [data-tab="files"]')
-                    if (back) { await back.click(); await wait(600); const f = await hp.$('.panel .secb button.trow:not(.dir)'); if (f) { await f.click(); await wait(900); openedDoc = true } }
+                    if (back) { await back.click(); await wait(600); const f = await hp.$('.secb button.trow:not(.dir)'); if (f) { await f.click(); await wait(900); openedDoc = true } }
                     await tab.click(); await wait(600)
                   }
                   await setSab(0); await wait(200); const g0 = await gapOf(sel)
@@ -4792,10 +4797,10 @@ try {
             // 폴더 칩 → 볼트 트리(오케스트레이터)에서 그 폴더가 펼쳐진다
             await pg.evaluate(() => { const md = [...document.querySelectorAll('.chat-body .md')].pop(); const b = [...md.querySelectorAll('.pchip.dir')][0]; b?.click() })
             await wait(1200)
-            const shown = await pg.evaluate(() => ({ bot: new URLSearchParams(location.hash.slice(1)).get('bot'), rows: [...document.querySelectorAll('.panel .trow .n')].map((x) => x.textContent ?? '') }))
+            const shown = await pg.evaluate(() => ({ bot: new URLSearchParams(location.hash.slice(1)).get('bot'), rows: [...document.querySelectorAll('.trow .n')].map((x) => x.textContent ?? '') }))
             if (shown.bot !== 'orch') fail('폴더 칩: 볼트 트리로 안 갔다 · ' + JSON.stringify(shown))
             if (!shown.rows.some((r) => /2026-10_해커톤-제안/.test(r))) fail('폴더 칩: 트리에 그 폴더가 안 보인다 · ' + JSON.stringify(shown.rows.slice(0, 20)))
-            const fbox = await pg.$eval('.panel .trow.box', (e) => e.getAttribute('data-rel')).catch(() => null)
+            const fbox = await pg.$eval('.trow.box', (e) => e.getAttribute('data-rel')).catch(() => null)
             if (fbox !== '2. Projects/2026-10_해커톤-제안') fail('🔴 C 트리 상자: 폴더 칩으로 고른 폴더에 상자가 없다 · ' + fbox)
             await pg.evaluate((id) => { location.hash = `bot=${id}` }, bot.id); await wait(700)
             ok('경로 칩 — 볼트 기준 · 절대 · 폴더까지, 폴더 칩은 트리를 연다')
@@ -4808,7 +4813,7 @@ try {
             await pg.fill('.composer .cin', '@todo.md 이 파일 봐 줘')
             // ⚠ 입력창 높이가 바뀌면 한 박자 뒤에 .chat-scroll 이 스크롤 이벤트를 낸다(발 높이 재기) — 메뉴는 스크롤에 닫히므로 그 뒤에 연다
             await wait(300)
-            await pg.evaluate(() => { const b = [...document.querySelectorAll('.panel .trow')].find((x) => /todo\.md/.test(x.textContent ?? '')); b?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 300, clientY: 300 })) })
+            await pg.evaluate(() => { const b = [...document.querySelectorAll('.trow')].find((x) => /todo\.md/.test(x.textContent ?? '')); b?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 300, clientY: 300 })) })
             await wait(300)
             await pg.evaluate(() => { const b = [...document.querySelectorAll('button')].find((x) => /첨부로 보내기/.test(x.textContent ?? '')); b?.click() })
             await wait(300)
@@ -5771,11 +5776,11 @@ try {
             const hbAbs = (await api('/bots')).find((b) => b.id === hb)?.abs
             if (!hbAbs) fail('휴지통 UI: 보고 있는 봇의 폴더를 못 찾았다(검사 전제) · ' + hb)
             const tf = join(hbAbs, 'parts-trash.txt'); writeFileSync(tf, 'x')
-            const seen = () => pg.evaluate(() => [...document.querySelectorAll('.panel .trow')].some((x) => /parts-trash\.txt/.test(x.textContent ?? '')))
+            const seen = () => pg.evaluate(() => [...document.querySelectorAll('.trow')].some((x) => /parts-trash\.txt/.test(x.textContent ?? '')))
             let trow = false
             for (let i = 0; i < 40 && !trow; i++) { trow = await seen(); if (!trow) await wait(250) }
             if (!trow) fail('휴지통 UI: 새 파일이 트리에 안 보인다(검사 전제)')
-            await pg.evaluate(() => { const b = [...document.querySelectorAll('.panel .trow')].find((x) => /parts-trash\.txt/.test(x.textContent ?? '')); const r = b.getBoundingClientRect(); b.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: r.left + 20, clientY: r.top + 5 })) }); await wait(300)
+            await pg.evaluate(() => { const b = [...document.querySelectorAll('.trow')].find((x) => /parts-trash\.txt/.test(x.textContent ?? '')); const r = b.getBoundingClientRect(); b.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: r.left + 20, clientY: r.top + 5 })) }); await wait(300)
             await pg.click('.menu.ctx button:has-text("휴지통으로")')
             for (let i = 0; i < 40 && existsSync(tf); i++) await wait(100)
             if (existsSync(tf)) fail('🔴 휴지통 UI: 눌렀는데 파일이 그대로다(확인창이 막았나) · 앱 확인창 ' + !!(await pg.$('.modal.conf')))
@@ -6373,7 +6378,8 @@ try {
           await pg.keyboard.press('Meta+,'); await wait(600)
           await pg.click('.modal.setw .nv:has-text("참고")').catch(() => {})
           await wait(600)
-          const txt = await pg.textContent('.modal.setw')
+          // 사람이 이 맥에 깐 커넥터·스킬 이름(.hitem)은 우리 문구가 아니다 — 빼고 잰다
+          const txt = await pg.evaluate(() => { const m = document.querySelector('.modal.setw')?.cloneNode(true); m?.querySelectorAll('.hitem').forEach((e) => e.remove()); return m?.textContent ?? '' })
           if (/Akiflow|아키플로/.test(txt ?? '')) fail('설정 문구에 특정 서비스 이름이 박혀 있다')
           if (!/이 맥에 설치된 MCP/.test(txt ?? '')) fail('설정: «이 맥에 설치된 MCP…» 범용 문구가 없다')
           await pg.keyboard.press('Escape'); await wait(300)
@@ -6427,8 +6433,8 @@ try {
           rmSync(join(root, '3. Area/제품_Rondo', '.숨은메모.md'))
           // ② 여럿 고르기 — ⌘ 클릭으로 둘을 고르고, 우클릭 메뉴가 «N개 고름» 을 말한다
           // ⚠ 선택자를 `.trow` 로만 두면 **Inbox 절의 줄**까지 잡힌다(거기엔 클릭 동작이 없다) —
-          //    파일 절의 것은 `.panel .secb button.trow` 다. 실제로 «0개 골라짐» 으로 한 번 물렸다.
-          const FROW = '.panel .secb button.trow:not(.dir)'
+          //    파일 절의 것은 `.secb button.trow` 다. 실제로 «0개 골라짐» 으로 한 번 물렸다.
+          const FROW = '.secb button.trow:not(.dir)'
           await pg.click(FROW, { modifiers: ['Meta'] }); await wait(150)
           await pg.click(`${FROW} >> nth=1`, { modifiers: ['Meta'] }); await wait(200)
           const two = await pg.evaluate(() => document.querySelectorAll('.trow.sel').length)
@@ -6458,7 +6464,7 @@ try {
           const B = join(root, '3. Area/제품_Rondo')
           mkdirSync(join(B, '끌기폴더'), { recursive: true }); writeFileSync(join(B, '끌기폴더/끌기.md'), 'a'); writeFileSync(join(B, '끌기폴더/옆.md'), 'b')
           await wait(900)
-          await pg.$eval('.panel .secb button.trow[data-rel="끌기폴더"]', (e) => { e.scrollIntoView({ block: 'center' }); e.click() }).catch(() => {}); await wait(700)
+          await pg.$eval('.secb button.trow[data-rel="끌기폴더"]', (e) => { e.scrollIntoView({ block: 'center' }); e.click() }).catch(() => {}); await wait(700)
           if (await pg.$('.tdrop')) fail('끌어 놓기: 옛 «여기로 끌면 맨 위로» 띠가 아직 있다')
           const drag = (sel, rels, find) => pg.evaluate(([sel, rels, find]) => {
             const el = find ? [...document.querySelectorAll(sel)].find((b) => b.querySelector('span:not(.cv)')?.textContent === find) : document.querySelector(sel)
@@ -6473,17 +6479,17 @@ try {
             el.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }))
           }, [sel, rels, find])
           // ① «파일» 제목 줄 — 끌고 들어오면 밝아지고 안내가 붙는다 · 놓으면 맨 위로
-          if (await drag('.panel button.sech', ['끌기폴더/끌기.md'], '파일') === 'no target') fail('끌어 놓기: «파일» 제목 줄을 못 찾았다')
+          if (await drag('.rfiles button.sech', ['끌기폴더/끌기.md'], '파일') === 'no target') fail('끌어 놓기: «파일» 제목 줄을 못 찾았다')
           await wait(150)
-          const hint = await pg.evaluate(() => document.querySelector('.panel button.sech.dover .dhint')?.textContent ?? '')
+          const hint = await pg.evaluate(() => document.querySelector('.rfiles button.sech.dover .dhint')?.textContent ?? '')
           if (!/맨 위로/.test(hint)) fail('끌어 놓기: 제목 줄 위에서 «여기 놓으면 맨 위로» 가 안 보인다 · ' + JSON.stringify(hint))
-          await drop('.panel button.sech', ['끌기폴더/끌기.md'], '파일'); await wait(900)
+          await drop('.rfiles button.sech', ['끌기폴더/끌기.md'], '파일'); await wait(900)
           if (!existsSync(join(B, '끌기.md')) || existsSync(join(B, '끌기폴더/끌기.md'))) fail('🔴 끌어 놓기: 제목 줄에 놓았는데 맨 위로 안 갔다')
           // ② 파일 줄 — 그 파일이 든 폴더로 · 밝아지는 건 그 폴더 줄
-          await drag('.panel .secb button.trow[data-rel="끌기폴더/옆.md"]', ['끌기.md']); await wait(150)
-          const lit = await pg.evaluate(() => [...document.querySelectorAll('.panel .trow.dover')].map((e) => e.getAttribute('data-rel')))
+          await drag('.secb button.trow[data-rel="끌기폴더/옆.md"]', ['끌기.md']); await wait(150)
+          const lit = await pg.evaluate(() => [...document.querySelectorAll('.trow.dover')].map((e) => e.getAttribute('data-rel')))
           if (JSON.stringify(lit) !== JSON.stringify(['끌기폴더'])) fail('끌어 놓기: 파일 줄 위에서 그 폴더 줄이 안 밝아진다 · ' + JSON.stringify(lit))
-          await drop('.panel .secb button.trow[data-rel="끌기폴더/옆.md"]', ['끌기.md']); await wait(900)
+          await drop('.secb button.trow[data-rel="끌기폴더/옆.md"]', ['끌기.md']); await wait(900)
           if (!existsSync(join(B, '끌기폴더/끌기.md'))) fail('🔴 끌어 놓기: 파일 줄에 놓았는데 그 폴더로 안 갔다')
           rmSync(join(B, '끌기폴더'), { recursive: true, force: true }); rmSync(join(B, '끌기.md'), { force: true })
           ok('끌어 놓기 — 밑의 띠 없음 · «파일» 제목 줄 = 맨 위로 · 파일 줄 = 그 파일의 폴더로')
@@ -6518,9 +6524,9 @@ try {
           // ⚠ 2026-10-02 · 트리는 열린 문서 자리로 스크롤해 있을 수 있다(시안 C) — 누를 줄을 먼저 보이게 하고 스크롤 이벤트가
           //    가라앉기를 기다린다. 안 그러면 누르기 직전의 자동 스크롤이 **막 뜬 메뉴를 닫는다**(Float 은 스크롤에 닫힌다)
           const seeRow = async (sel) => { await pg.$eval(sel, (e) => e.scrollIntoView({ block: 'center' })).catch(() => {}); await wait(250) }
-          await seeRow('.panel .secb button.trow:not(.dir)')
-          const diag = await pg.evaluate(() => { const e = document.querySelector('.panel .secb button.trow:not(.dir)'); if (!e) return 'no row'; const r = e.getBoundingClientRect(); const t = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return { rel: e.getAttribute('data-rel'), r: [r.x, r.y, r.width, r.height].map(Math.round), hit: t?.className, hitRow: t?.closest('.trow')?.getAttribute('data-rel'), modals: [...document.querySelectorAll('.backdrop,.modal')].map((m) => m.className) } })
-          await pg.click('.panel .secb button.trow:not(.dir)', { button: 'right' }); await wait(300)
+          await seeRow('.secb button.trow:not(.dir)')
+          const diag = await pg.evaluate(() => { const e = document.querySelector('.secb button.trow:not(.dir)'); if (!e) return 'no row'; const r = e.getBoundingClientRect(); const t = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return { rel: e.getAttribute('data-rel'), r: [r.x, r.y, r.width, r.height].map(Math.round), hit: t?.className, hitRow: t?.closest('.trow')?.getAttribute('data-rel'), modals: [...document.querySelectorAll('.backdrop,.modal')].map((m) => m.className) } })
+          await pg.click('.secb button.trow:not(.dir)', { button: 'right' }); await wait(300)
           if (!(await pg.$('.menu.ctx'))) { await pg.screenshot({ path: 'test/tmp/ctx-miss.png' }); fail('파일 우클릭 메뉴가 안 떴다 · ' + JSON.stringify(diag)) }
           const mtx = await pg.textContent('.menu.ctx')
           // ⚠ 「Finder에서 열기」는 **원격에서도** 있어야 한다 — 여는 주체가 호스트일 뿐 없는 기능이 아니다
@@ -6528,10 +6534,10 @@ try {
           for (const want of ['첨부로 보내기', '파일 복사', '이름 바꾸기', '새 문서', '새 폴더', '복제', 'Finder에서 열기', '휴지통으로']) if (!(mtx ?? '').includes(want)) fail(`파일 메뉴에 «${want}» 가 없다 · ` + mtx)
           await pg.keyboard.press('Escape'); await wait(200)
           // 폴더 줄에서도 같다 — 종전에는 파일에만 있고 폴더에는 없는 것처럼 보였다
-          await seeRow('.panel .secb button.trow.dir')
+          await seeRow('.secb button.trow.dir')
           await pg.evaluate(() => { window.__sc = []; addEventListener('scroll', (e) => window.__sc.push(e.target?.className ?? 'doc'), true) })
-          const ddiag = await pg.evaluate(() => { const e = document.querySelector('.panel .secb button.trow.dir'); if (!e) return 'no dir row'; const r = e.getBoundingClientRect(); const t = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return { rel: e.getAttribute('data-rel'), r: [r.x, r.y, r.width, r.height].map(Math.round), hit: t?.className, hitRow: t?.closest('.trow')?.getAttribute('data-rel') } })
-          await pg.click('.panel .secb button.trow.dir', { button: 'right' }); const early = !!(await pg.$('.menu.ctx')); await wait(300)
+          const ddiag = await pg.evaluate(() => { const e = document.querySelector('.secb button.trow.dir'); if (!e) return 'no dir row'; const r = e.getBoundingClientRect(); const t = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return { rel: e.getAttribute('data-rel'), r: [r.x, r.y, r.width, r.height].map(Math.round), hit: t?.className, hitRow: t?.closest('.trow')?.getAttribute('data-rel') } })
+          await pg.click('.secb button.trow.dir', { button: 'right' }); const early = !!(await pg.$('.menu.ctx')); await wait(300)
           if (!(await pg.$('.menu.ctx'))) { await pg.screenshot({ path: 'test/tmp/ctx-miss.png' }); fail('🔴 폴더 우클릭 메뉴가 떴다가 닫혔다(트리 칸이 늦게 스크롤됨?) · ' + JSON.stringify({ ddiag, early, sc: await pg.evaluate(() => window.__sc) })) }
           const dtx = await pg.textContent('.menu.ctx')
           if (!(dtx ?? '').includes('Finder')) fail('폴더 우클릭 메뉴에 «Finder에서 열기» 가 없다 · ' + dtx)
@@ -6543,7 +6549,7 @@ try {
         // 🔴 **팝업은 절(section) 경계를 넘어 보인다** (2026-09-13 Dave: «지금 팝업이 짤리니깐»)
         //    ⛔ `z-index` 로는 못 푼다 — 잘림은 쌓임 순서가 아니라 **부모의 overflow** 라서, 밖으로 나가야 한다.
         {
-          await pg.click('.panel .secb button.trow:not(.dir)', { button: 'right' }); await wait(300)
+          await pg.click('.secb button.trow:not(.dir)', { button: 'right' }); await wait(300)
           const m = await pg.evaluate(() => {
             const el = document.querySelector('.menu.ctx'); if (!el) return null
             const r = el.getBoundingClientRect()
@@ -6561,15 +6567,15 @@ try {
           ok('팝업은 절 경계를 넘어 body 에 뜬다 (⎋ · 바깥 클릭 · 스크롤에 닫힌다)')
         }
         // 트리 우클릭 — 폴더면 «새 봇 시작» 항목이 있다
-        await pg.$eval('.panel .secb button.trow.dir', (e) => e.scrollIntoView({ block: 'center' })).catch(() => {}); await wait(250)
-        await pg.click('.panel .secb button.trow.dir', { button: 'right' }); await wait(200); const cm = await pg.textContent('.menu.ctx'); if (!/새 봇 시작|여기서 봇 시작|봇 열기/.test(cm ?? '')) fail('ui tree ctx: ' + cm); await pg.keyboard.press('Escape'); await wait(150)
+        await pg.$eval('.secb button.trow.dir', (e) => e.scrollIntoView({ block: 'center' })).catch(() => {}); await wait(250)
+        await pg.click('.secb button.trow.dir', { button: 'right' }); await wait(200); const cm = await pg.textContent('.menu.ctx'); if (!/새 봇 시작|여기서 봇 시작|봇 열기/.test(cm ?? '')) fail('ui tree ctx: ' + cm); await pg.keyboard.press('Escape'); await wait(150)
         // 이름 바꾸기 — prompt() 가 아니라 앱 안 모달 (Electron 은 prompt 를 지원하지 않는다)
-        await pg.$eval('.panel .secb button.trow:not(.dir)', (e) => e.scrollIntoView({ block: 'center' })).catch(() => {}); await wait(250)
-        await pg.click('.panel .secb button.trow:not(.dir)', { button: 'right' }); await wait(200); await pg.click('.menu.ctx button:has-text("이름 바꾸기")'); await wait(200)
+        await pg.$eval('.secb button.trow:not(.dir)', (e) => e.scrollIntoView({ block: 'center' })).catch(() => {}); await wait(250)
+        await pg.click('.secb button.trow:not(.dir)', { button: 'right' }); await wait(200); await pg.click('.menu.ctx button:has-text("이름 바꾸기")'); await wait(200)
         if (!(await pg.$('.modal.ask input.askin'))) fail('ui rename modal missing'); await pg.fill('.modal.ask input.askin', 'renamed-by-smoke.md'); await pg.keyboard.press('Enter'); await wait(700)
-        if (!/renamed-by-smoke\.md/.test((await pg.textContent('.panel')) ?? '')) fail('ui rename did not apply'); if (await pg.$('.modal.ask')) fail('ui rename modal stuck')
+        if (!/renamed-by-smoke\.md/.test((await pg.textContent('.rfiles')) ?? '')) fail('ui rename did not apply'); if (await pg.$('.modal.ask')) fail('ui rename modal stuck')
         // 할 일 2.0 — 절 제목이 보이고, 목록은 제목만. 더블클릭하면 그 행에 설명이 펼쳐진다
-        if (!/요청 · 할 일/.test((await pg.textContent('.panel')) ?? '')) fail('ui todo sections missing · 트리=' + JSON.stringify(await pg.$$eval('.panel .secb button.trow', (r) => r.map((x) => x.textContent.trim()))) + ' · 패널=' + JSON.stringify(((await pg.textContent('.panel')) ?? '').slice(0, 300)))
+        if (!/요청 · 할 일/.test((await pg.textContent('.panel')) ?? '')) fail('ui todo sections missing · 트리=' + JSON.stringify(await pg.$$eval('.secb button.trow', (r) => r.map((x) => x.textContent.trim()))) + ' · 패널=' + JSON.stringify(((await pg.textContent('.panel')) ?? '').slice(0, 300)))
         const withDesc = await pg.$('.todo .mk')
         if (!withDesc) fail('ui todo: row with desc should show a › mark')
         if (await pg.$('.todo .dsc')) fail('ui todo: desc must be hidden until opened')
@@ -6975,7 +6981,7 @@ try {
           const vc = await br.newPage({ viewport: { width: 900, height: 800 }, deviceScaleFactor: 1 })
           await vc.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
           await vc.goto(base + `/#bot=${bot.id}`); await vc.waitForSelector('.composer .cin', { timeout: 15000 }); await wait(700)
-          await tapNav(vc, 'files'); await wait(700)
+          await tapNav(vc, 'todo'); await wait(700)   // UN · 파일은 왼쪽 서랍 · 도구 막대는 오른쪽 할 일 칸에 있다
           const vSech = vc.locator('.panel .ptools .tb.cmd')
           if (!(await vSech.count())) fail('V-4: 중간 폭 패널 도구 막대에 「명령 · 스킬」 이 없다')
           if (!(await vc.$('.hsec.cmds'))) { await vSech.click(); await vc.waitForSelector('.spop.cmdpop .hsec.cmds', { timeout: 3000 }); await wait(600) }
@@ -7744,7 +7750,7 @@ try {
         }
         // AD(2026-09-23) · 파일은 「폴더」 탭에 산다(할 일 탭에는 트리가 없다)
         await tapNav(pg, 'files'); await wait(500)
-        await pg.click('.panel .secb button.trow:not(.dir)'); await wait(600); if (!(await pg.$('.docwrap .dfoot'))) fail('phone: doc page');
+        await pg.click('.secb button.trow:not(.dir)'); await wait(600); if (!(await pg.$('.docwrap .dfoot'))) fail('phone: doc page');
         /**
          * 🔴 **AE · 문서 화면에도 탭이 있어야 한다** (2026-09-23 Dave: *«하단 탭은 채팅, 문서, 폴더 모두에서 없어지면 안 됩니다»*).
          *    문서를 열면 편집기가 **스스로 초점을 가져가** 앱이 «입력 중»(kb)으로 읽고 탭을 통째로 감췄다 — 키보드는 안 올라왔는데도.
@@ -7878,7 +7884,7 @@ try {
       // ① 탭
       const dp = await br.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 })
       const derr = []; dp.on('pageerror', (e) => derr.push(e.message))
-      await dp.addInitScript((bid) => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark'); if (!sessionStorage.getItem('da')) { localStorage.removeItem('fb:docs:' + bid); sessionStorage.setItem('da', '1') } }, bot.id)
+      await dp.addInitScript((bid) => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark'); if (!sessionStorage.getItem('da')) { localStorage.removeItem('fb:docs:' + bid); localStorage.setItem('fb:docopen', JSON.stringify({ [bid]: true })); /* UN · 이미 여닫은 폴더 — 안내문이 저절로 서지 않는 데서 탭을 센다 */ sessionStorage.setItem('da', '1') } }, bot.id)
       await dp.goto(base + `/#bot=${bot.id}`)
       for (const f of ['da-a.md', 'da-b.md', 'da-c.md']) { await dp.waitForSelector(`.trow[data-rel="${f}"]`, { timeout: 8000 }); await dp.click(`.trow[data-rel="${f}"]`); await wait(450) }
       const tabs = await dp.$$eval('.doc .tab', (r) => r.map((x) => ({ t: (x.textContent ?? '').trim(), pv: x.classList.contains('pv'), on: x.classList.contains('on') })))

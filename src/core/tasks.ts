@@ -82,6 +82,16 @@ export function sectionsOf(all: TaskRow[], list: string, day: string): TaskSec[]
   const at = (k: ReturnType<typeof bucketOf>) => rows.filter((t) => bucketOf(t, day) === k)
   return keep([{ key: 'today', title: '오늘까지', rows: at('today').sort(byWhen) }, { key: 'soon', title: '예정', rows: at('soon').sort(byWhen) }, { key: 'any', title: '언제든', rows: at('any') }, { key: 'someday', title: '언젠가', rows: at('someday') }, { key: 'done', title: '끝낸 일', rows: at('done').sort((a, b) => (b.doneAt ?? '').localeCompare(a.doneAt ?? '')) }])
 }
+/** UN · 폴더의 할 일 칸 — 날짜가 있는 열린 일만 오늘(밀린 것까지) · 이번 주 · 그 뒤로 묶는다. 날짜 없는 일은 파일의 절에 그대로 둔다 */
+export type DatedItem = { t: TodoItem; /** 문서에 적은 일이면 그 문서 */ rel?: string }
+export const isDated = (t: TodoItem): boolean => !t.done && !t.proposed && !t.someday && !!(t.sched ?? t.due)
+export function dayGroups(rows: DatedItem[], day: string): { key: 'today' | 'week' | 'later'; title: string; rows: DatedItem[] }[] {
+  const weekEnd = addDays(day, 6 - new Date(`${day}T12:00`).getDay()), w = (x: DatedItem) => (x.t.sched ?? x.t.due)!
+  const at = (x: DatedItem) => (x.t.sched ? toMin(x.t.at) : undefined) ?? 1440
+  const on = rows.filter((x) => isDated(x.t)).sort((a, b) => w(a).localeCompare(w(b)) || at(a) - at(b))
+  return ([['today', '오늘', (d: string) => d <= day], ['week', '이번 주', (d: string) => d > day && d <= weekEnd], ['later', '그 뒤', (d: string) => d > day && d > weekEnd]] as const)
+    .map(([key, title, is]) => ({ key, title, rows: on.filter((x) => is(w(x))) })).filter((g) => g.rows.length)
+}
 /** 찾기 — 띄어쓴 낱말이 제목 · 설명 · 폴더에 모두 있는 것. 열린 것이 먼저 */
 export function findTasks(todos: TaskRow[], q: string): TaskRow[] {
   const w = q.normalize('NFC').toLowerCase().split(/\s+/).filter(Boolean); if (!w.length) return []

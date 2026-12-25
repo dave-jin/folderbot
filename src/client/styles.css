@@ -2391,12 +2391,7 @@ code.code-path.root { text-decoration:underline dashed color-mix(in srgb, var(--
 .ovw .om b { color:var(--t); font-weight:600 } .ovw .om .past { color:var(--err) }
 .ovw .om button, .ovw .or button { color:var(--t2); max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap } .ovw .om button:hover, .ovw .or button:hover { color:var(--w) }
 .ovw .os { font-size:11px; color:var(--t3) } .ovw .tskel { padding:2px 0; width:100% }
-/* 할 일 칸 — 내용만큼, 접힌 채로는 패널의 45% 까지(px 는 `ClampSec` 이 잰다). 잘리면 아래를 흐리고 «＋N 더» */
-.sec.tclamp { flex:0 1 auto; position:relative } .panel > .sec.grow { min-height:160px }
-.sec.tclamp:not(.all) > .secb { overflow:hidden }
-.sec.tclamp.cut > .secb { -webkit-mask-image:linear-gradient(to bottom, #000 calc(100% - 44px), transparent); mask-image:linear-gradient(to bottom, #000 calc(100% - 44px), transparent) }
-.tmore { position:absolute; right:10px; bottom:6px; z-index:1; height:22px; padding:0 9px; border:1px solid var(--line2); border-radius:999px; background:var(--box); font-size:12px; color:var(--t2) } .tmore:hover { color:var(--w) }
-.tless { flex:none; align-self:flex-end; margin:2px 10px 6px; height:22px; padding:0 9px; font-size:12px; color:var(--t3) } .tless:hover { color:var(--t) }
+.panel > .sec.grow { min-height:160px }
 /* 도구 막대 — 루틴 N · 명령 · 스킬 · ⋯. 드물게 쓰는 것이라 한 줄로 내려 두고, 누르면 그 내용이 뜬다 */
 .pfoot.ptools { padding:5px 8px calc(var(--sab) + 5px); gap:2px; color:var(--t2) }
 .ptools .tb { display:inline-flex; align-items:center; gap:5px; flex:none; height:26px; padding:0 8px; border-radius:6px; font-size:12px; color:var(--t2); white-space:nowrap } .ptools .tb:hover, .ptools .tb.on { background:var(--hover); color:var(--w) }
@@ -2937,8 +2932,28 @@ body:has(.mdtools) .tabbar { display:none } body:has(.mdtools) .app.phone { --ta
 @media (hover: none) { .mded .lp-when.none, .mded .lp-raise { opacity:1 } }
 .app.phone .mded :is(.lp-when, .lp-raise) { height:32px; min-width:32px; margin-block:-4px }
 .dtodos { padding-bottom:6px } .dtodos .tsec.st { cursor:default }
+/* 폰 — 문서에 적은 일도 할 일(.ptodo)과 같은 동그라미 · 같은 줄 높이 · 같은 왼쪽 자리 (2026-12-26 · 한 목록인데 모양이 둘이었다) */
+.todo.dtodo.ph { gap:12px; align-items:flex-start; padding:9px 14px; min-height:52px; box-sizing:border-box }
+.todo.dtodo.ph .bx { width:22px; height:22px; border-radius:50%; border:2px solid var(--t3); margin-top:1px; position:relative; flex:none } .todo.dtodo.ph .bx::before { content:''; position:absolute; inset:-12px } .todo.dtodo.ph.done .bx { background:var(--done); border-color:var(--done) }
+.app.phone .todo.dtodo.ph .tt { font-size:16px; line-height:1.35; font-weight:500 } .todo.dtodo.ph .dmeta { font-size:13px }
 .todo.dtodo .tdb { text-align:left; background:none; border:0; padding:0; font:inherit; cursor:pointer } .todo.dtodo .dfrom { display:flex; align-items:center; gap:4px; margin-top:2px; font-size:11px; color:var(--t3); min-width:0 } .todo.dtodo .dfrom svg { flex:none } .todo.dtodo .el { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.todo.dtodo .dwhen { flex:none; margin-top:2px; font-size:12px; color:var(--t2); font-variant-numeric:tabular-nums } .todo.dtodo .dwhen.late { color:var(--err) }
+.dmeta { display:flex; align-items:center; gap:8px; min-width:0; margin-top:2px; font-size:12px; line-height:1.4; color:var(--t3); font-variant-numeric:tabular-nums } .dmeta > span { flex:none } .todo .dmeta .dfrom { flex:0 1 auto; margin-top:0; font-size:12px }
+.dmeta .dwhen { color:var(--t2) } .dmeta .dwhen.late { color:var(--err) }
+.tday { padding-bottom:6px } .tsec.day { cursor:default } .tsec.day > span:first-child { font-weight:600; color:var(--w) }
+.panel .tdwrap > .sec.grow { display:flex; flex-direction:column; min-height:100% } .panel .tdwrap > .sec.grow > .secb { flex:none } .tfoot { order:9; margin-top:auto; position:sticky; bottom:0; z-index:2; padding:4px 0; background:var(--sb); border-top:1px solid var(--line) }
 .menu.duem.whenm .dpick { padding-inline:8px } .menu.whenm .g { flex:1; text-align:left } .menu.whenm .sep { height:1px; margin:4px 0; background:var(--line) }
 /* 메뉴는 body 에 뜬다 — `.app.phone` 아래가 아니라 폭으로 가른다 */
 @media (max-width:767px) { .menu.whenm :is(button, .dpick) { min-height:44px } .menu.duem.whenm .dpick input { font-size:16px } }
+
+/* UN · 왼쪽 폴더 아래의 파일 — 폴더색 세로선이 «이 폴더의 것» 을 말한다 */
+.rfiles { position:relative; margin:0 0 8px; padding-left:16px }
+.rfiles::before { content:''; position:absolute; left:17px; top:4px; bottom:6px; width:1px; background:color-mix(in srgb, var(--fc) 45%, var(--line)) }
+.rfiles .sech { padding-inline:16px 4px; min-height:28px } .rfiles .secb { padding:0 0 0 6px !important; overflow:visible }
+.rfiles .trow { padding-right:8px; --pad:12px } .rfiles .tfilter { margin-inline:14px 4px }
+/* UN · 할 일 칸 머리 — 이 폴더 · 전체, 그리고 보는 법 셋 */
+.lk-t { display:flex; align-items:baseline; gap:12px; min-width:0; font-size:13px; white-space:nowrap } .lk-t b { font-weight:600; color:var(--w) } .lk-t button { color:var(--t3); padding:4px 0 } .lk-t button:hover { color:var(--t) }
+.lkseg { display:flex; gap:2px; margin-right:8px }
+.panel .tdwrap { position:relative; display:flex; flex-direction:column; flex:1 1 0; min-height:0; overflow:auto } .panel .tdwrap > .sec.grow { flex:none; overflow:visible } .panel .tdwrap .secb { overflow:visible }
+.panel .ftime { display:flex; flex-direction:column; flex:1 1 0; min-height:0 } .panel .ftime .tk-time { flex:1; min-height:0; min-width:0 }
+.panel.lk-both .tdwrap { flex:4 1 0 } .panel.lk-both .ftime { flex:5 1 0; border-top:1px solid var(--line) }
+.blk.oth { opacity:.55 } .blk.oth:hover, .blk.oth:focus-within { opacity:1 }

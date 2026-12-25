@@ -9,7 +9,7 @@ import { errText } from './errText'
 import { dayTitle } from './Note'
 import type { Say } from './Sheets'
 import { Asks, CalLine, Cs, Due, FolderPop, Long, Slots, calOn, dayShort, fixLine, keyOf, lineOf, makeActs, minText, planBack, useMinute, useSplit, useUndo, useUndoKey, whenText, type Acts, type Ctl, type Go } from './dayParts'
-import { GapBtns, TimeGrid, dragProps, hold, useDrop, useGap } from './TimeGrid'
+import { book, GapBtns, TimeGrid, dragProps, hold, useDrop, useGap } from './TimeGrid'
 import type { TodayCtl } from './Today'
 import { goDoc } from './DocTodos'
 import { docName, plainTitle } from '../core/docTodo'
@@ -295,18 +295,38 @@ function Props({ x, l, folder }: { x: Ctx; l: DayProposal[]; folder: boolean }) 
 }
 
 // ───────── 시간표 ─────────
-function TimePane({ x, one, onOpen, list }: { x: Ctx; one: boolean; onOpen: (k: string) => void; list: string }) {
+function TimePane({ x, one, onOpen, list, mine }: { x: Ctx; one: boolean; onOpen: (k: string) => void; list: string; mine?: string }) {
   const { c, d, phone } = x, gap = useGap(phone), wk = weekOf(c.day), week = !one && c.span === 'week', days = week ? wk : [c.day], as = days.map(x.acts), n = week ? 7 : 1
   const ask = as.find((a) => a.d.day === c.clash?.day) ?? as[0], line = !d.cal.state || d.cal.state !== 'ok' || !!d.cal.out || !!d.cal.by
   const nav = <><button className="ib" onClick={() => c.setDay(addDays(c.day, phone ? -7 : -n))} aria-label={week || phone ? '앞 주' : '앞 날'}><Icon n="back" size={phone ? 18 : 14} /></button><button className="btn sm" onClick={() => c.setDay(d.day)} disabled={days.includes(d.day)}>오늘</button><button className="ib" onClick={() => c.setDay(addDays(c.day, phone ? 7 : n))} aria-label={week || phone ? '다음 주' : '다음 날'}><Icon n="chev" size={phone ? 18 : 14} /></button></>
   const tray = phone ? [...d.todos.filter((t) => !t.done && !t.someday && whenOf(t) !== undefined && whenOf(t)! <= d.day && !(t.sched === d.day && t.at !== undefined))].sort((a, b) => Number(isLate(a, d.day)) - Number(isLate(b, d.day))) : []
   return <div className="tk-time">
-    <div className="tk-th"><b>{week || one ? spanTitle(week || phone ? wk : days) : dueText(c.day)}</b><span className="sp" /><GapBtns g={gap} />{nav}{one ? null : <Seg label="시간표 보기" value={c.span} options={[['day', '하루'], ['week', '한 주']] as const} onChange={c.setSpan} />}</div>
+    <div className="tk-th"><b>{week || phone ? spanTitle(wk) : c.day === d.day && !mine ? `오늘 ${dueText(c.day)}` : dueText(c.day)}</b><span className="sp" /><GapBtns g={gap} />{nav}{one ? null : <Seg label="시간표 보기" value={c.span} options={[['day', '하루'], ['week', '한 주']] as const} onChange={c.setSpan} />}</div>
     {phone ? <div className="tk-wk">{wk.map((k) => { const b = dayOf(d, k); return <button key={k} className={`${k === c.day ? 'on' : ''} ${k === d.day ? 'now' : ''}`} aria-pressed={k === c.day} onClick={() => c.setDay(k)}><span>{'일월화수목금토'[new Date(`${k}T12:00`).getDay()]}</span><b>{Number(k.slice(8))}</b><i className={timedOf(b.todos).length || b.cal.events.length ? 'dot' : ''} /></button> })}</div> : null}
     {line ? <CalLine a={as[0]} say={x.say} /> : null}
     <Asks a={ask} />
-    <TimeGrid key={phone ? 'p' : week ? 'w' : 'd'} days={as} gap={gap} phone={phone} menu={!phone} evPop head={week} onDay={(k) => { c.setDay(k); c.setSpan('day') }} onOpen={onOpen} onAdd={(text, day, at) => void c.add(text, isList(list) ? INBOX_ID : list, undefined, { day, at })} />
+    <TimeGrid key={phone ? 'p' : week ? 'w' : 'd'} days={as} gap={gap} phone={phone} mine={mine} menu={!phone} evPop head={week} onDay={(k) => { c.setDay(k); c.setSpan('day') }} onOpen={onOpen} onAdd={(text, day, at) => void c.add(text, isList(list) ? INBOX_ID : list, undefined, { day, at })} />
     {phone && tray.length ? <div className="tk-tray"><div className="tk-sh"><b>시간을 안 정한 일</b><span>{tray.length}</span><span className="sp" /><span className="h">길게 눌러 시간표로</span></div>{tray.map((t) => <button key={`${keyOf(t)}:${t.line}`} onClick={() => onOpen(keyOf(t))} onTouchStart={(e) => hold(e, t as DayTodo)} onContextMenu={(e) => e.preventDefault()}><span className="el">{t.title}</span><span>{minText(t.min)}</span></button>)}</div> : null}
+  </div>
+}
+
+/**
+ * UN · 폴더 화면의 할 일 칸에 서는 하루 시간표 — «할 일» 화면의 것과 같은 부품이다.
+ * 떠 있을 때만 자료를 읽는다. 옆 목록의 줄을 끌어 놓으면 그 시각에 서고 구글 캘린더에도 들어간다.
+ */
+export function FolderTime({ botId, go, say, add, openDoc, onGive }: { botId: string; go: Go; say: Say; add: TodayCtl['add']; openDoc: (botId: string, rel: string) => void; onGive: (t: TaskRow) => void }) {
+  const c = useTodo(say, true, add), now = useMinute(), [sheet, setSheet] = useState(''), d = c.d, x = d ? ctxOf(c, d, now, go, say, false, openDoc) : null
+  useUndoKey(c.undo, say)
+  const cur = useRef({ c, x }); cur.current = { c, x }
+  useEffect(() => {
+    const find: typeof book.find = (b, line, title, rel) => { const l = (cur.current.c.d?.todos ?? []).filter((t) => t.botId === b && t.rel === rel && t.title === title); return l.find((t) => t.line === line) ?? l[0] }
+    const unplace: typeof book.unplace = (t) => cur.current.x?.acts(t.sched ?? cur.current.c.d!.day).unplace(t)
+    book.find = find; book.unplace = unplace; return () => { if (book.find === find) { book.find = null; book.unplace = null } }
+  }, [])
+  const st = sheet ? d?.todos.find((t) => keyOf(t) === sheet) : undefined
+  if (!x) return <div className="tk-time ft"><div className="empty">{c.err && c.err !== 'old' ? c.err : ''}</div></div>
+  return <div className="ftime"><TimePane x={x} one list={botId} mine={botId} onOpen={setSheet} />
+    {st ? <Modal size="s" cls="td-sheet tk-one" title={st.botId === INBOX_ID ? '인박스' : st.folder} onClose={() => setSheet('')}><Detail key="sheet" x={x} t={st} sheet onKey={setSheet} close={() => setSheet('')} onGive={onGive} /></Modal> : null}
   </div>
 }
 

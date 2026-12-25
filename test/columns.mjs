@@ -33,6 +33,7 @@ const cols = (pg) => pg.evaluate(() => {
 })
 try {
   const pg = await open({ viewport: { width: 1500, height: 900 } })
+  await pg.waitForSelector('.docwrap'); await pg.keyboard.press('Meta+Shift+d'); await wait(400)   // UN · 처음 고른 폴더는 안내문이 저절로 선다 — 닫고 잰다
   let c = await cols(pg); ok('문서를 안 열면 폴더 · 할 일 · 대화', c.ord === 'ftc' && c.end === c.vw, c)
   await pg.evaluate(() => [...document.querySelectorAll('.trow')].find((e) => /readme\.md/.test(e.textContent))?.click()); await pg.waitForSelector('.docwrap'); await wait(500)
   c = await cols(pg); ok('문서를 열면 폴더 · 할 일 · 문서 · 대화', c.ord === 'ftdc' && c.end === c.vw, c); ok('대화는 정한 폭, 문서가 나머지', c.w.c === 396 && c.w.d > 480, c.w)
@@ -63,8 +64,8 @@ try {
   }
   // 접기 · 좁은 창
   await api('/cols', { cols: 'ftdc' }); await wait(300)
-  await pg.click('.rpwrap .hdr .ib.on'); await wait(250); c = await cols(pg); ok('할 일을 접으면 띠 44', c.w.t === 44 && c.ord === 'ftdc' && c.end === c.vw, c)
-  await pg.hover('.strip.right .ib >> nth=2'); await wait(100); const fly = await pg.evaluate(() => { const f = [...document.querySelectorAll('.strip.right .fly')].find((e) => e.getClientRects().length); const r = f?.getBoundingClientRect(); const s = document.querySelector('.strip.right').getBoundingClientRect(); return r && { in: r.right <= innerWidth && r.left >= s.left + 30 } }); ok('띠 이름표가 안쪽으로 뜬다', fly?.in, fly ?? 'fly 없음')
+  await pg.click('.rpwrap .hdr .acts .ib.on'); await wait(250); c = await cols(pg); ok('할 일을 접으면 띠 44', c.w.t === 44 && c.ord === 'ftdc' && c.end === c.vw, c)
+  await pg.hover('.strip.right .ib >> nth=1'); await wait(100); const fly = await pg.evaluate(() => { const f = [...document.querySelectorAll('.strip.right .fly')].find((e) => e.getClientRects().length); const r = f?.getBoundingClientRect(); const s = document.querySelector('.strip.right').getBoundingClientRect(); return r && { in: r.right <= innerWidth && r.left >= s.left + 30 } }); ok('띠 이름표가 안쪽으로 뜬다', fly?.in, fly ?? 'fly 없음')
   await pg.click('.strip.right .ib >> nth=0'); await pg.setViewportSize({ width: 1200, height: 800 }); await wait(400); c = await cols(pg)
   ok('1200 에서 네 칸이 다 든다', c.ord === 'ftdc' && c.end === 1200 && c.w.d >= 380 && c.w.c >= 360, c)
   await pg.setViewportSize({ width: 1500, height: 900 }); await wait(300)

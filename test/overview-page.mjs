@@ -85,7 +85,7 @@ export async function overviewPage({ br, check, port = 7489, shots = '' }) {
       const o = await ovp()
       const lay = await pg.evaluate(() => { const r = (s) => document.querySelector(s)?.getBoundingClientRect(); const doc = r('.docwrap'), comp = r('.composer'), panel = r('.panel'); const tab = document.querySelector('.docwrap .tabs .tab.on'); return { tab: (tab?.childNodes[0]?.textContent ?? '').trim(), tabTitle: tab?.getAttribute('title'), dtb: !!document.querySelector('.docwrap .dtb'), docL: Math.round(doc.left), docR: Math.round(doc.right), compR: Math.round(comp.right), compW: Math.round(comp.width), panelL: Math.round(panel.left), sw: document.documentElement.scrollWidth, vw: innerWidth, ovSw: document.querySelector('.docwrap .ovp').scrollWidth, ovCw: document.querySelector('.docwrap .ovp').clientWidth, cols: new Set([...document.querySelectorAll('.docwrap .ovc')].map((c) => Math.round(c.getBoundingClientRect().left))).size } })
       must(lay.tab === '개요' && lay.tabTitle === '이 폴더의 개요 한 장' && !lay.dtb, '문서 칸의 탭 ' + JSON.stringify(lay))
-      must(lay.compW > 200 && lay.compR <= lay.docL + 1 && lay.docR <= lay.panelL + 1, '채팅 · 한 장 · 패널이 나란히 서지 않는다 ' + JSON.stringify(lay))
+      must(lay.compW > 200 && lay.panelL < lay.docL && lay.docR <= lay.compR - lay.compW + 1, '할 일 · 한 장 · 채팅이 나란히 서지 않는다 ' + JSON.stringify(lay))
       must(lay.sw <= lay.vw && lay.ovSw <= lay.ovCw + 1, '가로 넘침 ' + JSON.stringify(lay))
       must(JSON.stringify(o.chunks.map((c) => c.t)) === JSON.stringify(['어디까지 왔나', '내가 나설 곳', '최근 만든 것', '이어진 곳']), '덩이 넷 ' + JSON.stringify(o.chunks))
       must(JSON.stringify(o.chunks.map((c) => c.src)) === JSON.stringify(['state.md', '세션 · todo.md', '지난 7일 · 이 폴더의 봇이 쓴 파일', '연결 지도']) && o.chunks.every((c) => c.ask === '이 부분 묻기' && !c.sel), '출처 · [이 부분 묻기] ' + JSON.stringify(o.chunks))
@@ -286,7 +286,7 @@ export async function overviewPage({ br, check, port = 7489, shots = '' }) {
     await check('O12 문서 칸 html 안 상대 링크 — 파일 링크(새 창 표시 포함)는 그 파일을 문서 칸 탭으로 · «← 볼트 홈»(../../index.html) 도 · 거기서 다시 폴더로 · 새 창 안 뜸 · 바깥 주소는 그대로 · 받기 주소엔 스크립트 없음 · 폰도', async () => {
       const enc = (p) => p.split('/').map(encodeURIComponent).join('/')
       writeFileSync(join(abs, 'index.html'), `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>대시보드</title></head><body><h1 id="b">폴더 대시보드 시험</h1><a id="f" href="${enc('01_기획/기획안.md')}" target="_blank">기획안</a> <a id="home" href="../../index.html">← 볼트 홈</a> <a id="ext" href="https://example.invalid/" target="_blank">바깥</a> <a id="auto" href="auto.html">저절로</a></body></html>`)
-      writeFileSync(join(abs, 'auto.html'), `<!doctype html><html><head><meta charset="utf-8"></head><body><h1 id="a">저절로 시험</h1><script>setTimeout(function(){parent.postMessage({fb:'open',href:'readme.md'},'*')},300)</script></body></html>`)
+      writeFileSync(join(abs, 'auto.html'), `<!doctype html><html><head><meta charset="utf-8"></head><body><h1 id="a">저절로 시험</h1><script>setTimeout(function(){parent.postMessage({fb:'open',href:'todo.md'},'*')},300)</script></body></html>`)
       writeFileSync(join(root, 'index.html'), `<!doctype html><html><head><meta charset="utf-8"></head><body><h1 id="v">볼트 홈 시험</h1><a id="back" href="${enc(REL + '/index.html')}">강의 폴더</a></body></html>`)
       const rawOf = (q) => fetch(`${base}/api/bots/${bot.id}/raw?rel=index.html${q}`).then((r) => r.text())
       const [plain, nav] = await Promise.all([rawOf(''), rawOf('&nav=1')])
@@ -321,7 +321,7 @@ export async function overviewPage({ br, check, port = 7489, shots = '' }) {
         await frameOf().locator('#auto').click()
         await until(async () => (await docState()).title === 'auto.html', '«저절로» 링크 → auto.html')
         await frameOf().locator('#a').waitFor({ timeout: 4000 }); await wait(900)
-        must(!(await docState()).tabs.includes('readme.md'), '틀 속 스크립트가 혼자 readme.md 탭을 열었다')
+        must(!(await docState()).tabs.includes('todo.md'), '틀 속 스크립트가 혼자 todo.md 탭을 열었다')
         must(!derrs.length, '화면 오류 ' + derrs.join(' | '))
       } finally { await d.close() }
       const ctx = await br.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true })

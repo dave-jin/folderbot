@@ -82,19 +82,20 @@ export async function rightPanel({ br, check, port = 7485, shots = '' }) {
       await until(async () => (await ovText()).includes(GOAL), '목표 줄이 안 따라온다 · ' + await ovText(), 8000)
     })
 
-    await check('R3 데스크톱 — 위에서부터 개요 · 할 일 · 파일 · 도구 막대 · 옛 절과 높이 손잡이가 없다 · 가로 넘침 없음', async () => {
+    await check('R3 데스크톱 — 위에서부터 개요 · 할 일 · 도구 막대, 파일은 왼쪽 고른 폴더 바로 아래 · 높이 손잡이가 없다 · 가로 넘침 없음', async () => {
       const o = await pg.evaluate(() => {
         const p = document.querySelector('.panel'); const top = (s) => p.querySelector(s)?.getBoundingClientRect().top ?? -1
-        const og = p.querySelector('.ovw .og'); const lh = og ? parseFloat(getComputedStyle(og).lineHeight) : 0
-        return { ov: top('.ovw'), todo: top('.sec.tclamp'), files: top(':scope > .sec.grow'), bar: top('.ptools'), barB: p.querySelector('.ptools')?.getBoundingClientRect().bottom ?? 0, pB: p.getBoundingClientRect().bottom,
-          sech: [...p.querySelectorAll('.sech')].map((e) => (e.querySelector('span')?.textContent ?? '').trim()), divyCursor: [...p.querySelectorAll('.divy')].map((d) => getComputedStyle(d).cursor), fixStyle: p.querySelectorAll('.sec[style*="height"]:not([style*="max-height"])').length,
+        const og = p.querySelector('.ovw .og'); const lh = og ? parseFloat(getComputedStyle(og).lineHeight) : 0; const rf = document.querySelector('.side.left .rfiles')
+        return { ov: top('.ovw'), todo: top('.tdwrap'), bar: top('.ptools'), barB: p.querySelector('.ptools')?.getBoundingClientRect().bottom ?? 0, pB: p.getBoundingClientRect().bottom,
+          sech: [...p.querySelectorAll('.sech')].map((e) => (e.querySelector('span')?.textContent ?? '').trim()), under: !!rf?.previousElementSibling?.matches('.brow.on, :has(.brow.on)'), tree: !!rf?.querySelector('.trow'), divyCursor: [...p.querySelectorAll('.divy')].map((d) => getComputedStyle(d).cursor),
           text: (p.querySelector('.ovw')?.textContent ?? '').replace(/\s+/g, ' '), ogLines: og && lh ? Math.round(og.getBoundingClientRect().height / lh) : 0, bar2: [...p.querySelectorAll('.ptools .tb')].map((b) => (b.textContent ?? '').trim() || b.getAttribute('aria-label')),
           sw: p.scrollWidth, cw: p.clientWidth, docSw: document.documentElement.scrollWidth, vw: innerWidth }
       })
-      must(o.ov > 0 && o.ov < o.todo && o.todo < o.files && o.files < o.bar, '순서 ' + JSON.stringify(o))
+      must(o.ov > 0 && o.ov < o.todo && o.todo < o.bar, '순서 ' + JSON.stringify(o))
+      must(o.under && o.tree, '파일이 고른 폴더 바로 아래에 없다 ' + JSON.stringify(o))
       must(Math.abs(o.barB - o.pB) <= 1, '도구 막대가 패널 바닥에 안 붙었다 ' + JSON.stringify({ barB: o.barB, pB: o.pB }))
-      must(JSON.stringify(o.sech) === JSON.stringify(['할 일', '파일']), '절 머리가 할 일 · 파일 둘이 아니다 ' + JSON.stringify(o.sech))
-      must(o.divyCursor.every((c) => c !== 'row-resize') && o.fixStyle === 0, '높이 손잡이·고정 높이가 남았다 ' + JSON.stringify(o))
+      must(JSON.stringify(o.sech) === JSON.stringify(['할 일']), '이 칸의 절 머리는 할 일 하나 ' + JSON.stringify(o.sech))
+      must(o.divyCursor.every((c) => c !== 'row-resize'), '높이 손잡이가 남았다 ' + JSON.stringify(o))
       must(o.text.includes('개요') && o.text.includes(GOAL) && /내가 나설 곳 1/.test(o.text) && /제안 1/.test(o.text) && /마감/.test(o.text) && /state\.md · todo\.md · \d+\/\d+ \d\d:\d\d/.test(o.text), '개요 글 ' + JSON.stringify(o.text))
       must(o.ogLines >= 1 && o.ogLines <= 3, '목표 줄이 세 줄을 넘는다 ' + o.ogLines)
       must(JSON.stringify(o.bar2) === JSON.stringify(['루틴 1', '명령 · 스킬', '이 봇']), '도구 막대 ' + JSON.stringify(o.bar2))
@@ -102,36 +103,20 @@ export async function rightPanel({ br, check, port = 7485, shots = '' }) {
       if (shots) await pg.screenshot({ path: join(shots, 'rp-3-평소-desktop.png') })
     })
 
-    await check('R4 할 일이 많으면 칸이 패널의 45% 를 넘지 않고 «＋N 더» · 누르면 펼쳐지고 «접기» · 파일 칸은 160px 이상', async () => {
-      writeFileSync(join(abs, 'todo.md'), Array.from({ length: 22 }, (_, i) => `- [ ] 할 일 ${String(i + 1).padStart(2, '0')}: 설명${i === 0 ? ' 📅 2026-11-21' : ''}`).join('\n') + '\n- [ ] 화면 캡처 정리 <!-- bot:proposed 2026-11-13 -->\n')
-      await pg.waitForSelector('.panel .tmore', { timeout: 6000 }); await wait(400)
-      const geo = () => pg.evaluate(() => {
-        const p = document.querySelector('.panel').getBoundingClientRect(); const sec = document.querySelector('.panel .sec.tclamp'); const r = sec.getBoundingClientRect(); const body = sec.querySelector(':scope > .secb').getBoundingClientRect()
-        const rows = [...sec.querySelectorAll('.todo:not(.addbtn):not(.add), .tprop')]; const hid = rows.filter((x) => x.getBoundingClientRect().bottom > body.bottom + 1).length
-        const f = document.querySelector('.panel > .sec.grow').getBoundingClientRect()
-        return { ph: Math.round(p.height), sh: Math.round(r.height), rows: rows.length, hid, more: sec.querySelector('.tmore')?.textContent ?? null, less: !!sec.querySelector('.tless'), fh: Math.round(f.height), barB: Math.round(document.querySelector('.panel .ptools').getBoundingClientRect().bottom), pB: Math.round(p.bottom), scroll: getComputedStyle(sec.querySelector(':scope > .secb')).overflowY }
-      })
-      const a = await geo()
-      must(a.sh <= Math.round(a.ph * 0.45) + 1 && a.sh > 96, '접힌 칸 높이 ' + JSON.stringify(a))
-      must(a.hid > 0 && a.more === `＋${a.hid} 더`, '«＋N 더» 의 N 이 가려진 줄 수와 다르다 ' + JSON.stringify(a))
-      must(a.fh >= 160 && a.barB <= a.pB + 1, '파일 칸·도구 막대 ' + JSON.stringify(a))
+    const list = () => pg.evaluate(() => { const b = document.querySelector('.panel .tdwrap'), p = document.querySelector('.panel').getBoundingClientRect(), bar = document.querySelector('.panel .ptools').getBoundingClientRect(); return { rows: b.querySelectorAll('.todo:not(.addbtn):not(.add), .tprop').length, over: b.scrollHeight - b.clientHeight, barB: Math.round(bar.bottom), pB: Math.round(p.bottom), botB: Math.round(b.getBoundingClientRect().bottom), barT: Math.round(bar.top) } })
+    await check('R4 할 일이 많으면 칸 안에서 굴러 끝까지 보인다 · 도구 막대는 바닥에 그대로', async () => {
+      writeFileSync(join(abs, 'todo.md'), Array.from({ length: 40 }, (_, i) => `- [ ] 할 일 ${String(i + 1).padStart(2, '0')}: 설명${i === 0 ? ' 📅 2026-11-21' : ''}`).join('\n') + '\n- [ ] 화면 캡처 정리 <!-- bot:proposed 2026-11-13 -->\n')
+      await until(async () => (await list()).rows >= 40, '할 일이 안 따라온다 ' + JSON.stringify(await list())); await wait(300)
+      const a = await list(); must(a.over > 0 && Math.abs(a.barB - a.pB) <= 1 && a.botB <= a.barT + 1, '많을 때 ' + JSON.stringify(a))
       if (shots) await pg.screenshot({ path: join(shots, 'rp-4-할일-많음-desktop.png') })
-      await pg.click('.panel .tmore'); await pg.waitForSelector('.panel .tless', { timeout: 3000 }); await wait(400)
-      const b = await geo()
-      must(b.more === null && b.less && b.sh > a.sh && b.fh >= 159 && b.barB <= b.pB + 1 && b.scroll !== 'hidden', '펼친 칸 ' + JSON.stringify(b))
-      if (shots) await pg.screenshot({ path: join(shots, 'rp-4-할일-펼침-desktop.png') })
-      // 펼친 것은 기억한다 — 새로 열어도 펼친 채
-      await pg.reload(); await pg.waitForSelector('.panel .tless', { timeout: 8000 })
-      await pg.click('.panel .tless'); await pg.waitForSelector('.panel .tmore', { timeout: 3000 }); await wait(300)
-      const c = await geo(); must(c.sh <= Math.round(c.ph * 0.45) + 1 && c.more === `＋${c.hid} 더`, '다시 접은 칸 ' + JSON.stringify(c))
+      const seen = await pg.evaluate(() => { const b = document.querySelector('.panel .tdwrap'); b.scrollTop = b.scrollHeight; const r = [...b.querySelectorAll('.ttx')].find((e) => e.textContent === '할 일 40')?.getBoundingClientRect(), q = b.getBoundingClientRect(); const ok = !!r && r.top >= q.top && r.bottom <= q.bottom + 1; b.scrollTop = 0; return ok })
+      must(seen, '끝까지 굴려도 마지막 할 일이 안 보인다')
     })
 
-    await check('R5 할 일이 적으면 칸이 내용만큼이고 «＋N 더» 가 없다', async () => {
+    await check('R5 할 일이 적으면 구르지 않는다', async () => {
       writeFileSync(join(abs, 'todo.md'), '- [ ] PRD v1.0 확정: 답 받기 📅 2026-11-21\n- [ ] 가격표 확정\n- [ ] 화면 캡처 정리 <!-- bot:proposed 2026-11-13 -->\n')
-      await until(async () => !(await pg.$('.panel .tmore')), '«＋N 더» 가 안 사라진다')
-      await wait(300)
-      const a = await pg.evaluate(() => { const p = document.querySelector('.panel').getBoundingClientRect(); const sec = document.querySelector('.panel .sec.tclamp'); const body = sec.querySelector(':scope > .secb'); return { ph: p.height, sh: sec.getBoundingClientRect().height, fit: body.scrollHeight <= body.clientHeight + 1, less: !!sec.querySelector('.tless'), cut: sec.classList.contains('cut') } })
-      must(a.fit && !a.less && !a.cut && a.sh < a.ph * 0.45, '적을 때 ' + JSON.stringify(a))
+      await until(async () => (await list()).rows <= 4, '할 일이 안 따라온다'); await wait(300)
+      const a = await list(); must(a.over <= 1 && Math.abs(a.barB - a.pB) <= 1, '적을 때 ' + JSON.stringify(a))
     })
 
     await check('R6 도구 막대 — 루틴 · 명령·스킬 · ⋯ 가 뜬다 · 같은 단추 · ⎋ · 바깥으로 닫힌다 · 루틴 줄을 누르면 그 루틴 창', async () => {
@@ -193,7 +178,7 @@ export async function rightPanel({ br, check, port = 7485, shots = '' }) {
         const f = await ph.evaluate(() => {
           const p = document.querySelector('.panel'); const top = (s) => p.querySelector(s)?.getBoundingClientRect().top ?? -1; const tab = document.querySelector('.tabbar').getBoundingClientRect()
           const tbs = [...p.querySelectorAll('.ptools .tb')].map((b) => { const r = b.getBoundingClientRect(); return { t: (b.textContent ?? '').trim() || b.getAttribute('aria-label'), w: Math.round(r.width), h: Math.round(r.height), b: Math.round(r.bottom) } })
-          return { ttl: p.querySelector('.hdr .ttl')?.textContent, ov: top('.ovw'), files: top(':scope > .sec.grow'), bar: top('.ptools'), todo: !!p.querySelector('.sec.tclamp, .todo'), tbs, tabT: Math.round(tab.top), sw: document.documentElement.scrollWidth, vw: innerWidth, tree: !!p.querySelector('.trow') }
+          return { ttl: p.querySelector('.hdr .ttl')?.textContent, ov: top('.ovw'), files: top(':scope > .sec.grow'), bar: top('.ptools'), todo: !!p.querySelector('.todo'), tbs, tabT: Math.round(tab.top), sw: document.documentElement.scrollWidth, vw: innerWidth, tree: !!p.querySelector('.trow') }
         })
         must(f.ttl === '폴더' && f.ov > 0 && f.ov < f.files && f.files < f.bar && f.tree && !f.todo, '폴더 탭 순서 ' + JSON.stringify(f))
         must(JSON.stringify(f.tbs.map((x) => x.t)) === JSON.stringify(['루틴 1', '이 봇']), '폰 도구 막대(명령 · 스킬은 9/23 결정대로 뺀다) ' + JSON.stringify(f.tbs))
@@ -210,8 +195,8 @@ export async function rightPanel({ br, check, port = 7485, shots = '' }) {
         await ph.click('.spop.rtpop .kv:has-text("아침 정리")'); await ph.waitForSelector('.modal.rted', { timeout: 4000 }); await wait(300)
         await ph.evaluate(() => { const c = [...document.querySelectorAll('.modal.rted .modal-f button')].find((x) => /취소/.test(x.textContent ?? '')); c?.click() }); await wait(400)
         await ph.click('.tabbar [data-tab="todo"]'); await wait(600)
-        const t = await ph.evaluate(() => { const p = document.querySelector('.panel'); return { ttl: p.querySelector('.hdr .ttl')?.textContent, ov: !!p.querySelector('.ovw'), bar: !!p.querySelector('.ptools'), more: !!p.querySelector('.tmore, .tless'), todo: !!p.querySelector('.todo') } })
-        must(t.ttl === '할 일' && !t.ov && !t.bar && !t.more && t.todo, '할 일 탭 ' + JSON.stringify(t))
+        const t = await ph.evaluate(() => { const p = document.querySelector('.panel'); return { ttl: p.querySelector('.hdr .ttl')?.textContent, ov: !!p.querySelector('.ovw'), bar: !!p.querySelector('.ptools'), todo: !!p.querySelector('.todo') } })
+        must(t.ttl === '할 일' && !t.ov && !t.bar && t.todo, '할 일 탭 ' + JSON.stringify(t))
         if (shots) await ph.screenshot({ path: join(shots, 'rp-8-할일-phone.png') })
         must(!errs.length, '화면 오류 ' + errs.join(' | '))
       } finally { await ctx.close() }

@@ -89,7 +89,7 @@ for (const [id, label] of tabs) {
   /* 문서 화면은 **문서를 실제로 열어야** 아래 줄(`.dfoot`)이 생긴다 — 빈 화면만 찍으면 여백 버그가 안 보인다 */
   if (id === 'doc' && !(await pg.$('.dfoot'))) {
     const back = await pg.$('.tabbar [data-tab="files"]')
-    if (back) { await back.click(); await wait(700); const f = await pg.$('.panel .secb button.trow:not(.dir)'); if (f) { await f.click(); await wait(1400) } }
+    if (back) { await back.click(); await wait(700); const f = await pg.$('.secb button.trow:not(.dir)'); if (f) { await f.click(); await wait(1400) } }
     await pg.click(sel); await wait(900)
   }
   /**

@@ -2,7 +2,9 @@ import { startFocus } from './Focus'
 import { pickColor } from './ColorPick'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { DocTodoList } from './DocTodos'
+import { DocRowView, DocTodoList, TaskMeta, useDocRows } from './DocTodos'
+import { dayGroups, isDated, type DatedItem } from '../core/tasks'
+import { book, drag as held, lift, useDrop } from './TimeGrid'
 import { TodoExtras, emptyPending, fileB64, flushPending, type Pending } from './TodoExtras'
 import { useEsc } from './esc'
 import type { AgentDef, Bot, HarnessDetail, HarnessItem, SessionInfo, TodoItem } from '../core/types'
@@ -11,7 +13,7 @@ import { copyFiles } from './fileCopy'
 import { copyIntent } from '../core/copyIntent'
 import { api } from './api'
 import { DONE_PEEK, isDoneSection, orderItems, orderSections, peekDone, staleProposal } from '../core/todo'
-import { dueChipOf, dueText, quickDues, splitDue, bareDayAsk } from '../core/due'
+import { dueChipOf, dueText, quickDues, splitDue, bareDayAsk, ymd } from '../core/due'
 import { sessionUnread } from '../core/unread'
 import type { Overview } from '../core/overview'
 import { ACT_COLOR, ACT_ICON, ACT_LABEL, LONG, actOf, buzz, slotOf, useSwipeCfg, type SwipeAct } from './swipe'
@@ -36,7 +38,6 @@ interface Node { name: string; rel: string; dir: boolean; mtime: number; size?: 
 /** 도구 막대가 여는 것 — 루틴 · 명령·스킬 · ⋯(이 봇) */
 type ToolPop = { k: 'rt' | 'cmd' | 'more'; at: Anchor }
 /** 할 일 칸은 접힌 채로 패널 높이의 이만큼까지만 쓴다 — 넘치면 «＋N 더» */
-const TODO_CAP = 0.45
 
 /**
  * 오른쪽 패널 — «이 폴더에서»: 개요 · 할 일(Inbox) · 파일(실제 트리) + 도구 막대(루틴 · 명령·스킬 · ⋯).
@@ -47,7 +48,10 @@ const TODO_CAP = 0.45
  *    이제 할 일 칸은 내용만큼, 최대 패널의 45% 까지 쓰고 잘리면 «＋N 더» 로 말한다. 파일 칸이 남는 높이를 쓴다.
  * 🔴 **드물게 쓰는 것은 아래 도구 막대로** — 종전의 «명령 · 스킬» 절 · «루틴» 절 · 발의 «이 봇» 줄. 누르면 그 내용이 뜬다.
  */
-export function Panel({ bot, sessions, sessionId, go, onOverview, onOpenFile, onTalk, onTodo, onAttach, onStartAt, touched, filesTick, onCollapse, say, refresh, activeDoc, focusSec, phone, onBack, only }: { bot: Bot; sessions: SessionInfo[]; sessionId?: string; go: (b: string, sid?: string) => void; /** 폴더 개요 한 장을 문서 칸에 연다 */ onOverview?: () => void; onOpenFile: (rel: string, pin?: boolean) => void; onTalk: (t: string) => void; /** TP-5 · 할 일을 채팅 칸으로 불러온다(칩·사진·프롬프트) — 없으면 예전처럼 글로 */ onTodo?: (t: TodoItem) => void; onAttach: (rel: string, dir?: boolean) => void; onStartAt: (vaultRel: string, botId?: string) => void; phone?: boolean; onBack?: () => void;
+/** UN · 할 일 칸을 어떻게 볼까 — 목록 · 하루 시간표 · 둘 다 */
+export type TodoLook = 'list' | 'cal' | 'both'
+const LOOKS: { k: TodoLook; icon: Parameters<typeof Icon>[0]['n']; name: string }[] = [{ k: 'list', icon: 'list', name: '목록' }, { k: 'cal', icon: 'cal', name: '시간표' }, { k: 'both', icon: 'both', name: '목록과 시간표' }]
+export function Panel({ look = 'list', setLook, onAll, time, bot, sessions, sessionId, go, onOverview, onOpenFile, onTalk, onTodo, onAttach, onStartAt, touched, filesTick, onCollapse, say, refresh, activeDoc, focusSec, phone, onBack, only }: { look?: TodoLook; setLook?: (k: TodoLook) => void; /** 모든 폴더의 할 일로 */ onAll?: () => void; /** 하루 시간표 — 볼 때만 만든다 */ time?: () => React.ReactNode; bot: Bot; sessions: SessionInfo[]; sessionId?: string; go: (b: string, sid?: string) => void; /** 폴더 개요 한 장을 문서 칸에 연다 */ onOverview?: () => void; onOpenFile: (rel: string, pin?: boolean) => void; onTalk: (t: string) => void; /** TP-5 · 할 일을 채팅 칸으로 불러온다(칩·사진·프롬프트) — 없으면 예전처럼 글로 */ onTodo?: (t: TodoItem) => void; onAttach: (rel: string, dir?: boolean) => void; onStartAt: (vaultRel: string, botId?: string) => void; phone?: boolean; onBack?: () => void;
   /**
    * AD · **폰의 「할 일」 탭과 「폴더」 탭은 다른 화면이다** (2026-09-23 Dave: *«투두랑 폴더를 클릭했을 때 사실상
    * 똑같은 메뉴가 나오는데 그러면 의미가 없잖아»*). `only` 를 주면 그 화면만 보인다 —
@@ -72,20 +76,26 @@ export function Panel({ bot, sessions, sessionId, go, onOverview, onOpenFile, on
   const rtBad = bot.routines.some((r) => r.lastError && r.enabled !== false)
   const unreadAny = sessions.some((x) => sessionUnread(x.lastReplyAt, x.readAt))
   const readAll = async () => { const r = await api<{ read: number }>(`/bots/${bot.id}/read-all`, { body: {} }); say(r.read ? `${r.read}개 세션을 읽음으로 했어요` : '안 읽은 세션이 없어요') }
-  return <div className="col side panel" style={{ width: '100%' }}>
-    <div className="hdr">{phone ? <button className="rb glassb" onClick={onBack} title="봇 목록"><Icon n="list" size={20} /></button> : null}<span className="ttl">{only === 'todo' ? '할 일' : only === 'files' ? '폴더' : bot.orchestrator ? '이 볼트에서' : '이 폴더에서'}</span><span className="sp" />{!phone ? <div className="acts"><button className="ib on" onClick={onCollapse} title="패널 접기 (⌘⇧B)"><Icon n="panelr" size={14} /></button></div> : null}</div>
+  /** UN · 맥의 폴더 화면 — 파일은 왼쪽 폴더 아래(`RailFiles`)로 갔고, 이 칸은 할 일만 맡는다 */
+  const split = !only && !bot.orchestrator && !!setLook, showList = !split || look !== 'cal', showTime = split && look !== 'list'
+  const docs = useDocRows(bot.id, !bot.orchestrator && only !== 'files')
+  const back = useDrop((t) => book.unplace?.(t), (t) => showTime && t.at !== undefined && !t.done)
+  return <div className={`col side panel ${split ? `lk-${look}` : ''}`} style={{ width: '100%' }}>
+    <div className="hdr">{phone ? <button className="rb glassb" onClick={onBack} title="봇 목록"><Icon n="list" size={20} /></button> : null}{split ? <div className="lk-t"><b>이 폴더</b><button onClick={onAll} title="모든 폴더의 할 일 보기">전체</button></div> : <span className="ttl">{only === 'todo' ? '할 일' : only === 'files' ? '폴더' : bot.orchestrator ? '이 볼트에서' : '이 폴더에서'}</span>}<span className="sp" />
+      {split ? <div className="lkseg" role="group" aria-label="할 일 보기">{LOOKS.map((l) => <button key={l.k} className={`ib ${look === l.k ? 'on' : ''}`} data-look={l.k} aria-pressed={look === l.k} aria-label={l.name} title={l.name} onClick={() => setLook?.(l.k)}><Icon n={l.icon} size={14} /></button>)}</div> : null}
+      {!phone ? <div className="acts"><button className="ib on" onClick={onCollapse} title="패널 접기 (⌘⇧B)"><Icon n="panelr" size={14} /></button></div> : null}</div>
     {/* 개요 — 이 폴더가 어디까지 왔나. 오케스트레이터(«이 볼트에서»)는 자리를 비운다(볼트 요약을 둘지는 미정) · 폰 「할 일」 탭에는 없다 */}
-    {!bot.orchestrator && only !== 'todo' ? <OverviewCard bot={bot} sessions={sessions} todos={todos} filesTick={filesTick} onPage={onOverview} onOpenFile={onOpenFile} onTalk={onTalk} go={go} showTodo={() => setOpen((o) => ({ ...o, todo: true }))} /> : null}
+    {!bot.orchestrator && only !== 'todo' && (!split || look === 'list') ? <OverviewCard bot={bot} sessions={sessions} todos={todos} filesTick={filesTick} onPage={onOverview} onOpenFile={onOpenFile} onTalk={onTalk} go={go} showTodo={() => setOpen((o) => ({ ...o, todo: true }))} /> : null}
     {/* ON · 오케스트레이터 «작업» — 내 답을 기다림 · 지금 도는 일 · 오늘 끝남 + 지난 주제(2026-12-03 Dave «가안»). 폰은 대화 위 «작업» 칩이 같은 목록을 시트로 연다 */}
     {bot.orchestrator && !only ? <div className="sec orchsec"><GoCtx.Provider value={go}><OrchTasks fromSid={sessionId} extra={<OrchTopics bot={bot} sessions={sessions} sessionId={sessionId} go={go} say={say} />} /></GoCtx.Provider></div> : null}
     {/* 할 일 / Inbox — `only='todo'` 면 이 절 하나가 화면을 다 쓴다. 그 밖에는 내용만큼(최대 45%) · 잘리면 «＋N 더» */}
-    {only === 'files' ? null : <ClampSec clamp={!only && secOn('todo')} all={!!open.todoAll} setAll={(v) => setOpen((o) => ({ ...o, todoAll: v }))} grow={only === 'todo'}>
-      {bot.orchestrator ? <InboxSec open={secOn('todo')} tog={() => tog('todo')} onSend={onTalk} /> : <TodoSec bot={bot} items={todos} loading={!s.todos[bot.id]} open={secOn('todo')} tog={() => tog('todo')} onDelegate={(t) => (onTodo ? onTodo(t) : onTalk(`${t.title}${t.desc ? ` — ${t.desc}` : ''}`))} onOpenFile={onOpenFile} reload={() => loadTodo(bot.id)} phone={phone} onFocus={phone || s.focus ? undefined : (t) => void startFocus(bot, t, go, say)} />}
-      {!bot.orchestrator && secOn('todo') ? <DocTodoList bot={bot} phone={phone} onOpen={onOpenFile} say={say} /> : null}
-    </ClampSec>}
-    {only ? null : <div className="divy" />}
+    {only === 'files' || !showList ? null : <div className={`tdwrap ${back.over ? 'over' : ''}`} {...(split ? back.props : {})}><div className="sec grow">
+      {bot.orchestrator ? <InboxSec open={secOn('todo')} tog={() => tog('todo')} onSend={onTalk} /> : <TodoSec bot={bot} docs={split ? docs : undefined} say={say} items={todos} loading={!s.todos[bot.id]} open={secOn('todo')} tog={() => tog('todo')} onDelegate={(t) => (onTodo ? onTodo(t) : onTalk(`${t.title}${t.desc ? ` — ${t.desc}` : ''}`))} onOpenFile={onOpenFile} reload={() => loadTodo(bot.id)} phone={phone} onFocus={phone || s.focus ? undefined : (t) => void startFocus(bot, t, go, say)} />}
+      {!bot.orchestrator && secOn('todo') ? <DocTodoList bot={bot} phone={phone} loose={split} rows={docs} onOpen={onOpenFile} say={say} /> : null}
+    </div>{back.over ? <div className="tk-dz">여기에 놓으면 시간을 빼요</div> : null}</div>}
+    {showTime ? time?.() : null}
     {/* 파일 — 남는 높이를 다 쓴다 */}
-    {only === 'todo' ? null : <div className="sec grow">
+    {only !== 'files' ? null : <div className="sec grow">
       <Tree bot={bot} phone={phone} open={secOn('files')} tog={() => tog('files')} onOpen={onOpenFile} onAttach={onAttach} onStartAt={onStartAt} touched={touched} tick={filesTick} say={say} active={activeDoc} />
     </div>}
     {/**
@@ -165,44 +175,6 @@ const p2 = (x: number) => String(x).padStart(2, '0')
 const stamp = (t: number): string => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${p2(d.getHours())}:${p2(d.getMinutes())}` }
 
 /**
- * 잘린 칸은 잘렸다고 말한다 — 할 일 칸의 틀 (2026-11-13 Dave 카드 · 11/12 리뷰 «311px 중 92px 만 보이는데 표시가 없다»).
- *
- * 접힌 채로는 내용만큼, 최대 패널 높이의 45% 까지. 넘치면 아래를 흐리고 «＋N 더» 를 세운다(N = 가려진 할 일 줄 수).
- * 누르면 칸이 펼쳐져 파일 칸의 최소 높이만 남기고 다 쓰고(그래도 넘치면 칸 안에서 스크롤), «접기» 가 선다. 펼친 것은 봇마다 기억한다.
- * ⚠ 높이는 px 로 잰다 — `max-height:45%` 는 부모 높이가 «정해진 값» 일 때만 듣는데 패널은 늘어나는 칸이다.
- */
-function ClampSec({ clamp, all, setAll, grow, children }: { clamp: boolean; all: boolean; setAll: (v: boolean) => void; grow?: boolean; children: React.ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null)
-  const [cap, setCap] = useState(0)
-  const [cut, setCut] = useState<{ over: boolean; n: number }>({ over: false, n: 0 })
-  useEffect(() => {
-    if (!clamp) { setCut({ over: false, n: 0 }); return }
-    const el = ref.current; const panel = el?.closest('.panel') as HTMLElement | null; if (!el || !panel) return
-    const measure = () => {
-      const c = Math.max(96, Math.round(panel.getBoundingClientRect().height * TODO_CAP)); setCap(c)
-      const body = el.querySelector(':scope > .secb') as HTMLElement | null; if (!body) { setCut({ over: false, n: 0 }); return }
-      // 펼친 채로는 «접으면 잘리나»(= 접기 단추를 세울지)를, 접힌 채로는 «지금 잘렸나» 를 본다 — 창이 낮으면 45% 보다 덜 받을 수도 있다
-      if (all) { const head = body.getBoundingClientRect().top - el.getBoundingClientRect().top; setCut({ over: head + body.scrollHeight > c + 1, n: 0 }); return }
-      body.scrollTop = 0
-      if (body.scrollHeight <= body.clientHeight + 1) { setCut({ over: false, n: 0 }); return }
-      const edge = body.getBoundingClientRect().bottom
-      let n = 0; body.querySelectorAll('.todo:not(.addbtn):not(.add), .tprop').forEach((r) => { if (r.getBoundingClientRect().bottom > edge + 1) n++ })
-      setCut((p) => (p.over && p.n === n ? p : { over: true, n }))
-    }
-    measure()
-    const ro = new ResizeObserver(measure); ro.observe(panel); ro.observe(el)
-    const mo = new MutationObserver(measure); mo.observe(el, { childList: true, subtree: true, characterData: true })
-    return () => { ro.disconnect(); mo.disconnect() }
-  }, [clamp, all])
-  const folded = clamp && cut.over && !all
-  return <div ref={ref} className={`sec ${grow ? 'grow' : 'tclamp'} ${folded ? 'cut' : ''} ${clamp && all ? 'all' : ''}`} style={clamp && !all && cap ? { maxHeight: cap } : undefined}>
-    {children}
-    {folded ? <button className="tmore" onClick={() => setAll(true)}>{cut.n ? `＋${cut.n} 더` : '더 보기'}</button> : null}
-    {clamp && all && cut.over ? <button className="tless" onClick={() => setAll(false)}>접기</button> : null}
-  </div>
-}
-
-/**
  * 명령 · 스킬 (V25 · 2026-09-13 Dave 승인) — «이 폴더에서 실제로 쓸 수 있는 것». 도구 막대의 단추가 연다(2026-11-14).
  *
  * 🔴 **폴더별 하네스의 집은 여기다.** 설정에도 같은 내용의 표가 있지만 그건 전체를 훑는 용도고,
@@ -264,7 +236,7 @@ export function Elapsed({ from }: { from?: number }) {
  * · 체크하면 «완료» 절 끝으로 내려가고(파일에서도), 끌면 그 줄이 파일에서 옮겨진다.
  * · 「todo.md」 버튼으로 원문을 열어 자유롭게 고칠 수 있다 — 저장하면 이 패널이 따라온다(파일 감시).
  */
-function TodoSec({ bot, items, loading = false, open, tog, onDelegate, onOpenFile, reload, phone, onFocus }: { /** FT · 25분 집중 시작(데스크톱만 · 타이머가 돌면 없다) */ onFocus?: (t: TodoItem) => void; bot: Bot; items: TodoItem[]; /** CF ③ · 아직 못 받았다 — «없다» 와 «아직 모른다» 를 가른다 */ loading?: boolean; open: boolean; tog: () => void; onDelegate: (t: TodoItem) => void; onOpenFile: (rel: string) => void; reload: () => Promise<void>; phone?: boolean }) {
+function TodoSec({ bot, items, docs, say, loading = false, open, tog, onDelegate, onOpenFile, reload, phone, onFocus }: { /** FT · 25분 집중 시작(데스크톱만 · 타이머가 돌면 없다) */ onFocus?: (t: TodoItem) => void; bot: Bot; items: TodoItem[]; /** UN · 맥의 할 일 칸 — 주면 날짜 있는 일(문서에 적은 일까지)을 오늘 · 이번 주 · 그 뒤로 묶고, 적는 줄은 칸 바닥에 붙는다 */ docs?: DatedItem[]; say: Say; /** CF ③ · 아직 못 받았다 — «없다» 와 «아직 모른다» 를 가른다 */ loading?: boolean; open: boolean; tog: () => void; onDelegate: (t: TodoItem) => void; onOpenFile: (rel: string) => void; reload: () => Promise<void>; phone?: boolean }) {
   /** TP-7 · 접을 수 있는 끝난 줄 수 — 목록이 바뀔 때마다 다시 센다 */
   const [fold, setFold] = useState<{ dated: number; all: number; past: boolean } | null>(null)
   const doneKey = items.filter((t) => t.done).map((t) => `${t.line}${t.doneAt ?? ''}`).join(',')
@@ -346,7 +318,7 @@ function TodoSec({ bot, items, loading = false, open, tog, onDelegate, onOpenFil
     // AK · 안 끝난 일이 있는 절이 먼저 (차례만 바꾼다 — 파일은 그대로)
     return orderSections([...m.entries()])
   }, [items, qn])
-  const left = items.filter((t) => !t.done && !t.proposed).length
+  const left = items.filter((t) => !t.done && !t.proposed).length + (docs ?? []).filter((x) => !x.t.done).length
   const doneN = items.filter((t) => t.done).length
   // RB · «완료» 절도 펴진 채로 시작한다 — 끝난 일은 마지막 1개만 보이고 나머지는 «더보기» 뒤라 펴 둬도 목록을 덮지 않는다(종전: 9/13 «완료 절은 접힌 채로»). 거르는 동안은 다 편다
   const secOpen = (name: string) => !!qn || (openSecs[name] ?? true)
@@ -489,6 +461,7 @@ function TodoSec({ bot, items, loading = false, open, tog, onDelegate, onOpenFil
    * CK-1 · 마감 칩 — `오늘`(주황) · `N일 지남`(빨강) · `내일`·`D-3`(강조) · 그 뒤 `D-N`/`M/D`. 끝난 일에는 안 단다.
    * 누르면 날짜 고르기(오늘 · 내일 · 이번 주 금 · 다음 주 월 · 날짜 고르기 · 지우기). 폰은 편집 시트에서 고른다.
    */
+  const same = (name: string, i: number) => !i && name.trim() === '할 일'
   const dueBadge = (t: TodoItem, small: boolean) => {
     // 마감이 없으면 칩을 두지 않는다 — 마감 정하기는 손을 올리면 뜨는 오른쪽 도구 칸의 📅 하나로 한다(2026-11-01 Dave «왜 캘린더 아이콘이 두 개야» · 종전엔 제목 옆에 흐린 📅 가 하나 더 떴다)
     if (!t.due || t.done) return null
@@ -529,6 +502,17 @@ function TodoSec({ bot, items, loading = false, open, tog, onDelegate, onOpenFil
       {t.desc ? <span className="mk"><Icon n={isOpen ? 'chevd' : 'chev'} size={9} /></span> : null}
     </div>
 
+  /** UN · 날짜로 묶인 줄. 거르는 동안은 파일의 절 그대로 보인다 */
+  const today = ymd(new Date()), groups = docs && !qn ? dayGroups([...items.map((t) => ({ t })), ...docs], today) : [], up = (t: TodoItem) => !!docs && !qn && isDated(t)
+  const main = secs.find(([n]) => !isDoneSection(n))?.[0] ?? ''
+  /** 끌어 온 줄의 할 날을 바꾼다 — 날짜 없는 자리에 놓으면 빠지고, «오늘» 에 놓으면 오늘이 된다 */
+  const plan = async (t: TodoItem, day: string | null) => {
+    const put = (d: string | null, at: number | null) => api('/today', { body: { act: 'plan', botId: bot.id, line: t.line, title: t.title, day: d, at } })
+    try { await put(day, null); const was = t.at ? Number(t.at.slice(0, 2)) * 60 + Number(t.at.slice(3)) : null; say(day ? '오늘로 옮겼어요' : '날짜를 뺐어요', { label: '되돌리기', run: () => { void put(t.sched ?? null, was).then(reload).catch(() => {}) } }); await reload() }
+    catch (e) { say(errText('할 날을 못 바꿨어요', e)) }
+  }
+  const held1 = () => items.find((x) => x.line === drag)
+
   const row = (t: TodoItem) => {
     const isOpen = openRows.has(t.line)
     if (edit === t.line) return <div key={t.line} className="todo edit">
@@ -553,14 +537,15 @@ function TodoSec({ bot, items, loading = false, open, tog, onDelegate, onOpenFil
     }
     return <div key={t.line}
       className={`todo ${t.done ? 'done' : ''} ${isOpen ? 'on' : ''} ${over === t.line ? 'over' : ''} ${drag === t.line ? 'dragging' : ''}`}
-      draggable={!phone} onDragStart={() => setDrag(t.line)} onDragEnd={() => { setDrag(null); setOver(null) }}
-      onDragOver={(e) => { if (drag === null) return; e.preventDefault(); setOver(t.line) }} onDragLeave={() => setOver((o) => (o === t.line ? null : o))}
-      onDrop={(e) => { e.preventDefault(); void drop(t.line) }}
+      draggable={!phone} onDragStart={(e) => { setDrag(t.line); lift(e, bot.id, t) }} onDragEnd={() => { setDrag(null); setOver(null); held.cur = null }}
+      onDragOver={(e) => { if (drag === null || up(t)) return; e.preventDefault(); setOver(t.line) }} onDragLeave={() => setOver((o) => (o === t.line ? null : o))}
+      onDrop={(e) => { if (up(t)) return; const h = held1(); if (h && up(h)) return; e.preventDefault(); e.stopPropagation(); void drop(t.line) }}
       onDoubleClick={phone ? undefined : () => toggleRow(t)} onClick={phone ? () => toggleRow(t) : undefined}>
       <button className="bx" onClick={(e) => { e.stopPropagation(); void toggle(t) }} aria-label={t.done ? '되돌리기' : '완료'}>{t.done ? <Icon n="check" size={9} /> : null}</button>
       <div className="tdb">
         {/* CK-1 · 마감 칩은 제목 바로 옆 — 오른쪽 끝은 손을 올리면 도구 줄이 덮는 자리라 칩을 누를 수 없다(스모크가 잡았다) */}
         <div className="tt dueln" onClick={(e) => { if (isOpen) { e.stopPropagation(); startEdit(t) } }} title={phone ? '누르면 펼치기' : '더블클릭하면 펼치기'}><span className="ttx">{t.title}</span>{t.by === 'bot' ? <span className="byb" title="봇이 적음"><Icon n="sub" size={10} /></span> : null}{dueBadge(t, false)}{t.ak && !phone ? <span className="akb" title="Akiflow 와 짝 — 제목·설명·완료·마감이 같이 움직여요">Akiflow</span> : null}</div>
+        {docs && !t.done ? <TaskMeta t={t} today={ymd(new Date())} /> : null}
         {isOpen && t.desc ? <div className="dsc" onClick={(e) => { e.stopPropagation(); startEdit(t) }}>{t.desc}</div> : null}
         {/* TP-3 · 펼친 줄 = 사진 · 봇에게 맡길 프롬프트 */}
         {isOpen ? <TodoExtras bot={bot} item={t} onStart={onDelegate} /> : null}
@@ -589,7 +574,7 @@ function TodoSec({ bot, items, loading = false, open, tog, onDelegate, onOpenFil
       </span>
     </button>
     {open && q !== null ? <div className="tfilter"><Icon n="search" size={12} /><input autoFocus placeholder="할 일 거르기…" aria-label="할 일 거르기" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); setQ(null) } }} /><span onClick={() => setQ(null)} style={{ cursor: 'pointer' }} aria-label="거르기 닫기"><Icon n="x" size={11} /></span></div> : null}
-    {open ? <div className="secb" style={{ padding: '0 0 6px' }} onDragOver={(e) => { if (drag !== null) e.preventDefault() }} onDrop={(e) => { e.preventDefault(); void drop(null) }}>
+    {open ? <div className="secb" style={{ padding: '0 0 6px' }} onDragOver={(e) => { if (drag !== null) e.preventDefault() }} onDrop={(e) => { e.preventDefault(); const h = held1(); if (h && up(h)) { setDrag(null); setOver(null); if (h.sched) void plan(h, null); return } void drop(null) }}>
       {/* 🔴 CF ③ (2026-10-19 Dave · 목업 «할 일 칸») — 받는 중에 «할 일이 없어요» 는 틀린 말이다. 받는 중이면 회색 줄 둘, 받았는데 비었을 때만 «없어요» */}
       {qn && items.length && !props.length && !secs.length ? <div className="kv tnohit" style={{ color: 'var(--t3)' }}>«{q?.trim()}» 이 든 할 일이 없어요</div> : null}
       {!items.length ? (loading ? <div className="tskel" role="status" aria-label="할 일을 읽는 중"><div className="skel" style={{ width: '80%' }} /><div className="skel" style={{ width: '64%' }} /></div> : <div className="kv" style={{ color: 'var(--t3)' }}>할 일이 없어요</div>) : null}
@@ -603,9 +588,14 @@ function TodoSec({ bot, items, loading = false, open, tog, onDelegate, onOpenFil
         </div>)}
         {staleN ? <button className="todo addbtn more pstale" onClick={() => setShowStale(!showStale)}><span className="bx ghost" /><span>{showStale ? '7일 지난 제안 접기' : `7일 지난 제안 ${staleN}개 — 접어 뒀어요`}</span></button> : null}
       </div> : null}
-      {secs.map(([name, list]) => <div key={name || '_'}>
-        {name ? <button className="tsec" onClick={() => setOpenSecs({ ...openSecs, [name]: !secOpen(name) })}><Icon n={secOpen(name) ? 'chevd' : 'chev'} size={9} /><span>{name}</span><span className="c">{list.length}</span></button> : null}
-        {secOpen(name) ? <>
+      {groups.map((g) => <div key={g.key} className="tday" data-g={g.key} onDragOver={(e) => { if (drag !== null) e.preventDefault() }} onDrop={(e) => { if (drag === null) return; e.preventDefault(); e.stopPropagation(); const h = held1(); setDrag(null); setOver(null); if (h && g.key === 'today' && h.sched !== today) void plan(h, today) }}>
+        <div className="tsec st day"><span>{g.title}</span><span className="c">{g.rows.length}</span></div>
+        {g.rows.map((x) => (x.rel ? <DocRowView key={`${x.rel}:${x.t.id}`} bot={bot} rel={x.rel} t={x.t} onOpen={onOpenFile} say={say} /> : row(x.t)))}
+      </div>)}
+      {secs.map(([name, all], i) => [name, all.filter((t) => !up(t)), i, all.length] as const).filter(([, l, , n]) => l.length || !n || !groups.length).map(([name, list, i]) => <div key={name || '_'}>
+        {/* UN · 맨 앞 절 이름이 «할 일» 이면 칸 제목과 같은 말이라 한 번만 쓴다 */}
+        {name && (!same(name, i) || groups.length) ? <button className="tsec" onClick={() => setOpenSecs({ ...openSecs, [name]: !secOpen(name) })}><Icon n={secOpen(name) ? 'chevd' : 'chev'} size={9} /><span>{same(name, i) ? '날짜 없음' : name}</span><span className="c">{list.length}</span></button> : null}
+        {secOpen(name) || (same(name, i) && !groups.length) ? <>
           {/* 🔴 AK · 안 끝난 것이 위, 끝난 것은 **최근 몇 개**만 (2026-09-24 Dave). 차례 규칙은 `core/todo` */}
           {orderItems(list).filter((t) => !t.done).map(row)}
           {(() => { const { rows, hidden } = peekDone(list, undefined, !!allDone[name] || !!qn); return <>
@@ -613,15 +603,16 @@ function TodoSec({ bot, items, loading = false, open, tog, onDelegate, onOpenFil
             {hidden ? <button className="todo addbtn more" onClick={() => setAllDone({ ...allDone, [name]: true })}><span className="bx ghost" /><span>끝난 일 {hidden}개 더보기</span></button>
               : allDone[name] && !qn && rows.length > DONE_PEEK ? <button className="todo addbtn more" onClick={() => setAllDone({ ...allDone, [name]: false })}><span className="bx ghost" /><span>끝난 일 접기</span></button> : null}
           </> })()}
-          {addRow(name)}
+          {docs && name === main ? null : addRow(name)}
         </> : null}
       </div>)}
       {/* MA · 할 일이 없거나 «완료» 절만 남은 폴더에도 적을 줄이 있어야 한다 */}
-      {!loading && !qn && !secs.some(([n2]) => !isDoneSection(n2)) ? addRow('') : null}
+      {!docs && !loading && !qn && !secs.some(([n2]) => !isDoneSection(n2)) ? addRow('') : null}
       {undo ? <div className="kv" style={{ color: 'var(--t3)' }}><span className="n">지웠어요</span><button style={{ color: 'var(--t2)' }} onClick={() => void undoRemove()}>되돌리기</button></div> : null}
       {/* TP-7 · 끝난 지 30일 넘은 줄(첫 이전 땐 날짜 없는 끝난 줄도)을 todo-past.md 로 — 지우지 않고 옮긴다. 첫 이전은 사람이 이 단추로 승인한다 */}
       {fold && fold.all > 0 ? <button className="todo addbtn more tfold" onClick={() => void foldNow()}><span className="bx ghost" /><span>끝난 줄 {fold.all}개 todo-past.md 로 옮기기</span></button> : null}
     </div> : null}
+    {docs && open && !loading && !qn ? <div className="tfoot">{addRow(main)}</div> : null}
     {dueMenu ? <Float at={dueMenu.at} onClose={() => setDueMenu(null)} className="menu duem">
       <div className="h">{dueMenu.t.due ? `${dueText(dueMenu.t.due)} 마감` : '마감 정하기'}</div>
       {quickDues().map((q) => <button key={q.label} className={dueMenu.t.due === q.date ? 'on' : ''} onClick={() => void setDue(dueMenu.t, q.date)}><span style={{ flex: 1 }}>{q.label}</span><span className="k">{dueText(q.date)}</span>{dueMenu.t.due === q.date ? <Icon n="check" size={11} /> : null}</button>)}
@@ -699,6 +690,16 @@ function edgeScroll(from: HTMLElement, y: number): void {
   else if (y > r.bottom - EDGE_PX) el.scrollTop += Math.ceil((y - (r.bottom - EDGE_PX)) / 3)
 }
 
+/**
+ * UN · 왼쪽 목록에서 고른 폴더 바로 아래에 서는 파일 (2026-12-26 Dave *«왼쪽에서 폴더를 선택하면 거기에서 파일이 보이는건 아주 좋은 아이디어»*)
+ * 트리는 종전 것 그대로다. 접은 것은 폴더마다 기억하고, 트리를 짚어 달라는 부탁(`focusSec`)이 오면 편다.
+ */
+export function RailFiles({ focusSec, ...p }: Omit<Parameters<typeof Tree>[0], 'open' | 'tog'> & { focusSec?: { sec: string; n: number } | null }) {
+  const k = `fb:rfiles:${p.bot.id}`, [open, setOpen] = useState(() => localStorage.getItem(k) !== '0')
+  const set = (v: boolean) => { setOpen(v); localStorage.setItem(k, v ? '1' : '0') }
+  useEffect(() => { if (focusSec?.sec === 'files') set(true) }, [focusSec?.n]) // eslint-disable-line react-hooks/exhaustive-deps
+  return <div className="rfiles" style={{ '--fc': p.bot.color } as React.CSSProperties}><Tree {...p} open={open} tog={() => set(!open)} /></div>
+}
 function Tree({ bot, phone, open, tog, onOpen, onAttach, onStartAt, touched, tick, say, active }: { bot: Bot; phone?: boolean; open: boolean; tog: () => void; onOpen: (rel: string, pin?: boolean) => void; onAttach: (rel: string, dir?: boolean) => void; onStartAt: (vaultRel: string, botId?: string) => void; touched: string[]; tick?: number; say: Say; active: string | null }) {
   const [dirs, setDirs] = useState<Record<string, Node[]>>({})
   const refRootsRef = useRef<string[]>([])   // 참조 폴더의 봇 기준 rel — loadDir 이 먼저 정의돼서 ref 로 넘긴다

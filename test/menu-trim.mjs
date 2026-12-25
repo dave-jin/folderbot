@@ -30,7 +30,7 @@ const same = (k, got, want) => { const good = JSON.stringify(got) === JSON.strin
 /** 메뉴의 항목 이름 — 오른쪽 단축키 글자(.k)는 뺀다 */
 const names = (pg) => pg.$$eval('.menu button:not(.mb)', (l) => l.map((b) => [...b.querySelectorAll(':scope > span:not(.k)')].map((x) => x.textContent.trim()).join('') || b.textContent.trim()))
 const ctxMenu = async (pg, rel) => {
-  await pg.locator(`.panel .trow[data-rel="${rel}"]`).dispatchEvent('contextmenu', { clientX: 200, clientY: 200, bubbles: true }); await pg.waitForSelector('.menu.ctx'); await wait(150)
+  await pg.locator(`.trow[data-rel="${rel}"]`).dispatchEvent('contextmenu', { clientX: 200, clientY: 200, bubbles: true }); await pg.waitForSelector('.menu.ctx'); await wait(150)
   const r = await names(pg); await pg.keyboard.press('Escape'); if (!(await until(async () => !(await pg.$('.menu.ctx')), 1500))) { await pg.mouse.click(5, 5); await wait(200) }
   return r
 }
@@ -40,16 +40,16 @@ try {
   // ── 데스크톱 ──
   const pg = await br.newPage({ viewport: { width: 1500, height: 900 } }); const errs = []; pg.on('pageerror', (e) => errs.push(e.message))
   await pg.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); window.__clip = []; Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (t) => { window.__clip.push(t) } } }) })
-  await pg.goto(base + `/#bot=${bot.id}`); await pg.waitForSelector('.panel .trow[data-rel="가.md"]', { timeout: 15000 }); await wait(500)
+  await pg.goto(base + `/#bot=${bot.id}`); await pg.waitForSelector('.trow[data-rel="가.md"]', { timeout: 15000 }); await wait(500)
   same('파일', await ctxMenu(pg, '가.md'), FILE)
   same('그림', await ctxMenu(pg, '그림.png'), [...FILE.slice(0, 3), '이미지 복사', ...FILE.slice(3)])
   same('폴더', await ctxMenu(pg, '자료'), DIR)
-  for (const r of ['가.md', '나.txt']) await pg.locator(`.panel .trow[data-rel="${r}"]`).click({ modifiers: ['Meta'] })
+  for (const r of ['가.md', '나.txt']) await pg.locator(`.trow[data-rel="${r}"]`).click({ modifiers: ['Meta'] })
   same('여러 개', await ctxMenu(pg, '가.md'), ['파일 복사 (2개)', '휴지통으로 (2개)'])
-  await pg.locator('.panel .trow[data-rel="나.txt"]').click(); await wait(400)
-  await pg.locator('.panel .trow[data-rel="나.txt"]').dispatchEvent('keydown', { key: 'ç', code: 'KeyC', metaKey: true, altKey: true, bubbles: true }); await wait(300)
+  await pg.locator('.trow[data-rel="나.txt"]').click(); await wait(400)
+  await pg.locator('.trow[data-rel="나.txt"]').dispatchEvent('keydown', { key: 'ç', code: 'KeyC', metaKey: true, altKey: true, bubbles: true }); await wait(300)
   same('⌥⌘C', await pg.evaluate(() => window.__clip), [`${bot.abs}/나.txt`])
-  await pg.locator('.panel .trow[data-rel="가.md"]').click(); await pg.waitForSelector('.docwrap .tocb', { timeout: 8000 }); await wait(400)
+  await pg.locator('.trow[data-rel="가.md"]').click(); await pg.waitForSelector('.docwrap .tocb', { timeout: 8000 }); await wait(400)
   await pg.click('.docwrap .dtb .ib[title="더 보기"]'); await pg.waitForSelector('.menu'); await wait(150)
   same('문서 ⋯', await names(pg), ['첨부로 보내기', 'Finder에서 열기', '탭 고정', 'PDF 로 저장', '글줄 넓게'])
   same('오류', errs, []); await pg.screenshot({ path: 'test/tmp/menu-trim-desk.png' }).catch(() => {}); await pg.close()
@@ -58,10 +58,10 @@ try {
   const ph = await ctx.newPage(); await ph.addInitScript(() => localStorage.setItem('folderbot:token', 'x'))
   await ph.route('**/api/state*', async (r) => { const a = await r.fetch(); const j = await a.json(); if (j.device) j.device.main = false; await r.fulfill({ response: a, json: j }) })
   await ph.goto(base + `/#bot=${bot.id}`); await ph.waitForSelector('.composer', { timeout: 15000 }); await wait(700)
-  await ph.locator('[data-tab="files"]').tap({ timeout: 5000 }); await ph.waitForSelector('.panel .trow[data-rel="가.md"]', { timeout: 8000 }); await wait(400)
+  await ph.locator('[data-tab="files"]').tap({ timeout: 5000 }); await ph.waitForSelector('.trow[data-rel="가.md"]', { timeout: 8000 }); await wait(400)
   same('폰 «모두 접기» 단추가 보인다', await ph.$eval('.panel .sech .ib[title="모두 접기"]', (e) => { const r = e.getBoundingClientRect(); return getComputedStyle(e).opacity === '1' && r.width >= 36 && r.right <= innerWidth }), true)
   // 폰의 파일 · 폴더 메뉴는 줄 끝 ⋯ 시트로 옮겼다(PF) — `test/phone-file-menu.mjs` 가 잰다
-  await ph.locator('.panel .trow[data-rel="가.md"]').tap(); await ph.waitForSelector('.docwrap .dtb .ib[title="더 보기"]', { timeout: 8000 }); await wait(600)
+  await ph.locator('.trow[data-rel="가.md"]').tap(); await ph.waitForSelector('.docwrap .dtb .ib[title="더 보기"]', { timeout: 8000 }); await wait(600)
   await ph.locator('.docwrap .dtb .ib[title="더 보기"]').tap(); await ph.waitForSelector('.menu'); await wait(150)
   same('폰 문서 ⋯', await names(ph), ['목차', '첨부로 보내기', '바깥으로 열기…', '탭 고정', '내용 복사', 'PDF 로 저장'])
   await ctx.close()

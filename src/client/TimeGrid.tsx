@@ -35,6 +35,13 @@ export function GapBtns({ g }: { g: Gap }) {
 // ───────── 끌기 ─────────
 /** 끌고 있는 할 일 — 브라우저는 끄는 동안 dataTransfer 를 못 읽게 해서 여기 적어 둔다 */
 export const drag: { cur: { t: DayTodo; off: number } | null } = { cur: null }
+/** UN · 폴더 화면의 할 일 칸 — 시간표가 떠 있는 동안 목록의 줄을 시간표가 아는 할 일로 바꿔 준다 */
+export const book: { find: ((botId: string, line: number, title: string, rel?: string) => DayTodo | undefined) | null; unplace: ((t: DayTodo) => void) | null } = { find: null, unplace: null }
+/** 목록 줄을 집었다 — 시간표가 없으면 아무 일도 없다 */
+export function lift(e: React.DragEvent, botId: string, t: { line: number; title: string; done: boolean }, rel?: string): void {
+  const x = t.done ? undefined : book.find?.(botId, t.line, t.title, rel); if (!x) return
+  drag.cur = { t: x, off: 0 }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', t.title)
+}
 export function dragProps(t: DayTodo, off = false) {
   return { draggable: !off, onDragStart: (e: React.DragEvent) => { drag.cur = { t, off: 0 }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', t.title) }, onDragEnd: () => { drag.cur = null } }
 }
@@ -77,6 +84,8 @@ export interface TimeGridP {
   near?: Span
   /** 칸을 누르면 옆에 메뉴를 띄운다. 아니면 고르기만 하고 화면이 시트를 연다 */
   menu: boolean
+  /** 이 폴더의 화면이면 그 폴더 — 다른 폴더의 일은 한 발 물러나 보인다 */
+  mine?: string
   /** 일정을 눌렀을 때 그 자리에 작은 설명 — «고른 일» 칸이 없는 화면 */
   evPop?: boolean
   /** 요일 머리 — 한 주일 때 */
@@ -189,11 +198,11 @@ function DayCol({ a, p, win, ppm, ghost, end }: { a: Acts; p: TimeGridP; win: Sp
       const x = q.item, key = x.k === 'e' ? `e:${x.e.id}` : keyOf(x.t), px = Math.max(minPx, (q.to - q.from) * ppm), size = `${px >= (phone ? 52 : 38) ? 'tall' : ''} ${px >= (phone ? 76 : 58) ? 'xl' : ''}`, style = pos(q.from, q.to, q.col, q.cols)
       if (x.k === 'e') return <div key={key} data-kind="e" className={`blk ev ${c.sel === key ? 'on' : ''} ${size}`} style={style} title={`${x.e.title} · ${hm(x.e.from)}–${hm(x.e.to)} · 구글`}><button className="bb" onClick={(e) => open(x, e.currentTarget.parentElement!)}><span className="el">{x.e.title}</span><span className="s el">{hm(x.e.from)}–{hm(x.e.to)}</span></button></div>
       const t = x.t, min = minOf(t)
-      return <div key={key} data-kind="t" data-cal={t.cal} className={`blk ${c.sel === key ? 'on' : ''} ${t.done ? 'fin' : ''} ${size}`} style={style} title={`${t.title} · ${hm(t.at!)}–${hm(t.at! + min)} · ${t.folder}${t.cal ? ` · 캘린더 ${CAL_TEXT[t.cal]}` : ''}`}
+      return <div key={key} data-kind="t" data-cal={t.cal} className={`blk ${c.sel === key ? 'on' : ''} ${t.done ? 'fin' : ''} ${p.mine && t.botId !== p.mine ? 'oth' : ''} ${size}`} style={style} title={`${t.title} · ${hm(t.at!)}–${hm(t.at! + min)} · ${t.folder}${t.cal ? ` · 캘린더 ${CAL_TEXT[t.cal]}` : ''}`}
         draggable={!phone && !t.done} onDragStart={(e) => { if (rzOn.current) { e.preventDefault(); return } drag.cur = { t, off: e.clientY - e.currentTarget.getBoundingClientRect().top }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', t.title) }} onDragEnd={() => { drag.cur = null; end() }}
         onTouchStart={phone && !p.near ? (e) => hold(e, t) : undefined}>
         <label className="hit"><input type="checkbox" className="chk" checked={t.done} onChange={() => a.done(t)} aria-label={`«${t.title}» 끝냄`} /></label>
-        <button className="bb" onClick={(e) => open(x, e.currentTarget.parentElement!)}><span className="el">{plainTitle(t.title)}</span><span className="s el">{hm(t.at!)} · {minText(min)}{many ? '' : ` · ${t.folder}`}</span></button>
+        <button className="bb" onClick={(e) => open(x, e.currentTarget.parentElement!)}><span className="el">{plainTitle(t.title)}</span><span className="s el">{hm(t.at!)} · {minText(min)}{many || p.mine === t.botId ? '' : ` · ${t.folder}`}</span></button>
         {t.cal ? many || q.cols > 1 || t.cal === 'ok' ? <span className={`cs i ${t.cal}`} aria-label={`캘린더 ${CAL_TEXT[t.cal]}`}>{t.cal === 'ok' ? <Icon n="check" size={12} /> : null}</span> : <Cs cal={t.cal} /> : null}
         {phone || t.done ? null : <i className="rz" onPointerDown={(e) => grip(e, t)} title="끌어서 길이 바꾸기" />}
       </div>
@@ -202,7 +211,7 @@ function DayCol({ a, p, win, ppm, ghost, end }: { a: Acts; p: TimeGridP; win: Sp
     {ghost ? <div className={`gh ${ghost.over ? 'over' : ''}`} style={{ top: y(ghost.at), height: Math.max(minPx, ghost.min * ppm) }}>{hm(ghost.at)}{ghost.over ? ' · 겹쳐요' : ''}</div> : null}
     {draft !== null ? <form className="blk new" style={{ top: y(draft) + 1, height: Math.max(30, 30 * ppm) }} onSubmit={(e) => { e.preventDefault(); const v = String(new FormData(e.currentTarget).get('t') ?? '').trim(); setDraft(null); if (v) p.onAdd!(v, d.day, draft) }}><input name="t" autoFocus placeholder={`${hm(draft)} 에 할 일`} aria-label={`${whenText(d.day, draft, a.today)} 에 할 일 적기`} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); setDraft(null) } }} onBlur={(e) => { if (!e.currentTarget.value.trim()) setDraft(null) }} /></form> : null}
     {d.day === a.today && a.now >= win.from && a.now <= win.to ? <div className="nl" style={{ top: y(a.now) }} aria-label={`지금 ${hm(a.now)}`} /> : null}
-    {menu && mt ? <Float at={menu.at} by={menu.by} onClose={() => setMenu(null)} className="menu td-pop" width={284}><div className="td-mh">{p.onOpen ? <button className="el" onClick={() => { setMenu(null); p.onOpen!(menu.key) }} title="자세히 보기 · 고치기">{mt.title}</button> : <b className="el">{mt.title}</b>}<span className="el">{whenText(d.day, mt.at, a.today)}–{hm(mt.at! + mt.min)} · {mt.folder}</span></div><SlotCtl key={menu.key} a={a} t={mt} after={() => setMenu(null)} /></Float> : null}
+    {menu && mt ? <Float at={menu.at} by={menu.by} onClose={() => setMenu(null)} className="menu td-pop" width={284}><div className="td-mh">{p.onOpen ? <button className="el" onClick={() => { setMenu(null); p.onOpen!(menu.key) }} title="자세히 보기 · 고치기">{plainTitle(mt.title)}</button> : <b className="el">{plainTitle(mt.title)}</b>}<span className="el">{whenText(d.day, mt.at, a.today)}–{hm(mt.at! + mt.min)} · {mt.folder}</span></div><SlotCtl key={menu.key} a={a} t={mt} after={() => setMenu(null)} /></Float> : null}
     {evp ? <Float at={evp.at} onClose={() => setEvp(null)} className="menu td-pop" width={260}><div className="td-mh"><b>{evp.e.title}</b><span>{hm(evp.e.from)}–{hm(evp.e.to)} · 구글 캘린더 일정</span></div></Float> : null}
     {pop ? <Float at={pop.at} onClose={() => setPop(null)} width={240}>{pop.items.map((x, i) => <button key={i} onClick={() => { setPop(null); open(x) }}><span className="el">{nameOf(x)}</span><span className="k">{hm(x.from)}</span></button>)}</Float> : null}
   </div>

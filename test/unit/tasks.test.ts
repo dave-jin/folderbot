@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { INBOX_ID } from '../../src/core/day'
-import { bucketOf, countsOf, dayOf, findTasks, inList, isLate, sectionsOf, spanTitle, weekOf, type TaskRow, type TasksData } from '../../src/core/tasks'
+import { bucketOf, countsOf, dayGroups, dayOf, findTasks, inList, isLate, sectionsOf, spanTitle, weekOf, type TaskRow, type TasksData } from '../../src/core/tasks'
 import { parseTodo, setMetaLine, splitMeta } from '../../src/core/todo'
+import type { TodoItem } from '../../src/core/types'
 
 const D = '2026-12-21'   // 월요일
 let n = 0
@@ -43,5 +44,18 @@ describe('TS · 한 주', () => {
   it('하루만 떼면 그날 할 일과 그날 일정만 온다', () => {
     const d: TasksData = { day: D, todos: [row({ sched: D }), row({ sched: '2026-12-22', title: '내일 것' })], proposals: [], folders: [], days: [{ day: '2026-12-22', events: [{ id: 'e', title: '회의', from: 0, to: 60 }] }], cal: { state: 'ok' } }
     const x = dayOf(d, '2026-12-22'); expect(x.todos.map((t) => t.title)).toEqual(['내일 것']); expect(x.cal.events).toHaveLength(1); expect(dayOf(d, D).cal.events).toEqual([])
+  })
+})
+
+describe('폴더의 할 일 칸 묶음', () => {
+  const t = (title: string, x: Partial<TodoItem> = {}) => ({ t: { title, desc: '', section: '', line: 0, done: false, ...x } as TodoItem })
+  it('날짜 있는 열린 일만 오늘(밀린 것까지) · 이번 주 · 그 뒤로 — 시각이 이른 것 먼저', () => {
+    // 2026-12-28 은 월요일
+    const g = dayGroups([t('가', { sched: '2026-12-28', at: '14:00' }), t('나', { sched: '2026-12-28', at: '09:30' }), t('다', { due: '2026-12-27' }), t('라', { sched: '2026-12-30' }), t('마', { due: '2027-01-20' }), t('바'), t('사', { sched: '2026-12-28', done: true }), t('아', { due: '2026-12-28', proposed: true }), { ...t('자', { sched: '2026-12-28' }), rel: '강의안.md' }], '2026-12-28')
+    expect(g.map((x) => [x.title, x.rows.map((r) => r.t.title).join('')])).toEqual([['오늘', '다나가자'], ['이번 주', '라'], ['그 뒤', '마']])
+  })
+  it('토요일에는 이번 주가 비고, 할 날이 마감을 이긴다', () => {
+    const g = dayGroups([t('가', { sched: '2026-12-27', due: '2026-12-26' })], '2026-12-26')
+    expect(g.map((x) => x.key)).toEqual(['later'])
   })
 })
