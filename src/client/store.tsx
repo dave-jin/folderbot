@@ -65,8 +65,10 @@ export interface StateShape {
   focus: FocusTimer | null
   /** DY · «오늘» 을 다시 읽을 때마다 하나 오른다 — 할 일 · 습관 · 일정 · 파일 · 집중이 바뀌었거나 다시 붙었을 때 */
   todayTick: number
+  /** UN · 폴더마다 — 문서 속 할 일이 바뀐 횟수 */
+  docTick: Record<string, number>
 }
-const init: StateShape = { cols: COL_DEFAULT, version: '', root: '', rules: null, rulesInstalled: false, bots: [], candidates: [], sessionsByBot: {}, chats: {}, tasks: {}, pending: {}, todos: {}, auth: { verdict: 'unknown', checkedAt: 0 }, inbox: 0, notifications: [], vapidPublic: '', tailnet: null, addrs: [], port: 7373, devices: [], defaults: { model: 'claude-fable-5-1', effort: 'high' }, hostName: '', device: { id: '', name: '', main: false }, online: 'off', loaded: false, syncing: false, filesTick: {}, railReorder: 0, ghosts: {}, focus: null, todayTick: 0 }
+const init: StateShape = { cols: COL_DEFAULT, docTick: {}, version: '', root: '', rules: null, rulesInstalled: false, bots: [], candidates: [], sessionsByBot: {}, chats: {}, tasks: {}, pending: {}, todos: {}, auth: { verdict: 'unknown', checkedAt: 0 }, inbox: 0, notifications: [], vapidPublic: '', tailnet: null, addrs: [], port: 7373, devices: [], defaults: { model: 'claude-fable-5-1', effort: 'high' }, hostName: '', device: { id: '', name: '', main: false }, online: 'off', loaded: false, syncing: false, filesTick: {}, railReorder: 0, ghosts: {}, focus: null, todayTick: 0 }
 
 type Action = { type: 'state'; s: Partial<StateShape> } | { type: 'hydrate'; chats: Record<string, ChatItem[]> } | { type: 'frame'; f: Frame } | { type: 'chat'; sessionId: string; items: ChatItem[]; pending: PermissionRequest[] } | { type: 'tasks'; sessionId: string; tasks: BgTask[] } | { type: 'synced' } | { type: 'online'; v: 'on' | 'off' } | { type: 'todos'; botId: string; items: TodoItem[] } | { type: 'refiles' } | { type: 'ghost'; info: SessionInfo } | { type: 'unghost'; id: string }
 
@@ -127,6 +129,7 @@ function reducer(s: StateShape, a: Action): StateShape {
         case 'auth': return { ...s, auth: f.auth }
         case 'todo': return { ...s, todos: { ...s.todos, [f.botId]: f.items }, todayTick: s.todayTick + 1 }
         case 'today': return { ...s, todayTick: s.todayTick + 1 }
+        case 'doctodo': return { ...s, docTick: { ...s.docTick, [f.botId]: (s.docTick[f.botId] ?? 0) + 1 }, todayTick: s.todayTick + 1 }
         case 'files': return { ...s, filesTick: { ...s.filesTick, [f.botId]: Date.now() }, todayTick: s.todayTick + 1 }
         case 'inbox': return { ...s, inbox: f.count }
         case 'cols': return { ...s, cols: readCols(f.cols) }

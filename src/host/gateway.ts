@@ -560,6 +560,7 @@ export class Gateway {
       const v = b.view as { from?: unknown; n?: unknown } | undefined, seen = () => ({ today: D.data(), ...(v ? { tasks: D.tasks(...spanOf(v.from, v.n)) } : {}) })
       const s = (k: string) => (typeof b[k] === 'string' ? (b[k] as string) : ''); const line = Number(b.line), today = ymd(new Date())
       try {
+        const who = s('rel') ? `${s('botId')}|${s('rel')}` : s('botId')   // UN · 문서에 적은 일
         switch (String(b.act ?? '')) {
           case 'add': {
             const at = typeof b.at === 'number' ? b.at : NaN, day = b.day === null ? null : DUE_RE.test(s('day')) ? s('day') : undefined
@@ -570,19 +571,19 @@ export class Gateway {
             const day = b.day === null ? null : s('day'); const at = b.at === null || b.at === undefined ? null : Number(b.at)
             if (day !== null && !DUE_RE.test(day)) return json(400, { error: '날짜를 못 읽었어요' })
             if (at !== null && !(Number.isInteger(at) && at >= 0 && at < 1440)) return json(400, { error: '시각을 못 읽었어요' })
-            D.plan(s('botId'), line, s('title'), day, at); break
+            D.plan(who, line, s('title'), day, at); break
           }
-          case 'len': D.len(s('botId'), line, s('title'), Number(b.min)); break
-          case 'done': D.done(s('botId'), line, s('title'), b.on !== false); break
-          case 'accept': D.accept(s('botId'), line, s('title'), b.day === null ? null : today); break
-          case 'drop': D.drop(s('botId'), line, s('title')); break
-          case 'assign': note = `${D.assign(line, s('title'), s('to'), s('botId') || undefined)} 로 옮겼어요`; break
-          case 'someday': D.someday(s('botId'), line, s('title'), b.on !== false); break
+          case 'len': D.len(who, line, s('title'), Number(b.min)); break
+          case 'done': D.done(who, line, s('title'), b.on !== false); break
+          case 'accept': D.accept(who, line, s('title'), b.day === null ? null : today); break
+          case 'drop': D.drop(who, line, s('title')); break
+          case 'assign': note = `${D.assign(line, s('title'), s('to'), who || undefined)} 로 옮겼어요`; break
+          case 'someday': D.someday(who, line, s('title'), b.on !== false); break
           case 'edit': {
             const due = b.due === null ? null : b.due === undefined ? undefined : s('due'); if (due && !DUE_RE.test(due)) return json(400, { error: '날짜를 못 읽었어요' })
-            key = D.edit(s('botId'), line, s('title'), { ...(typeof b.name === 'string' ? { title: b.name } : {}), ...(typeof b.desc === 'string' ? { desc: b.desc } : {}), ...(due !== undefined ? { due } : {}) }); break
+            key = D.edit(who, line, s('title'), { ...(typeof b.name === 'string' ? { title: b.name } : {}), ...(typeof b.desc === 'string' ? { desc: b.desc } : {}), ...(due !== undefined ? { due } : {}) }); break
           }
-          case 'delete': key = D.remove(s('botId'), line, s('title')); break
+          case 'delete': key = D.remove(who, line, s('title')); break
           case 'restore': D.restore(s('key')); break
           case 'habit': D.habitLog(s('name'), Number(b.n)); break
           case 'habit-add': D.habitAdd(s('text')); break
@@ -892,6 +893,7 @@ export class Gateway {
       if (sub === 'overview' && seg[4] === 'page' && m === 'GET') return json(200, h.overviewPage(bot))
       if (sub === 'overview' && m === 'GET') return json(200, h.overview(bot))
       if (sub === 'todo' && !seg[4] && m === 'GET') return json(200, h.todo(bot))
+      if (sub === 'doctodo' && m === 'GET') return json(200, h.day.docs.rows(bot.id))   // UN · 문서에 적은 일
       if (sub === 'todo' && seg[4] === 'toggle' && m === 'POST') { const b = await body()
         // CJ 보드 · 줄 번호는 다른 손(봇·Akiflow·다른 기기)이 파일을 고치면 밀린다 — 제목을 같이 보내면 맞을 때만 고친다(엉뚱한 줄을 끝내지 않는다)
         if (typeof b.title === 'string' && readTodo(bot.abs).find((t) => t.line === Number(b.line))?.title !== b.title) return json(409, { error: '할 일 목록이 그사이 바뀌었어요 — 다시 읽었어요' })
@@ -1038,6 +1040,7 @@ export class Gateway {
         if (typeof b.base !== 'string' && b.force !== true) return json(428, { error: '화면이 옛 판이라 저장하지 않았어요 — 새로고침하면 새 판으로 저장돼요' })
         const r = saveDoc({ botId: bot.id, botAbs: bot.abs, rel, abs, text: String(b.text ?? ''), base: typeof b.base === 'string' ? b.base : undefined, book: h.clashes })
         if (!(r.ok && r.same)) h.broadcast({ ev: 'files', botId: bot.id })
+        if (r.ok && !rootOut) h.day.docs.touch(bot.id, relative(bot.abs, target))   // UN · 문서에 적은 할 일이 바로 목록에 선다
         // ⚠ 충돌은 **오류가 아니라 상태**로 답한다(200) — 409 를 주면 브라우저 콘솔에 끌 수 없는 빨간 줄이 남는다(`peek` 과 같은 이유)
         return json(200, r)
       }

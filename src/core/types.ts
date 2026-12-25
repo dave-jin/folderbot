@@ -361,6 +361,8 @@ export type Frame =
   | { ev: 'cols'; cols: string }
   /** DY · «오늘» 이 바뀌었다(Inbox 할 일 · 습관 · 캘린더) — 값은 안 싣는다. 화면이 `/api/today` 를 다시 읽는다 */
   | { ev: 'today' }
+  /** UN · 그 폴더의 문서 속 할 일이 바뀌었다 */
+  | { ev: 'doctodo'; botId: string }
 
 export const STATE_LABEL: Record<SessionState, string> = {
   idle: '쉼', running: '일하는 중', awaiting_input: '내 답 기다림', done: '끝났어요', error: '문제 있어요'

@@ -21,6 +21,8 @@ export const SNAP = 15
 
 export interface DayTodo {
   botId: string
+  /** UN · 문서에 적은 일이면 그 문서(폴더 기준 경로). 없으면 todo.md */
+  rel?: string
   folder: string
   line: number
   title: string

@@ -12,6 +12,8 @@ import { tags as t } from '@lezer/highlight'
 import { BARE_URL_RE } from '../core/favicon'
 import { GLOBE, faviconNow, onFavicon } from './favicons'
 import { cycleHeading, formatKeymap, selectionBar, setCite, type CiteApi, setListKind, setWikiFiles, slashMenu, toggleWrap } from './mdFormat'
+import { RaiseWidget, WhenWidget, chipText, number, onWhen, setLine, todoExt, todoMode, toggleAt, waiting, type OnWhen, type TodoMode } from './mdTodo'
+import { hasId, isTask, tailAt } from '../core/docTodo'
 import { Icon } from './FolderBot'
 import type { EditorApi } from './jump'
 
@@ -50,7 +52,7 @@ class CheckWidget extends WidgetType {
     b.setAttribute('role', 'checkbox'); b.setAttribute('aria-checked', String(this.on))
     b.onmousedown = (e) => {
       e.preventDefault()
-      view.dispatch({ changes: { from: this.pos, to: this.pos + 1, insert: this.on ? ' ' : 'x' }, userEvent: 'input.toggle' })
+      view.dispatch(toggleAt(view.state, this.pos, !this.on))
     }
     return b
   }
@@ -860,9 +862,21 @@ function build(state: EditorState): { deco: DecorationSet; atoms: Atom[] } {
 
     const task = TASK_RE.exec(text)
     if (task) {
-      const at = line.from + task[1].length
-      marks.push(Decoration.replace({ widget: new CheckWidget(task[2] !== ' ', at + 1) }).range(at, at + 3))
-      atoms.push({ from: at, to: at + 3 })
+      // UN · 목록 줄표는 체크 칸과 함께 숨긴다 — 칸 하나만 보인다. 번호 목록(`1.`)의 숫자는 남긴다
+      const at = line.from + task[1].length, dash = /^\s*[-*+]\s+$/.test(task[1]) ? line.from + /^\s*/.exec(task[1])![0].length : at
+      marks.push(Decoration.replace({ widget: new CheckWidget(task[2] !== ' ', at + 1) }).range(dash, at + 3))
+      atoms.push({ from: dash, to: at + 3 })
+      // UN · 할 일 — 줄 끝의 번호와 날짜는 숨기고 칩으로. 번호 없는 체크 칸에는 «할 일로 올리기»
+      const mode = state.facet(todoMode)
+      if (mode && isTask(text)) {
+        const tail = tailAt(text), todo = mode === 'list' || hasId(text), done = task[2] !== ' '
+        if (todo) marks.push(Decoration.line({ class: `lp-todo${done ? ' done' : ''}` }).range(line.from))
+        if (tail) {
+          const c = chipText(tail.meta, done), from = line.from + tail.from
+          marks.push(Decoration.replace({ widget: new WhenWidget(c.text, c.late, !done && !!state.facet(onWhen)) }).range(from, line.to)); atoms.push({ from, to: line.to })
+        } else if (mode === 'doc' && !done && text.slice(task[0].length).trim()) marks.push(Decoration.widget({ widget: new RaiseWidget(), side: 2 }).range(line.to), Decoration.line({ class: 'lp-chk' }).range(line.from))
+        else if (todo && !done && state.facet(onWhen) && text.slice(task[0].length).trim()) marks.push(Decoration.widget({ widget: new WhenWidget('', false, true), side: 2 }).range(line.to))
+      }
     }
 
     // 링크 앞 파비콘 — `[글](주소)` 는 글 앞에, 맨 URL 은 그 앞에
@@ -976,6 +990,9 @@ export interface MdEditorProps {
   /** 글자가 바뀔 때마다 — 「저장 안 됨」 표시용 */
   onChange?: (text: string) => void
   readOnly?: boolean
+  /** UN · 이 글의 체크박스를 할 일로 다루나 — `doc` 문서 · `list` todo.md. 칩을 누르면 `onTodo` */
+  todo?: TodoMode
+  onTodo?: OnWhen
   /**
    * `[[` 자동완성이 고를 목록 — 이 봇 폴더의 문서들(봇 폴더 기준 상대 경로).
    * ⚠ **부를 때 받아 온다**(Promise) — 편집기를 열 때마다 트리를 통째로 들고 있지 않으려고.
@@ -1037,7 +1054,8 @@ function scrollToPos(v: EditorView, p: { l: number; c?: number }): void {
  */
 function eolOf(s: string): '\r\n' | '\n' { return /\r\n/.test(s) && !/(^|[^\r])\n/.test(s) ? '\r\n' : '\n' }
 
-export default function MdEditor({ value, onCommit, onChange, readOnly, onOpen, look, cite, hint, rawUrl, files, onPasteImage, onReady, pos, onPos, bar }: MdEditorProps) {
+export default function MdEditor({ value, onCommit, onChange, readOnly, onOpen, look, cite, hint, todo, onTodo, rawUrl, files, onPasteImage, onReady, pos, onPos, bar }: MdEditorProps) {
+  const onTodoRef = useRef(onTodo); onTodoRef.current = onTodo
   const [typing, setTyping] = useState(false); const barRef = useRef(bar); barRef.current = bar; const pic = useRef<HTMLInputElement>(null)
   setEditorOpts({ onOpen, look, rawUrl })
   setCite(cite)
@@ -1068,12 +1086,17 @@ export default function MdEditor({ value, onCommit, onChange, readOnly, onOpen, 
     let timer = 0
     /** 사람이 고쳤는데 아직 저장으로 안 보낸 글이 있다 — 떠날 때 이것만 낸다 */
     let pending = false
-    const flush = () => { if (!pending) return; window.clearTimeout(timer); pending = false; const text = viewRef.current?.state.doc.toString() ?? ''; commitRef.current(eol.current === '\r\n' ? text.replace(/\n/g, '\r\n') : text) }
+    const emit = () => { window.clearTimeout(timer); pending = false; const text = viewRef.current?.state.doc.toString() ?? ''; commitRef.current(eol.current === '\r\n' ? text.replace(/\n/g, '\r\n') : text) }
+    /** UN · 새로 친 할 일에 번호를 단다. 한글을 조합하는 중에는 글을 안 건드리고 다음 저장으로 미룬다 */
+    const stampNew = () => { const v = viewRef.current; if (!v || v.composing) return; const t = number(v.state); if (t) v.dispatch(t) }
+    const flush = () => { if (!pending) return; stampNew(); emit() }
     const ext: Extension[] = [
       /**
        * ⏎ 는 목록·체크박스·인용을 **이어 쓴다**, 빈 항목에서 ⏎ 는 목록을 끝낸다 (`markdownKeymap`, 2026-09-16).
        * ⚠ `defaultKeymap` 보다 **앞**에 둔다 — 같은 ⏎ 를 기본 키맵이 먼저 먹으면 그냥 줄바꿈이다.
        */
+      // UN · `markdown()` 도 ⏎ 를 같은 높이로 꽂는다 — 할 일의 ⏎ 가 **앞에** 서야 숨은 번호가 다음 줄로 안 밀린다
+      todoExt(todo ?? '', todo ? (n, m, e) => onTodoRef.current?.(n, m, e) : undefined),
       history(), formatKeymap, keymap.of(markdownKeymap), keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap]),
       /**
        * 🔴 **문서 안에서 찾기 (⌘F)** — `searchKeymap` 만으로는 안 뜬다. `openSearchPanel` 이 읽는
@@ -1090,6 +1113,7 @@ export default function MdEditor({ value, onCommit, onChange, readOnly, onOpen, 
          문서 전체에서 물들인다** — 코드 편집기에서는 도움이 되지만 글을 쓰는 화면에서는 «내가 고르지
          않은 곳이 골라진 것»처럼 보인다. 찾기는 ⌘F 가 따로 한다. */
       frozenField, dragFreeze, lpField, atomic, caretGuard, linkClick,
+      EditorView.domEventHandlers({ blur: (_e, v) => { window.setTimeout(() => { if (viewRef.current === v && waiting(v.state)) { pending = true; flush() } }, 0); return false } }),
       EditorView.lineWrapping, ...(hint ? [placeholder(hint)] : []),
       EditorView.editable.of(!readOnly),
       /**
@@ -1108,7 +1132,7 @@ export default function MdEditor({ value, onCommit, onChange, readOnly, onOpen, 
         changeRef.current?.(text)
         pending = true
         window.clearTimeout(timer)
-        timer = window.setTimeout(() => { pending = false; commitRef.current(eol.current === '\r\n' ? text.replace(/\n/g, '\r\n') : text) }, 800)
+        timer = window.setTimeout(flush, 800)
       })
     ]
     /**
@@ -1133,6 +1157,7 @@ export default function MdEditor({ value, onCommit, onChange, readOnly, onOpen, 
      */
     onReady?.({
       flush,
+      setLine: (n, f) => { const v = viewRef.current; if (v) { setLine(v, n, f); flush() } },
       goToLine: (n, o) => {
         const v = viewRef.current
         if (!v || n < 1) return false
@@ -1189,6 +1214,8 @@ export default function MdEditor({ value, onCommit, onChange, readOnly, onOpen, 
       // ⚠ 떠나기 전에 못 낸 저장을 낸다 — 안 그러면 «쓰고 탭을 닫으면 사라진다».
       //    BF · **사람이 고친 게 남아 있을 때만** 낸다. 어디로 가는지는 부모가 이 편집기에 묶어 준 문서(봇·파일)다 —
       //    이 편집기는 문서 하나에만 산다(`key` = 봇+파일).
+      window.clearTimeout(timer)
+      if (pending) { const t = number(view.state); if (t) view.dispatch(t) }   // UN · 떠날 때도 번호를 달고 낸다
       window.clearTimeout(timer)
       const text = view.state.doc.toString()
       if (pending) commitRef.current(eol.current === '\r\n' ? text.replace(/\n/g, '\r\n') : text)

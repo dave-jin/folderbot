@@ -19,7 +19,7 @@ import type { Bot } from '../core/types'
  */
 export type Go = (botId: string, sid?: string) => void
 export const goOf = (go: Go, id: string) => go(id === INBOX_ID ? 'orch' : id)
-export const keyOf = (t: { botId: string; title: string }) => `${t.botId}|${t.title}`   // 줄 번호는 밀린다 — 고른 것은 폴더와 제목으로 기억한다
+export const keyOf = (t: { botId: string; title: string; rel?: string }) => `${t.botId}|${t.rel ? `${t.rel}|` : ''}${t.title}`   // 줄 번호는 밀린다 — 고른 것은 폴더와 제목으로 기억한다
 /** 구글 캘린더를 이어 쓰는 중인가 */
 export const calOn = (d: Pick<TodayData, 'cal'>): boolean => d.cal.state !== 'off' && d.cal.state !== 'none'
 /** 오늘이면 시각만, 아니면 날까지 — «내일 10:00» · «12월 30일(수) 10:00» */
@@ -30,7 +30,7 @@ export const dayShort = (day: string, today: string): string => (day === today ?
 /** 줄 번호는 다른 손이 파일을 고치면 밀린다 — 부르기 직전에 폴더와 제목으로 지금 번호를 다시 찾는다(되돌리기는 한참 뒤에 눌린다) */
 export function fixLine(todos: DayTodo[] | undefined, b: Record<string, unknown>): Record<string, unknown> {
   if (typeof b.line !== 'number' || !todos) return b
-  const same = todos.filter((t) => t.botId === (b.botId ?? INBOX_ID) && t.title === b.title)
+  const same = todos.filter((t) => t.botId === (b.botId ?? INBOX_ID) && t.rel === b.rel && t.title === b.title)
   return !same.length || same.some((t) => t.line === b.line) ? b : { ...b, line: same[0].line }
 }
 /** 두 칸의 경계 — 왼쪽 칸의 너비(%). 기기마다 기억한다 */
@@ -115,7 +115,7 @@ export interface Acts {
   done: (t: Todo) => void
   start: (t: Todo) => void
 }
-export const lineOf = (t: { botId: string; line: number; title: string }) => ({ botId: t.botId, line: t.line, title: t.title })
+export const lineOf = (t: { botId: string; line: number; title: string; rel?: string }) => ({ botId: t.botId, line: t.line, title: t.title, ...(t.rel ? { rel: t.rel } : {}) })
 /** 하기 앞의 할 날과 시각으로 */
 export const planBack = (c: Pick<Ctl, 'act'>, t: Todo) => () => (t.someday ? c.act({ act: 'someday', ...lineOf(t) }) : c.act({ act: 'plan', ...lineOf(t), day: t.sched ?? null, at: t.at ?? t.wasAt ?? null }))
 export function makeActs(c: Ctl, d: TodayData, now: number, go: Go, say: Say, today = d.day): Acts {

@@ -1,7 +1,8 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ymd } from '../core/due'
-import { PAST_FILE, PAST_HEAD, addLine, deleteLine, editLine, foldDone, moveLine, parseTodo, pastBlock, setDueLine, setMetaLine, toggleAndMove, type LineMeta } from '../core/todo'
+import { PAST_FILE, PAST_HEAD, addLine, deleteLine, editLine, foldDone, moveLine, parseTodo, pastBlock, setDueLine, setMetaLine, toggleAndMove, toggleLine, type LineMeta } from '../core/todo'
+import { docItems } from '../core/docTodo'
 import { ASSET_DIR, NOTE_DIR, emptyNote, formatNote, imageName, newNoteId, noteRel, parseNote, splitDesc, validNoteId, type TodoNote } from '../core/todoNote'
 import type { TodoItem } from '../core/types'
 import { atomicWrite } from './paths'
@@ -55,11 +56,19 @@ export function todoAdd(botAbs: string, title: string, desc: string, by: 'me' | 
   }
   return readTodo(botAbs)
 }
-export function todoEdit(botAbs: string, line: number, title: string, desc: string, due?: string | null): TodoItem[] {
-  const p = todoPath(botAbs)
+export function todoEdit(botAbs: string, line: number, title: string, desc: string, due?: string | null, rel?: string): TodoItem[] { return rewrite(botAbs, rel, (md) => editLine(md, line, title, desc, due)) }
+/** UN · 한 줄 고치기 — `rel` 이 없으면 todo.md, 있으면 그 문서(번호가 붙은 줄만 할 일) */
+function rewrite(botAbs: string, rel: string | undefined, f: (md: string) => string): TodoItem[] {
+  const p = rel ? join(botAbs, rel) : todoPath(botAbs)
   if (!existsSync(p)) return []
-  atomicWrite(p, editLine(readFileSync(p, 'utf8'), line, title, desc, due))
-  return readTodo(botAbs)
+  const md = readFileSync(p, 'utf8'), next = f(md); if (next !== md) atomicWrite(p, next)
+  return rel ? docItems(next) : parseTodo(next)
+}
+/** UN · 문서의 체크 — 제자리에서 바꾼다(문서에는 «완료» 절이 없다) */
+export function docToggle(botAbs: string, rel: string, line: number, done: boolean): TodoItem[] { return rewrite(botAbs, rel, (md) => toggleLine(md, line, done, done ? ymd(new Date()) : undefined)) }
+/** UN · 문서에서 지운 줄 되돌리기 — 있던 자리에 그대로 */
+export function docInsert(botAbs: string, rel: string, line: number, raw: string): TodoItem[] {
+  return rewrite(botAbs, rel, (md) => { const nl = md.includes('\r\n') ? '\r\n' : '\n', lines = md.split(/\r?\n/); lines.splice(Math.min(line, lines.length), 0, raw); return lines.join(nl) })
 }
 /** CK-1 · 마감만 바꾸기(칩 → 날짜 고르기) */
 export function todoDue(botAbs: string, line: number, due: string | null): TodoItem[] {
@@ -69,18 +78,8 @@ export function todoDue(botAbs: string, line: number, due: string | null): TodoI
   return readTodo(botAbs)
 }
 /** 표식만 바꾸기 — 제안 → 정식(CK-3 [넣기]) · 짝 id 달기(CK-2) */
-export function todoMeta(botAbs: string, line: number, patch: Partial<LineMeta>): TodoItem[] {
-  const p = todoPath(botAbs)
-  if (!existsSync(p)) return []
-  atomicWrite(p, setMetaLine(readFileSync(p, 'utf8'), line, patch))
-  return readTodo(botAbs)
-}
-export function todoDelete(botAbs: string, line: number): TodoItem[] {
-  const p = todoPath(botAbs)
-  if (!existsSync(p)) return []
-  atomicWrite(p, deleteLine(readFileSync(p, 'utf8'), line))
-  return readTodo(botAbs)
-}
+export function todoMeta(botAbs: string, line: number, patch: Partial<LineMeta>, rel?: string): TodoItem[] { return rewrite(botAbs, rel, (md) => setMetaLine(md, line, patch)) }
+export function todoDelete(botAbs: string, line: number, rel?: string): TodoItem[] { return rewrite(botAbs, rel, (md) => deleteLine(md, line)) }
 export function todoMove(botAbs: string, from: number, before: number | null): TodoItem[] {
   const p = todoPath(botAbs)
   if (!existsSync(p)) return []

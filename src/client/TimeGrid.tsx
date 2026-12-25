@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from './FolderBot'
 import { Float, anchorOf, type Anchor } from './Float'
 import { CAL_TEXT, Cs, SlotCtl, keyOf, minText, whenText, type Acts } from './dayParts'
+import { plainTitle } from '../core/docTodo'
 import { WHOLE, clashOf, hm, layoutCols, looseOf, snap, timedOf, type CalEvent, type DayTodo, type Span } from '../core/day'
 
 /**
@@ -153,7 +154,7 @@ function AllCell({ a, head, onOpen }: { a: Acts; head: boolean; onOpen?: (key: s
   const ev = a.d.cal.events.filter((e) => e.allDay), todo = head ? looseOf(a.d.todos).filter((t) => !t.done) : [], n = ev.length + todo.length, room = all || n <= PEEK ? n : PEEK - 1
   return <div className={`cell ${dr.over ? 'over' : ''}`} data-day={a.d.day} {...dr.props}>
     {ev.slice(0, room).map((e) => <button key={e.id} className="ev el" onClick={() => a.c.setSel(`e:${e.id}`)} title={e.title}>{e.title}</button>)}
-    {todo.slice(0, Math.max(0, room - ev.length)).map((t) => <button key={keyOf(t)} className={`el ${a.c.sel === keyOf(t) ? 'on' : ''}`} onClick={() => { a.c.setSel(keyOf(t)); onOpen?.(keyOf(t)) }} title={`${t.title} · ${t.folder}`} {...dragProps(t)}>{t.title}</button>)}
+    {todo.slice(0, Math.max(0, room - ev.length)).map((t) => <button key={keyOf(t)} className={`el ${a.c.sel === keyOf(t) ? 'on' : ''}`} onClick={() => { a.c.setSel(keyOf(t)); onOpen?.(keyOf(t)) }} title={`${t.title} · ${t.folder}`} {...dragProps(t)}>{plainTitle(t.title)}</button>)}
     {n > PEEK ? <button className="mo" onClick={() => setAll(!all)}>{all ? '접기' : `+${n - room}`}</button> : null}
   </div>
 }
@@ -192,7 +193,7 @@ function DayCol({ a, p, win, ppm, ghost, end }: { a: Acts; p: TimeGridP; win: Sp
         draggable={!phone && !t.done} onDragStart={(e) => { if (rzOn.current) { e.preventDefault(); return } drag.cur = { t, off: e.clientY - e.currentTarget.getBoundingClientRect().top }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', t.title) }} onDragEnd={() => { drag.cur = null; end() }}
         onTouchStart={phone && !p.near ? (e) => hold(e, t) : undefined}>
         <label className="hit"><input type="checkbox" className="chk" checked={t.done} onChange={() => a.done(t)} aria-label={`«${t.title}» 끝냄`} /></label>
-        <button className="bb" onClick={(e) => open(x, e.currentTarget.parentElement!)}><span className="el">{t.title}</span><span className="s el">{hm(t.at!)} · {minText(min)}{many ? '' : ` · ${t.folder}`}</span></button>
+        <button className="bb" onClick={(e) => open(x, e.currentTarget.parentElement!)}><span className="el">{plainTitle(t.title)}</span><span className="s el">{hm(t.at!)} · {minText(min)}{many ? '' : ` · ${t.folder}`}</span></button>
         {t.cal ? many || q.cols > 1 || t.cal === 'ok' ? <span className={`cs i ${t.cal}`} aria-label={`캘린더 ${CAL_TEXT[t.cal]}`}>{t.cal === 'ok' ? <Icon n="check" size={12} /> : null}</span> : <Cs cal={t.cal} /> : null}
         {phone || t.done ? null : <i className="rz" onPointerDown={(e) => grip(e, t)} title="끌어서 길이 바꾸기" />}
       </div>

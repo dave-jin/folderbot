@@ -11,6 +11,8 @@ import type { Say } from './Sheets'
 import { Asks, CalLine, Cs, Due, FolderPop, Long, Slots, calOn, dayShort, fixLine, keyOf, lineOf, makeActs, minText, planBack, useMinute, useSplit, useUndo, useUndoKey, whenText, type Acts, type Ctl, type Go } from './dayParts'
 import { GapBtns, TimeGrid, dragProps, hold, useDrop, useGap } from './TimeGrid'
 import type { TodayCtl } from './Today'
+import { goDoc } from './DocTodos'
+import { docName, plainTitle } from '../core/docTodo'
 import { INBOX_ID, addDays, hasMin, hm, joinDesc, nextDay, readTask, timedOf, type DayProposal, type DayTodo } from '../core/day'
 import { dueText, ymd } from '../core/due'
 import { findFolders } from '../core/home'
@@ -79,6 +81,8 @@ export function useTodo(say: Say, on: boolean, add: TodayCtl['add']): TodoCtl {
 // ───────── 할 수 있는 것 ─────────
 interface Ctx {
   c: TodoCtl; d: TasksData; go: Go; say: Say; phone?: boolean
+  /** UN · 문서에 적은 일의 그 줄로 */
+  openDoc: (t: TaskRow) => void
   acts: (day: string) => Acts
   /** 할 날 바꾸기 — null 이면 날짜 없이 */
   toDay: (t: TaskRow, day: string | null) => Promise<boolean>
@@ -87,10 +91,10 @@ interface Ctx {
   remove: (t: TaskRow) => Promise<boolean>
   done: (t: TaskRow) => Promise<boolean>
 }
-function ctxOf(c: TodoCtl, d: TasksData, now: number, go: Go, say: Say, phone?: boolean): Ctx {
+function ctxOf(c: TodoCtl, d: TasksData, now: number, go: Go, say: Say, phone?: boolean, open?: (botId: string, rel: string) => void): Ctx {
   const run = async (body: Record<string, unknown>, msg: string, back: (key?: string) => Promise<unknown>) => { const r = await c.act(body); if (r) c.did(msg || r.note, () => back(r.key)); return !!r }
   return {
-    c, d, go, say, phone, acts: (day) => makeActs(c, dayOf(d, day), now, go, say, d.day),
+    c, d, go, say, phone, openDoc: (t) => { if (t.rel && open) goDoc(t.botId, t.rel, t.line, t.title, (rel) => open(t.botId, rel)) }, acts: (day) => makeActs(c, dayOf(d, day), now, go, say, d.day),
     toDay: (t, day) => {
       const at = day && t.sched && t.sched >= d.day ? t.at ?? null : null, w = day ? whenText(day, at ?? undefined, d.day) : ''   // 지난 날의 시각은 데려오지 않는다
       return run({ act: 'plan', ...lineOf(t), day, at }, day ? `${w}${at !== null ? ' 로' : '로'} 옮겼어요` : '날짜를 뺐어요', planBack(c, t))
@@ -153,14 +157,14 @@ interface RowP { x: Ctx; t: TaskRow; /** 이 줄이 펼쳐졌나 */ on: boolean;
 function Row({ x, t, on, folder, day, setOpen, onGive }: RowP) {
   const { c, d, phone } = x, key = keyOf(t), [pop, setPop] = useState<Anchor | null>(null), el = useRef<HTMLDivElement>(null)
   const w = whenOf(t), inbox = t.botId === INBOX_ID, [fold, setFold] = useState<Anchor | null>(null)
-  const meta = [!day && t.at !== undefined && t.sched ? hm(t.at) : '', folder && !(inbox && phone) ? (inbox ? '인박스' : t.folder) : '', hasMin(t.desc) || t.at !== undefined ? minText(t.min) : ''].filter(Boolean)
+  const meta = [!day && t.at !== undefined && t.sched ? hm(t.at) : '', folder && !(inbox && phone) ? (inbox ? '인박스' : t.folder) : '', t.rel ? docName(t.rel) : '', hasMin(t.desc) || t.at !== undefined ? minText(t.min) : ''].filter(Boolean)
   const right = t.done ? '' : day ? [w && t.sched ? dayShort(w, d.day) : '', t.at !== undefined && t.sched ? hm(t.at) : ''].filter(Boolean).join(' ') : ''
   const late = isLate(t, d.day)
   const quick = inbox && !t.done ? <span className="tk-q"><button className="btn sm" onClick={(e) => setFold(anchorOf(e.currentTarget))}>폴더</button>{t.sched === d.day ? null : <button className="btn sm" onClick={() => void x.toDay(t, d.day)}>오늘</button>}{t.someday || !phone ? null : <button className="btn sm" onClick={() => void x.someday(t)}>언젠가</button>}</span> : null
   return <div ref={el} className={`tk-row ${on ? 'open' : ''} ${c.sel === key ? 'on' : ''} ${t.done ? 'fin' : ''}`} data-bot={t.botId} {...(phone ? {} : dragProps(t, t.done || on))}>
     <div className="tk-l">
       <label className="hit"><input type="checkbox" className="chk" checked={t.done} onChange={() => void x.done(t)} aria-label={`«${t.title}» 끝냄`} /></label>
-      <button className="b" onClick={() => { c.setSel(key); setOpen(on ? '' : key) }} aria-expanded={phone ? undefined : on}><span className="n">{t.title}</span>{meta.length || t.due ? <span className="m">{meta.map((m, i) => <span key={i} className="el">{m}</span>)}<Due due={t.done ? undefined : t.due} /></span> : null}</button>
+      <button className="b" onClick={() => { c.setSel(key); setOpen(on ? '' : key) }} aria-expanded={phone ? undefined : on}><span className="n">{plainTitle(t.title)}</span>{meta.length || t.due ? <span className="m">{meta.map((m, i) => <span key={i} className="el">{m}</span>)}<Due due={t.done ? undefined : t.due} /></span> : null}</button>
       {t.cal && t.cal !== 'ok' && !t.done ? <Cs cal={t.cal} /> : null}
       {right ? <span className={`w ${late ? 'late' : ''}`}>{right}</span> : null}
       {!phone && !t.done && !on ? <span className="tk-h">{quick}{t.at === undefined || late ? <button className="btn sm" onClick={(e) => setPop(anchorOf(e.currentTarget, { right: true }))}>시간 잡기</button> : null}</span> : null}
@@ -183,7 +187,7 @@ function Detail({ x, t, onKey, close, onGive, sheet }: { x: Ctx; t: TaskRow; onK
   const save = async () => {
     const now = sig(v); if (now === was.current) return; if (!v.name.trim()) { setV({ ...v, name: t.title }); return }
     was.current = now; const r = await c.act({ act: 'edit', ...lineOf(t), name: v.name, desc: joinDesc(v.memo, v.first, hasMin(t.desc) ? t.min : null) }); if (!r) return
-    const name = r.key ?? t.title; c.did('', () => c.act({ act: 'edit', botId: t.botId, line: t.line, title: name, name: t.title, desc: t.desc })); if (name !== t.title) { const k = keyOf({ botId: t.botId, title: name }); c.setSel(k); onKey(k) }
+    const name = r.key ?? t.title; c.did('', () => c.act({ act: 'edit', ...lineOf(t), title: name, name: t.title, desc: t.desc })); if (name !== t.title) { const k = keyOf({ botId: t.botId, rel: t.rel, title: name }); c.setSel(k); onKey(k) }
   }
   const last = useRef(save); last.current = save; useEffect(() => () => { void last.current() }, [])   // 닫으면서도 적던 글을 잃지 않는다
   useLayoutEffect(() => { for (const el of box.current?.querySelectorAll('textarea') ?? []) { el.style.height = '0'; el.style.height = `${el.scrollHeight}px` } }, [v])
@@ -202,7 +206,7 @@ function Detail({ x, t, onKey, close, onGive, sheet }: { x: Ctx; t: TaskRow; onK
       {slots ? <Slots a={a} t={t} after={() => setSlots(false)} /> : null}
       <div className="rw"><span>걸리는 시간</span><span className="sp" /><Long min={t.min} onLen={(n) => a.len(t, n)} /></div>
       {t.cal ? <div className="rw"><span>구글 캘린더</span><span className="sp" /><Cs cal={t.cal} />{t.cal === 'late' || t.cal === 'auth' ? <button className="btn sm" onClick={() => void c.act({ act: 'cal-retry' })}>{t.cal === 'late' ? '다시 넣기' : '다시 잇기'}</button> : t.calUrl ? <a className="btn sm" href={t.calUrl} target="_blank" rel="noreferrer">열기</a> : null}</div> : null}
-      <div className="rw"><span>폴더</span><span className="sp" /><button className="btn sm" disabled={t.note} title={t.note ? '사진이나 프롬프트가 붙은 일은 파일에서 옮겨요' : undefined} onClick={(e) => setPop(anchorOf(e.currentTarget, { right: true }))}>{inbox ? '인박스 — 폴더 정하기' : t.folder}</button></div>
+      {t.rel ? <div className="rw"><span>적은 곳</span><span className="sp" /><button className="btn sm" data-godoc onClick={() => x.openDoc(t)} title={t.rel}><Icon n="doc" size={12} />{docName(t.rel)}</button></div> : <div className="rw"><span>폴더</span><span className="sp" /><button className="btn sm" disabled={t.note} title={t.note ? '사진이나 프롬프트가 붙은 일은 파일에서 옮겨요' : undefined} onClick={(e) => setPop(anchorOf(e.currentTarget, { right: true }))}>{inbox ? '인박스 — 폴더 정하기' : t.folder}</button></div>}
       <div className="rw"><span>마감</span><span className="sp" />{t.due ? <button className="btn ghost sm" onClick={() => due(null)}>빼기</button> : null}<input type="date" className={t.due ? 'on' : ''} value={t.due ?? ''} onChange={(e) => { if (/^20\d\d-/.test(e.target.value) && e.target.value !== t.due) due(e.target.value) }} aria-label="마감 고르기" /></div>
       <div className="tk-f"><button className="btn sm" onClick={() => leave(x.done(t))}>끝냄</button><button className="btn sm" onClick={() => onGive(t)}><Icon n="chat" size={12} />{inbox ? '오케스트레이터에게 맡기기' : '폴더 봇에게 맡기기'}</button><span className="sp" /><button className="btn ghost sm" onClick={() => leave(x.remove(t))}>지우기</button></div>
     </>}
@@ -242,7 +246,7 @@ function Later({ x, keys, close }: { x: Ctx; keys: string[]; close: () => void }
   const t = at < keys.length ? find(keys[at]) : undefined
   const step = async (f: Promise<boolean>) => { setBusy(true); const r = await f; setBusy(false); if (r) setI(at + 1) }
   return <Modal size="s" cls="td-sheet tk-late" title="밀린 일 다시 정하기" sub={t ? `${at + 1} / ${keys.length}` : ''} onClose={close}>{t ? <div className="tk-re">
-    <b>{t.title}</b><span>{t.botId === INBOX_ID ? '인박스' : t.folder} · {t.sched ? `${dueText(t.sched)}에 하기로 했어요` : `${dueText(t.due!)}이 마감이었어요`}</span>{t.memo ? <p>{t.memo}</p> : null}
+    <b>{plainTitle(t.title)}</b><span>{t.botId === INBOX_ID ? '인박스' : t.folder} · {t.sched ? `${dueText(t.sched)}에 하기로 했어요` : `${dueText(t.due!)}이 마감이었어요`}</span>{t.memo ? <p>{t.memo}</p> : null}
     <div className="g"><button className="btn primary" disabled={busy} onClick={() => void step(x.toDay(t, d.day))}>오늘</button><button className="btn" disabled={busy} onClick={() => void step(x.toDay(t, nextDay(d.day)))}>내일</button><button className="btn" disabled={busy} onClick={() => void step(x.toDay(t, addDays(d.day, 7)))}>다음 주</button><button className="btn" disabled={busy} onClick={() => void step(x.someday(t))}>언젠가</button><button className="btn" disabled={busy} onClick={() => void step(x.done(t))}>끝냈어요</button><button className="btn ghost" disabled={busy} onClick={() => setI(at + 1)}>건너뛰기</button></div>
     <label className="dt"><span>다른 날</span><input type="date" min={d.day} value="" disabled={busy} onChange={(e) => { if (/^20\d\d-/.test(e.target.value)) void step(x.toDay(t, e.target.value)) }} aria-label="다른 날 고르기" /></label>
   </div> : <div className="tk-re"><b>다 정했어요</b><button className="btn primary" onClick={close}>닫기</button></div>}</Modal>
@@ -252,7 +256,7 @@ function Later({ x, keys, close }: { x: Ctx; keys: string[]; close: () => void }
 const EMPTY: Record<ListKey, string> = { inbox: '인박스가 비었어요. 폴더를 안 정하고 적은 일이 여기 모여요.', today: '오늘 하기로 한 일이 없어요. 아래에 적거나 다른 목록에서 «오늘» 로 옮겨 주세요.', soon: '앞날에 정해 둔 일이 없어요.', any: '날짜 없이 남겨 둔 일이 없어요.', someday: '나중으로 미뤄 둔 일이 없어요.', done: '한 달 안에 끝낸 일이 없어요.' }
 function ListPane({ x, list, setList, open = '', pin = null, setOpen, onGive, openDoc }: { x: Ctx; list: string; setList: (k: string) => void; open?: string; pin?: Pin | null; setOpen: SetOpen; onGive: (t: TaskRow) => void; openDoc: (botId: string, rel: string) => void }) {
   const { s } = useStore(); const { c, d, phone } = x, folder = isList(list) ? undefined : d.folders.find((f) => f.id === list), q = c.q.trim()
-  const live = pin && open ? d.todos.find((t) => keyOf(t) === open) ?? d.todos.find((t) => t.botId === pin.t.botId && t.line === pin.t.line) : undefined, todos = useMemo(() => (live && pin ? d.todos.map((t) => (t === live ? pin.t : t)) : d.todos), [d, live, pin])
+  const live = pin && open ? d.todos.find((t) => keyOf(t) === open) ?? d.todos.find((t) => t.botId === pin.t.botId && t.rel === pin.t.rel && t.line === pin.t.line) : undefined, todos = useMemo(() => (live && pin ? d.todos.map((t) => (t === live ? pin.t : t)) : d.todos), [d, live, pin])
   const secs = useMemo(() => (q ? [{ key: 'find', title: '', rows: findTasks(todos, q) }] : sectionsOf(todos, list, d.day)), [todos, list, q, d.day]), late = useMemo(() => (list === 'today' && !q ? todos.filter((t) => isLate(t, d.day)).sort((a, b) => whenOf(a)!.localeCompare(whenOf(b)!)) : []), [todos, list, q, d.day])
   const [un, setUn] = useState(false), [re, setRe] = useState<string[] | null>(null), [more, setMore] = useState(''); useEffect(() => { setUn(false); setMore('') }, [list])
   const props = q || list === 'inbox' ? (q ? [] : d.proposals) : folder ? d.proposals.filter((p) => p.botId === folder.id) : []
@@ -326,7 +330,7 @@ export function TodoPage(p: TodoPageP) {
   return <div className={`col tkpage ${phone ? 'ph' : ''}`} ref={box} data-list={p.list}>{d ? <Body p={p} d={d} now={now} one={!!phone || (w > 0 && w < 760)} /> : <><div className="hdr td-h">{p.onList ? <button className={phone ? 'rb glassb' : 'ib'} onClick={p.onList} aria-label="목록"><Icon n="list" size={phone ? 20 : 14} /></button> : null}<span className="ttl">할 일</span></div><div className="empty" style={{ flex: 1 }}><div>{c.err === 'old' ? '«할 일» 은 메인의 앱이 새 판이어야 보여요. 메인에서 왼쪽 아래 버전을 눌러 주세요.' : c.err || '할 일을 읽는 중…'}</div></div></>}</div>
 }
 function Body({ p, d, now, one }: { p: TodoPageP; d: TasksData; now: number; one: boolean }) {
-  const { s } = useStore(); const { c, phone, say } = p, x = ctxOf(c, d, now, p.go, say, phone), sp = useSplit('fb:todo-split', 36, 24, 60)
+  const { s } = useStore(); const { c, phone, say } = p, x = ctxOf(c, d, now, p.go, say, phone, p.openDoc), sp = useSplit('fb:todo-split', 36, 24, 60)
   const lists = !!phone && p.list === 'lists', list = p.list === 'lists' && !phone ? 'today' : p.list, time = one && p.time && !lists
   /** 펼친 줄(맥) · 시트로 연 것(폰, 그리고 지금 목록에 없는 것) */
   const [open, setOpenS] = useState(''), [pin, setPin] = useState<Pin | null>(null), [sheet, setSheet] = useState(''), [adding, setAdding] = useState(false)

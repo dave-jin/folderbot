@@ -8,8 +8,9 @@ import { errText } from './errText'
 import { focusAct, reopenPick, useNow } from './Focus'
 import { NotePane, NoteState, dayTitle, type NoteCtl } from './Note'
 import type { Say } from './Sheets'
-import { Asks, CalLine, Cs, Due, FolderPop, Sec, SlotCtl, Slots, calOn, goOf, keyOf, makeActs, minText, useMinute, useSplit, useUndo, useUndoKey, fixLine, type Acts, type Ctl, type Go } from './dayParts'
+import { Asks, CalLine, Cs, Due, FolderPop, Sec, SlotCtl, Slots, calOn, goOf, keyOf, lineOf, makeActs, minText, useMinute, useSplit, useUndo, useUndoKey, fixLine, type Acts, type Ctl, type Go } from './dayParts'
 import { GapBtns, TimeGrid, dragProps, useDrop, useGap } from './TimeGrid'
+import { plainTitle } from '../core/docTodo'
 import { DEFAULT_MIN, INBOX_ID, hm, leftCount, looseOf, nowTodo, timedOf, type CalEvent, type DayProposal, type DayTodo, type TodayData } from '../core/day'
 import { dueText } from '../core/due'
 import { FOCUS_MS, REST_MS, clock, leftMs } from '../core/focus'
@@ -137,7 +138,7 @@ function NowCard({ a, phone, go }: { a: Acts; phone?: boolean; go: Go }) {
   if (!t) return <div className="td-now" data-now="empty">
     <div className="lab">지금 할 일</div><div className="t">{a.d.todos.length ? '오늘 할 일을 다 했어요' : '오늘 할 일이 아직 없어요'}</div>
     {a.d.near.length ? <><div className="m">마감이 가까운 일이에요. 오늘 할 것을 골라 주세요.</div>
-      {a.d.near.map((x) => <div key={`${x.botId}:${x.line}`} className="td-near"><span className="el">{x.title}</span><span className="f el">{x.folder}</span><Due due={x.due} /><button className="btn sm" onClick={() => void a.c.act({ act: 'plan', botId: x.botId, line: x.line, title: x.title, day: a.d.day, at: null })}>오늘로</button></div>)}</>
+      {a.d.near.map((x) => <div key={`${x.botId}:${x.line}`} className="td-near"><span className="el">{x.title}</span><span className="f el">{x.folder}</span><Due due={x.due} /><button className="btn sm" onClick={() => void a.c.act({ act: 'plan', ...lineOf(x), day: a.d.day, at: null })}>오늘로</button></div>)}</>
       : <div className="m">{phone ? '아래 칸에 적으면 여기에 떠요.' : '아래에 적거나 «모든 할 일»에서 골라 주세요.'}</div>}
   </div>
   return <div className="td-now" data-now="idle">
@@ -183,7 +184,7 @@ function Loose({ a, phone, onInbox }: { a: TActs; phone?: boolean; onInbox: () =
     <Sec title="시간을 안 정한 일" n={leftCount(list)}>{a.d.inbox ? <button className="btn ghost sm" onClick={onInbox} title="날짜와 폴더를 아직 안 정한 일">인박스 {a.d.inbox}</button> : null}</Sec>
     {shown.map((t) => <div key={`${t.botId}:${t.line}`} className={`td-it ${a.c.sel === keyOf(t) ? 'on' : ''} ${t.done ? 'fin' : ''}`} data-bot={t.botId} {...dragProps(t, phone || t.done)}>
       <label className="hit"><input type="checkbox" className="chk" checked={t.done} onChange={() => a.done(t)} aria-label={`«${t.title}» 끝냄`} /></label>
-      <button className="b" onClick={() => a.c.setSel(keyOf(t))}><span className="n el">{t.title}</span><span className="f el">{t.folder}</span></button>
+      <button className="b" onClick={() => a.c.setSel(keyOf(t))}><span className="n el">{plainTitle(t.title)}</span><span className="f el">{t.folder}</span></button>
       <Due due={t.due} /><span className="x">{minText(t.min)}</span>
       {phone || t.done ? null : <button className="btn sm td-go" onClick={(e) => setPop({ at: anchorOf(e.currentTarget, { right: true }), t })}>시간 잡기</button>}
     </div>)}
@@ -205,7 +206,7 @@ function AddBox({ a, phone, off }: { a: TActs; phone?: boolean; off: boolean }) 
   const onDay = new Set(a.d.todos.map(keyOf))
   const hits = note || q.length < 2 ? [] : open.flatMap((r) => r.items.filter((t) => t.title.normalize('NFC').toLowerCase().includes(q) && !onDay.has(keyOf({ botId: r.botId, title: t.title }))).map((t) => ({ ...t, botId: r.botId, folder: s.bots.find((b) => b.id === r.botId)?.displayName || r.name }))).slice(0, 3)
   const submit = (e: React.FormEvent) => { e.preventDefault(); const t = v.trim(); if (!t) return; setV(''); void a.c.add(t, to.id, note ? a.d.day : undefined) }
-  const list = hits.length ? <div className="td-hits"><div className="lab">이미 있는 일</div>{hits.map((t) => <div key={`${t.botId}:${t.line}`} className="td-near"><span className="el">{t.title}</span><span className="f el">{t.folder}</span><button className="btn sm" onClick={() => { setV(''); void a.c.act({ act: 'plan', botId: t.botId, line: t.line, title: t.title, day: a.d.day, at: null }) }}>오늘로</button></div>)}</div> : null
+  const list = hits.length ? <div className="td-hits"><div className="lab">이미 있는 일</div>{hits.map((t) => <div key={`${t.botId}:${t.line}`} className="td-near"><span className="el">{t.title}</span><span className="f el">{t.folder}</span><button className="btn sm" onClick={() => { setV(''); void a.c.act({ act: 'plan', ...lineOf(t), day: a.d.day, at: null }) }}>오늘로</button></div>)}</div> : null
   const chip = !note && (v || to.id !== INBOX_ID) ? <button type="button" className="tofold" onClick={(e) => setPop(anchorOf(e.currentTarget, { right: true }))} title="넣을 폴더"><span className="el">{to.name}</span><Icon n="chevd" size={9} /></button> : null
   const folder = pop ? <FolderPop at={pop} inbox onClose={() => setPop(null)} onPick={(id, name) => { setTo({ id, name }); setPop(null) }} /> : null
   return phone

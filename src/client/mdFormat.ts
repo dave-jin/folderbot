@@ -97,7 +97,7 @@ const SLASH: Slash[] = [
   { label: '제목 1', detail: '# 큰 제목', keys: 'h1 heading 제목', insert: '# ' },
   { label: '제목 2', detail: '## 중간 제목', keys: 'h2 heading 제목', insert: '## ' },
   { label: '제목 3', detail: '### 작은 제목', keys: 'h3 heading 제목', insert: '### ' },
-  { label: '체크박스', detail: '- [ ] 할 일', keys: 'todo check task 체크 할일', insert: '- [ ] ' },
+  { label: '할 일', detail: '- [ ] 체크박스', keys: 'todo check task 체크박스 할일', insert: '- [ ] ' },
   { label: '불릿 목록', detail: '- 항목', keys: 'bullet list ul 목록', insert: '- ' },
   { label: '번호 목록', detail: '1. 항목', keys: 'number ordered ol 번호', insert: '1. ' },
   { label: '표', detail: '3×3 — 칸을 눌러 고쳐요', keys: 'table 표 테이블', insert: TABLE },
@@ -124,7 +124,7 @@ function slashSource(ctx: CompletionContext): CompletionResult | null {
   const slashAt = line.from + m.index
   const from = slashAt + 1
   const options: Completion[] = SLASH.map((s) => ({
-    label: s.label,
+    label: `${s.label} ${s.keys}`,
     detail: s.detail,
     // ⚠ 후보를 찾는 글자는 한국어·영어 둘 다 — 사람이 `/todo` 로도 `/할일` 로도 친다
     apply: (v: EditorView) => {
@@ -133,9 +133,8 @@ function slashSource(ctx: CompletionContext): CompletionResult | null {
     boost: 0,
     section: undefined,
     type: 'keyword',
-    // 검색어를 라벨에 실어 준다(직접 매칭)
-    displayLabel: s.label,
-    filterText: `${s.label} ${s.keys}`
+    // UN · CodeMirror 는 `label` 로만 거른다 — 찾을 말은 라벨에 싣고 보이는 이름은 따로 준다(예전의 `filterText` 는 없는 칸이라 `/todo` 가 안 먹었다)
+    displayLabel: s.label
   } as unknown as Completion))
   return { from, options, validFor: /^[^/\s]*$/ }
 }
@@ -221,7 +220,7 @@ const BTNS: { t: string; title: string; run: (v: EditorView) => boolean; cls?: s
   { t: '<>', title: '코드', run: (v) => toggleWrap(v, '`') },
   { t: '링크', title: '링크 ⌘K', run: insertLink },
   { t: '❝', title: '인용', run: (v) => setBlockPrefix(v, '> ') },
-  { t: '☐', title: '체크박스', run: (v) => setBlockPrefix(v, '- [ ] ') }
+  { t: '☐', title: '할 일', run: (v) => setBlockPrefix(v, '- [ ] ') }
 ]
 
 /**

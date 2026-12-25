@@ -101,7 +101,7 @@ export class Host {
   broadcast: (f: Frame) => void = () => {}
   /** 🔴 `.bot.yml` 이 밖에서 바뀌면 **UI 로 저장한 것과 같은 길**을 탄다(AA-2) — 화면 갱신 + 스케줄 다시 걸기 */
   watcher = new FolderWatch(
-    (botId) => { mark('폴더 바뀜'); this.broadcast({ ev: 'files', botId }); this.refreshNames(); this.context?.onFiles(botId); this.links?.onFiles(); this.day?.sync.kick() },
+    (botId) => { mark('폴더 바뀜'); this.broadcast({ ev: 'files', botId }); this.refreshNames(); this.context?.onFiles(botId); this.links?.onFiles(); this.day?.docs.kick(botId); this.day?.sync.kick() },
     (botId) => { mark('설정 다시 읽기'); this.log(`설정 파일이 바뀌어 루틴·연결을 다시 읽어요 · ${this.registry.bot(botId)?.name ?? botId}`); this.afterBotsChanged(); if (botId === ORCH_ID) { this.bridges.reload(); this.ops.reload() } },
   )
   private lastNames = ''
@@ -212,7 +212,7 @@ export class Host {
     setInterval(() => void this.refreshAuth(), 30 * 60 * 1000).unref()
     setInterval(() => this.watchInbox(), 60 * 1000).unref()
     // CS · 켜질 때 장부에 남은 일을 잇고, 그 뒤로 1분마다 — Inbox 는 봇이 없어 감시 대상이 아니다
-    this.day.sync.kick(); setInterval(() => this.day.sync.kick(), 60_000).unref()
+    void this.day.docs.all().then(() => this.day.sync.kick()); setInterval(() => this.day.sync.kick(), 60_000).unref()
     this.sweepClashes(); setInterval(() => this.sweepClashes(), 60 * 60 * 1000).unref()
     // BW · 지운 지 7일 지난 세션 파일 → 앱 데이터 trash(6시간마다)
     const sweepS = () => { try { const n = this.sessions.sweepDeleted(); if (n.length) this.log(`지운 세션 ${n.length}개를 휴지통(앱 데이터 trash/sessions)으로 옮겼어요`) } catch (e) { this.log(`지운 세션 정리 실패: ${(e as Error).message}`) } }
@@ -327,6 +327,7 @@ export class Host {
     this.routines.reschedule(bots)
     this.routineNotes?.sync(bots)   // 최종 리뷰 · `.bot.yml` 을 손으로 고쳐도 그 폴더 CLAUDE.md 구역이 따라온다
     this.broadcast({ ev: 'bots', bots })
+    void this.day?.docs.all()
   }
 
   /**

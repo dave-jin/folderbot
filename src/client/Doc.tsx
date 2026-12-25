@@ -12,6 +12,9 @@ import { takeJump, useJump, type EditorApi } from './jump'
 import { askExists } from './existsCache'
 import type { CiteApi, CiteItem } from './mdFormat'
 import { DocTitle } from './DocTitle'
+import { WhenMenu } from './DocTodos'
+import { unmark } from '../core/docTodo'
+import { setMetaLine, type LineMeta } from '../core/todo'
 const loadMdEditor = () => import('./MdEditor')
 const MdEditor = lazy(loadMdEditor)
 /** CF-1 · 데스크톱에서 한가할 때 편집기 조각을 미리 받는다 — 원격에서 문서 처음 열기 844ms 의 대부분이 이 600KB 였다.
@@ -435,6 +438,9 @@ export function DocPane({ fresh, onFresh, onNew, bot, docs, filesTick, onHide, w
       onFresh?.(r.rel); docs.replace(r.rel)
     } catch (e) { say(errText('이름을 못 바꿨어요', e)) } finally { naming.current = false }
   }
+  /** UN · 이 문서의 체크박스 — todo.md 는 모든 줄이, 폴더 문서는 번호가 붙은 줄이 할 일이다. 루트와 폴더 밖 문서는 다루지 않는다 */
+  const todoOf = bot.orchestrator || !doc || rootAbs ? '' : /^todo\.md$/i.test(doc.rel) ? 'list' : 'doc'
+  const [when, setWhen] = useState<{ line: number; meta: LineMeta; at: Anchor } | null>(null); useEffect(() => setWhen(null), [rel])
   /** 이 문서를 클립보드로 — 화면에 보이는 것을 준다(글은 고치던 `draft`, 잘렸으면 그렇다고 말한다) */
   const copyDoc = () => {
     if (!rel || !doc) return
@@ -444,6 +450,7 @@ export function DocPane({ fresh, onFresh, onNew, bot, docs, filesTick, onHide, w
   }
   const copyTitle = doc?.kind === 'text' ? '내용 복사' : doc?.kind === 'image' ? '그림 복사' : phone ? '공유…' : '파일 복사 — 카톡·Finder 에 ⌘V'
   return <div className="col doc" style={{ flex: wide ? 3 : 1.15 }}>
+    {when ? <WhenMenu at={when.at} meta={when.meta} onClose={() => setWhen(null)} onSet={(m) => { setWhen((w) => (w ? { ...w, meta: { ...w.meta, ...m } } : w)); edApi.current?.setLine(when.line, (t) => setMetaLine(t, 0, m)) }} onDrop={todoOf === 'doc' ? () => edApi.current?.setLine(when.line, unmark) : undefined} /> : null}
     <div className="hdr" style={phone ? undefined : { paddingLeft: 10 }}>
       {/* AG · **좌상단은 네 화면이 같다** (2026-09-24 Dave: «왼쪽 위 폴더봇으로 가는 버튼이 문서와 다르다 · 통일») */}
       {phone ? <><button className="rb glassb" onClick={onBack} title="봇 목록"><Icon n="list" size={20} /></button><span className="ttl"><Mid s={name || '문서'} /></span><span className="sp" /></> : null}
@@ -519,7 +526,7 @@ export function DocPane({ fresh, onFresh, onNew, bot, docs, filesTick, onHide, w
               {/* ⛔ `key` 를 빼지 마라 — 문서(**봇+파일**)마다 편집기를 따로 둬야 떠날 때의 저장이 옛 문서로 간다
                   (되돌리기 기록이 문서를 넘나드는 것도 함께 막는다). BF · 종전 `key={rel}` 은 봇만 바꾸면(같은 state.md)
                   편집기가 그대로 남아 옛 봇의 글을 새 봇의 파일에 냈다. 저장 주소도 화면이 아니라 이 문서(`doc`)에서 온다. */}
-              <MdEditor key={keyOf(doc)} value={doc.text ?? ''} onChange={(v) => { setDraft(v); dirtyRef.current = true }} onCommit={(t) => void saveTo({ botId: doc.botId, rel: doc.rel }, t)} onOpen={(target) => void openCite(target)} look={lookCite} cite={citeApi} hint="바로 쓰세요. @ 는 다른 문서예요" rawUrl={(p) => (/^(https?:|data:)/.test(p) ? p : `${raw(p.replace(/^\.\//, ''))}&from=${encodeURIComponent(doc.rel)}`)} bar={phone}
+              <MdEditor key={keyOf(doc)} value={doc.text ?? ''} onChange={(v) => { setDraft(v); dirtyRef.current = true }} onCommit={(t) => void saveTo({ botId: doc.botId, rel: doc.rel }, t)} onOpen={(target) => void openCite(target)} look={lookCite} cite={citeApi} hint="바로 쓰세요. [] 는 할 일, @ 는 다른 문서예요" todo={todoOf} onTodo={(line, meta, el) => setWhen({ line, meta, at: anchorOf(el, { gap: 4, right: true }) })} rawUrl={(p) => (/^(https?:|data:)/.test(p) ? p : `${raw(p.replace(/^\.\//, ''))}&from=${encodeURIComponent(doc.rel)}`)} bar={phone}
                 files={wikiFiles} onPasteImage={pasteImage} onReady={(a) => { edApi.current = a; takeJump(keyOf(doc), a); if (bodyFocus && bodyFocus === doc.rel) { setBodyFocus(''); requestAnimationFrame(() => a.goToLine(1)) } }} pos={linePos} onPos={(p) => writePos(keyOf(doc), p)} />
             </Suspense>
           </div>

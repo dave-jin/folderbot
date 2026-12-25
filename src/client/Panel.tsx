@@ -2,6 +2,7 @@ import { startFocus } from './Focus'
 import { pickColor } from './ColorPick'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { DocTodoList } from './DocTodos'
 import { TodoExtras, emptyPending, fileB64, flushPending, type Pending } from './TodoExtras'
 import { useEsc } from './esc'
 import type { AgentDef, Bot, HarnessDetail, HarnessItem, SessionInfo, TodoItem } from '../core/types'
@@ -80,6 +81,7 @@ export function Panel({ bot, sessions, sessionId, go, onOverview, onOpenFile, on
     {/* 할 일 / Inbox — `only='todo'` 면 이 절 하나가 화면을 다 쓴다. 그 밖에는 내용만큼(최대 45%) · 잘리면 «＋N 더» */}
     {only === 'files' ? null : <ClampSec clamp={!only && secOn('todo')} all={!!open.todoAll} setAll={(v) => setOpen((o) => ({ ...o, todoAll: v }))} grow={only === 'todo'}>
       {bot.orchestrator ? <InboxSec open={secOn('todo')} tog={() => tog('todo')} onSend={onTalk} /> : <TodoSec bot={bot} items={todos} loading={!s.todos[bot.id]} open={secOn('todo')} tog={() => tog('todo')} onDelegate={(t) => (onTodo ? onTodo(t) : onTalk(`${t.title}${t.desc ? ` — ${t.desc}` : ''}`))} onOpenFile={onOpenFile} reload={() => loadTodo(bot.id)} phone={phone} onFocus={phone || s.focus ? undefined : (t) => void startFocus(bot, t, go, say)} />}
+      {!bot.orchestrator && secOn('todo') ? <DocTodoList bot={bot} phone={phone} onOpen={onOpenFile} say={say} /> : null}
     </ClampSec>}
     {only ? null : <div className="divy" />}
     {/* 파일 — 남는 높이를 다 쓴다 */}
