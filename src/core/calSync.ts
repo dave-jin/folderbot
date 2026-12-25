@@ -20,6 +20,8 @@ export interface Link extends Slot {
   id: string; botId: string; gid?: string; url?: string; mark: CalMark; done: boolean
   /** 구글을 부르기 시작한 횟수 — 0 이면 구글에 있을 리가 없다 */
   tries: number
+  /** 연달아 못 부른 횟수 — 다시 하는 사이가 벌어진다 */
+  fails?: number
   next: number
   /** 파일이 `Slot` 과 달라진 것을 처음 본 때 */
   changedAt: number
@@ -58,10 +60,10 @@ export function planSync(a: { want: Want[]; seen: Set<string>; read: Set<string>
   for (const w of a.want) {
     const l = links.get(w.id), slot = slotOf(w)
     if (!l?.gid) {
-      if (l?.mark === 'auth' || w.done) continue
-      const r = byId.get(w.id), gid = r?.gid ?? w.gid
-      if (gid) { ops.push({ k: 'adopt', id: w.id, gid, slot: r ? { ...slot, day: r.day, at: r.at, min: r.min } : slot }); continue }
-      if (l ? l.next > now : w.day < today) continue
+      if (l?.mark === 'auth' || w.done || (l ? l.next > now : w.day < today)) continue
+      const r = byId.get(w.id) ?? (w.gid ? byGid.get(w.gid) : undefined), gid = r?.gid ?? w.gid
+      if (r?.gone) { ops.push({ k: 'unplace', id: w.id, botId: w.botId }); continue }
+      if (gid) { ops.push({ k: 'adopt', id: w.id, gid, slot: r ? slotOf(r) : slot }); continue }
       ops.push({ k: 'create', id: w.id, slot, look: !!l && l.tries > 0 }); continue
     }
     const r = byGid.get(l.gid), moved = !sameSlot(w, l)

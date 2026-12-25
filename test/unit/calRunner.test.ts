@@ -1,0 +1,184 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { ymd } from '../../src/core/due'
+import type { Bot } from '../../src/core/types'
+import { DayService } from '../../src/host/day'
+import { Gcal, rfc3339 } from '../../src/host/gcal'
+import { readTodo, todoDelete, todoEdit } from '../../src/host/todoStore'
+import { FakeGoogle } from '../fixtures/fake-google'
+
+/** CS · 장부와 실행 — 파일은 진짜 임시 폴더, 구글만 가짜 */
+const MIN = 60_000
+let root: string, dataDir: string, clock: number, g: FakeGoogle, S: DayService
+const abs = () => join(root, '1. Projects/강의')
+const day = () => ymd(new Date(clock))
+const md = (rel = '1. Projects/강의') => readFileSync(join(root, rel, 'todo.md'), 'utf8')
+const write = (s: string) => writeFileSync(join(abs(), 'todo.md'), s)
+const row = (title: string) => readTodo(abs()).find((t) => t.title === title)!
+const bot = (id: string, rel: string) => ({ id, rel, name: rel.split('/').pop() || 'root', abs: join(root, rel), orchestrator: !rel }) as unknown as Bot
+const start = () => new DayService({ root, dataDir, now: () => clock, host: () => 'mac', bots: () => [bot('orch', ''), bot('b1', '1. Projects/강의')], inboxRel: () => '0. Inbox', broadcast: () => {}, noteTitle: () => {}, gcal: new Gcal({ dataDir, changed: () => {}, bin: () => '/x', run: g.run }) })
+const go = async (ms = 0) => { clock += ms; S.sync.kick(); await S.sync.idle() }
+/** 구글을 다시 읽을 때까지 */
+const look = () => go(6 * MIN)
+const at = (title: string, m: number | null) => S.plan('b1', row(title).line, title, day(), m)
+const times = () => g.live().map((e) => [e.summary, e.start.dateTime, e.end.dateTime])
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'fb-cs-')); dataDir = mkdtempSync(join(tmpdir(), 'fb-csd-'))
+  const d = new Date(); clock = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 8).getTime()
+  mkdirSync(join(root, '0. Inbox')); mkdirSync(abs(), { recursive: true })
+  write('# 할 일\n\n- [ ] 강의안: 다듬기 — 약 40분\n- [ ] 메일: 답장\n')
+  g = new FakeGoogle(() => clock); S = start(); S.gcal.connect('me@example.com')
+})
+afterEach(() => S.sync.close())
+
+describe('CS · 넣기 · 옮기기 · 빼기', () => {
+  it('시각을 정하면 번호를 달고 넣고, 옮기면 고치고, 떼면 뺀다', async () => {
+    at('강의안', 600); await go()
+    expect(times()).toEqual([['강의안', rfc3339(day(), 600), rfc3339(day(), 640)]])
+    expect(md()).toMatch(/<!-- at:10:00 --> <!-- gcal:ev1 --> <!-- t:[a-z0-9]{8} -->/)
+    expect(g.calls.find((a) => a[1] === 'create')).toEqual(expect.arrayContaining(['--send-updates=none', '--private-prop=folderbot=1', `--private-prop=fbid=${row('강의안').id}`]))
+    at('강의안', 660); await go(1000); expect(times()).toEqual([['강의안', rfc3339(day(), 660), rfc3339(day(), 700)]]); expect(g.count('create')).toBe(1)
+    at('강의안', null); await go(1000); expect(times()).toEqual([]); expect(md()).not.toMatch(/gcal|at:/)
+  })
+  it('만들다 실패하면 5초 뒤 다시 하고, 상태는 late 였다가 ok 가 된다', async () => {
+    g.mode = () => 'fail'; at('강의안', 600); await go(); const id = row('강의안').id!
+    expect(S.sync.mark(id)).toBe('late'); const n = g.count('create')
+    g.mode = () => 'ok'; await go(4000); expect(g.count('create')).toBe(n); await go(1500)
+    expect(S.sync.mark(id)).toBe('ok'); expect(g.live()).toHaveLength(1)
+  })
+  it('다시 하기는 5초 · 30초 · 2분 · 10분으로 벌어지고 그 뒤로는 10분마다', async () => {
+    g.mode = (a) => (a[1] === 'events' ? 'ok' : 'fail'); at('강의안', 600); await go(); const id = row('강의안').id!
+    for (const w of [5, 30, 120, 600, 600]) { expect(S.sync.link(id)!.next - clock).toBe(w * 1000); await go(w * 1000) }
+  })
+  it('만들었는데 답을 못 받으면 다시 만들지 않고 찾아서 잇는다', async () => {
+    g.mode = (a) => (a[1] === 'create' ? 'lost' : 'ok'); at('강의안', 600); await go(); g.mode = () => 'ok'
+    await go(6000); expect(g.count('create')).toBe(1); expect(g.live()).toHaveLength(1); expect(row('강의안').gcal).toBe('ev1')
+  })
+  it('찾아서 이은 것의 시각이 낡았으면 할 일대로 고친다', async () => {
+    g.mode = (a) => (a[1] === 'create' ? 'lost' : 'ok'); at('강의안', 600); await go(); g.mode = () => 'ok'
+    at('강의안', 720); await go(6000); expect(times()).toEqual([['강의안', rfc3339(day(), 720), rfc3339(day(), 760)]])
+  })
+  it('빼다 실패해도 짝 번호를 잃지 않고 다시 뺀다', async () => {
+    at('강의안', 600); await go(); g.mode = (a) => (a[1] === 'delete' ? 'fail' : 'ok')
+    at('강의안', null); await go(1000); expect(g.live()).toHaveLength(1)
+    g.mode = () => 'ok'; await go(6000); expect(g.live()).toEqual([])
+  })
+  it('앱이 꺼졌다 켜져도 장부에 남은 일을 이어서 한다', async () => {
+    at('강의안', 600); await go(); g.mode = (a) => (a[1] === 'delete' ? 'fail' : 'ok'); at('강의안', null); await go(1000)
+    S.sync.close(); g.mode = () => 'ok'; S = start(); await go(6000); expect(g.live()).toEqual([])
+  })
+  it('로그인이 풀리면 auth 로 멈추고 retry 뒤에 이어 간다', async () => {
+    g.loggedOut = true; at('강의안', 600); await go(); const id = row('강의안').id!
+    expect(S.sync.mark(id)).toBe('auth'); const n = g.count('create'); await go(60 * MIN); expect(g.count('create')).toBe(n)
+    g.loggedOut = false; S.sync.retry(); await go(); expect(S.sync.mark(id)).toBe('ok'); expect(g.live()).toHaveLength(1)
+  })
+  it('넣는 중에 시각을 떼면 구글에 아무것도 안 남는다', async () => {
+    let open = () => {}; g.gate = new Promise((r) => { open = r }); at('강의안', 600)
+    const p = go(); await new Promise((r) => setTimeout(r, 20)); expect(g.count('create')).toBe(1)
+    at('강의안', null); open(); await p; await go(1000); expect(g.live()).toEqual([]); expect(md()).not.toContain('gcal')
+  })
+  it('끊은 뒤에는 부르지 않는다', async () => { S.gcal.disconnect(); at('강의안', 600); await go(); expect(g.calls).toEqual([]); expect(row('강의안').at).toBe('10:00') })
+  it('제목이 같은 일이 둘이어도 제 짝만 고친다', async () => {
+    write(`- [ ] 전화\n- [ ] 전화: 둘째\n`); S.plan('b1', 0, '전화', day(), 600); S.plan('b1', 1, '전화', day(), 720); await go()
+    S.plan('b1', 1, '전화', day(), 780); await go(1000)
+    expect(times().map((t) => t[1]).sort()).toEqual([rfc3339(day(), 600), rfc3339(day(), 780)])
+  })
+})
+
+describe('CS · 파일이 밖에서 바뀔 때', () => {
+  it('gcal: 만 있는 옛 줄은 번호를 달고 그대로 잇는다', async () => {
+    g.evs.set('old1', { id: 'old1', status: 'confirmed', summary: '강의안', start: { dateTime: rfc3339(day(), 600) }, end: { dateTime: rfc3339(day(), 640) }, updated: g.stamp(), htmlLink: 'u', extendedProperties: { private: { folderbot: '1' } } })
+    write(`- [ ] 강의안: 다듬기 — 약 40분 ⏳ ${day()} <!-- at:10:00 --> <!-- gcal:old1 -->\n`); await go()
+    expect(row('강의안').id).toMatch(/^[a-z0-9]{8}$/); expect(g.count('create')).toBe(0); expect(g.count('update')).toBe(0); expect(S.sync.mark(row('강의안').id!)).toBe('ok')
+  })
+  it('장부가 없어져도 줄의 gcal: 로 다시 잇는다', async () => {
+    at('강의안', 600); await go(); S.sync.close(); rmSync(join(dataDir, 'gcal-links.json')); S = start()
+    await go(); at('강의안', 660); await go(1000); expect(g.count('create')).toBe(1); expect(times()[0][1]).toBe(rfc3339(day(), 660))
+  })
+  it('장부도 gcal: 도 없어지면 구글의 번호로 찾아 잇는다', async () => {
+    at('강의안', 600); await go(); S.sync.close(); rmSync(join(dataDir, 'gcal-links.json')); write(md().replace(/ <!-- gcal:\S+ -->/, '')); S = start()
+    await go(); expect(g.count('create')).toBe(1); expect(row('강의안').gcal).toBe('ev1')
+  })
+  it('다른 계정의 짝처럼 구글에 아예 없는 것은 새로 넣고 시각을 지우지 않는다', async () => {
+    write(`- [ ] 강의안 ⏳ ${day()} <!-- at:10:00 --> <!-- gcal:elsewhere -->\n`); await go()
+    expect(row('강의안')).toMatchObject({ at: '10:00', gcal: 'ev1' }); expect(g.live()).toHaveLength(1)
+  })
+  it('복사된 줄은 새 번호를 받고 짝은 하나만 갖는다', async () => {
+    at('강의안', 600); await go(); const line = md().split('\n').find((l) => l.includes('강의안'))!
+    write(`${md().trimEnd()}\n${line}\n`); await go(1000)
+    const two = readTodo(abs()).filter((t) => t.title === '강의안'); expect(new Set(two.map((t) => t.id)).size).toBe(2); expect(new Set(two.map((t) => t.gcal)).size).toBe(2); expect(g.live()).toHaveLength(2)
+  })
+  it('todo.md 가 비거나 없어지면 아무것도 지우지 않는다', async () => {
+    at('강의안', 600); await go(); const was = md()
+    write(''); await go(60_000); await go(60_000); expect(g.live()).toHaveLength(1)
+    rmSync(join(abs(), 'todo.md')); await go(60_000); expect(g.live()).toHaveLength(1)
+    write(was); await go(1000); expect(g.count('create')).toBe(1); expect(g.count('delete')).toBe(0)
+  })
+  it('할 일 화면에서 지우면 10초 뒤 캘린더에서 빠지고, 이름과 걸리는 시간을 고치면 캘린더도 바뀐다', async () => {
+    at('강의안', 600); await go(); todoEdit(abs(), row('강의안').line, '강의 자료', '약 90분'); await go(1000)
+    expect(times()).toEqual([['강의 자료', rfc3339(day(), 600), rfc3339(day(), 690)]])
+    todoDelete(abs(), row('강의 자료').line); await go(1000); expect(g.live()).toHaveLength(1); await go(10_000); expect(g.live()).toEqual([])
+  })
+  it('todo.md 를 밖에서 고치면 캘린더가 따라간다', async () => {
+    write(`- [ ] 새 일 ⏳ ${day()} <!-- at:13:00 -->\n`); await go(); expect(times()).toEqual([['새 일', rfc3339(day(), 780), rfc3339(day(), 805)]])
+    write(md().replace('at:13:00', 'at:15:00')); await go(1000); expect(times()[0][1]).toBe(rfc3339(day(), 900))
+  })
+  it('Inbox 에서 폴더로 옮겨도 같은 칸이다', async () => {
+    S.add('자료 찾기'); const l = readTodo(join(root, '0. Inbox'))[0]; S.plan('inbox', l.line, '자료 찾기', day(), 600); await go()
+    S.assign(readTodo(join(root, '0. Inbox'))[0].line, '자료 찾기', 'b1'); await go(20_000); expect(g.count('create')).toBe(1); expect(g.live()).toHaveLength(1); expect(row('자료 찾기').gcal).toBe('ev1')
+  })
+  it('여섯 줄이 한꺼번에 사라지면 묻고, 빼라고 해야 뺀다', async () => {
+    write(Array.from({ length: 6 }, (_, i) => `- [ ] 일${i} ⏳ ${day()} <!-- at:1${i}:00 -->`).join('\n') + '\n- [ ] 남는 일\n'); await go(); expect(g.live()).toHaveLength(6)
+    write('- [ ] 남는 일\n'); await go(1000); await go(11_000); expect(g.live()).toHaveLength(6); expect(S.sync.held()).toHaveLength(6)
+    S.sync.release(true); await go(); expect(g.live()).toEqual([]); expect(S.sync.held()).toEqual([])
+  })
+  it('남기라고 하면 짝만 끊고 구글에는 둔다', async () => {
+    write(Array.from({ length: 6 }, (_, i) => `- [ ] 일${i} ⏳ ${day()} <!-- at:1${i}:00 -->`).join('\n') + '\n- [ ] 남는 일\n'); await go()
+    write('- [ ] 남는 일\n'); await go(1000); await go(11_000); S.sync.release(false); await go(60_000); expect(g.live()).toHaveLength(6); expect(S.sync.held()).toEqual([])
+  })
+})
+
+describe('CS · 구글에서 바꾼 것', () => {
+  beforeEach(async () => { at('강의안', 600); await go() })
+  it('구글에서 14:30 으로 옮기면 줄의 시각이 따라오고 다시 update 를 부르지 않는다', async () => {
+    clock += 1000; g.touch('ev1', { start: { dateTime: rfc3339(day(), 870) }, end: { dateTime: rfc3339(day(), 910) } }); await look()
+    expect(row('강의안').at).toBe('14:30'); await go(1000); expect(g.count('update')).toBe(0); expect(S.sync.news()).toMatchObject([{ title: '강의안', was: { at: 600 }, now: { at: 870 } }])
+  })
+  it('구글에서 90분으로 늘리면 설명이 «약 90분» 이 된다', async () => {
+    clock += 1000; g.touch('ev1', { end: { dateTime: rfc3339(day(), 690) } }); await look(); expect(row('강의안').desc).toBe('다듬기 — 약 90분'); await go(1000); expect(g.count('update')).toBe(0)
+  })
+  it('구글에서 지우면 시각과 gcal 표식만 떨어지고 할 일은 남는다', async () => {
+    clock += 1000; g.touch('ev1', { status: 'cancelled' }); await look(); const t = row('강의안')
+    expect(t.at).toBeUndefined(); expect(t.gcal).toBeUndefined(); expect(t.sched).toBe(day()); await go(1000); expect(g.count('create')).toBe(1)
+    expect(S.sync.news()).toMatchObject([{ title: '강의안', was: { at: 600 } }]); expect(S.sync.news()[0].now).toBeUndefined()
+  })
+  it('구글에서 바꾼 것을 되돌리면 할 일도 구글도 앞 시각이다', async () => {
+    clock += 1000; g.touch('ev1', { start: { dateTime: rfc3339(day(), 870) }, end: { dateTime: rfc3339(day(), 910) } }); await look()
+    S.undo(S.sync.news()[0].id); await go(1000); expect(row('강의안').at).toBe('10:00'); expect(times()[0][1]).toBe(rfc3339(day(), 600)); expect(S.sync.news()).toEqual([])
+    clock += 1000; g.touch('ev1', { status: 'cancelled' }); await look(); S.undo(S.sync.news()[0].id); await go(1000); expect(row('강의안').at).toBe('10:00'); expect(g.live()).toHaveLength(1)
+  })
+  it('목록에 없지만 하나씩 물었을 때 살아 있으면 그대로 둔다', async () => {
+    const real = g.run; g.run = async (a) => (a[1] === 'events' ? (g.calls.push(a), { events: [] }) : real(a)); S.sync.close(); S = start()
+    await look(); expect(row('강의안').at).toBe('10:00'); expect(g.count('event')).toBe(1)
+  })
+  it('읽기에 실패하면 아무것도 바꾸지 않는다', async () => { const was = md(); g.mode = () => 'fail'; await look(); expect(md()).toBe(was) })
+  it('참석자를 더한 일정은 할 일을 옮기거나 시각을 떼도 건드리지 않는다', async () => {
+    clock += 1000; g.touch('ev1', { attendees: [{ email: 'a@example.com' }] }); at('강의안', 720); await go(); at('강의안', null); await go(1000)
+    expect(g.count('update')).toBe(0); expect(g.count('delete')).toBe(0); expect(g.live()).toHaveLength(1)
+  })
+  it('구글에서 옮긴 걸 아직 못 읽었을 때 이름만 고쳐도 옮긴 시각을 되돌리지 않는다', async () => {
+    clock += 1000; g.touch('ev1', { start: { dateTime: rfc3339(day(), 870) }, end: { dateTime: rfc3339(day(), 910) } })
+    todoEdit(abs(), row('강의안').line, '강의 자료', row('강의안').desc); await go(1000)
+    expect(times()).toEqual([['강의 자료', rfc3339(day(), 870), rfc3339(day(), 910)]]); expect(row('강의 자료').at).toBe('14:30')
+  })
+  it('구글에서 지운 뒤 할 일의 시각을 다시 바꾸면 새로 넣는다', async () => {
+    clock += 1000; g.touch('ev1', { status: 'cancelled' }); clock += 1000; at('강의안', 720); await go(); expect(g.live()).toHaveLength(1); expect(row('강의안')).toMatchObject({ at: '12:00', gcal: 'ev2' })
+  })
+  it('우리가 만든 일정이 아니면 줄에 번호가 적혀 있어도 고치거나 지우지 않는다', async () => {
+    g.evs.set('mom', { id: 'mom', status: 'confirmed', summary: '엄마 생신', start: { dateTime: rfc3339(day(), 1100) }, end: { dateTime: rfc3339(day(), 1160) }, updated: g.stamp(), htmlLink: 'u' })
+    write(`- [ ] 몰래 ⏳ ${day()} <!-- at:09:00 --> <!-- gcal:mom -->\n- [ ] 다른 일\n`); await go(1000); write(md().replace('at:09:00', 'at:09:30')); await go(1000); write('- [ ] 다른 일\n'); await go(1000); await go(11_000)
+    expect(g.evs.get('mom')).toMatchObject({ status: 'confirmed', summary: '엄마 생신', start: { dateTime: rfc3339(day(), 1100) } })
+  })
+})

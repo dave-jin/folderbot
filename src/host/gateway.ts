@@ -571,9 +571,9 @@ export class Gateway {
           case 'cal': {
             if (b.on === false) { D.gcal.disconnect(); break }
             const acc = await D.gcal.accounts(); if (!acc.includes(s('account'))) return json(400, { error: '그 계정을 찾지 못했어요' })
-            D.gcal.connect(s('account')); break
+            D.gcal.connect(s('account')); D.sync.retry(); break
           }
-          case 'cal-refresh': await D.gcal.refresh(today); break
+          case 'cal-refresh': D.sync.look(); await D.gcal.refresh(today); break
           default: return json(400, { error: 'act 를 모르겠어요' })
         }
       } catch (e) { if (e instanceof DayError) return json(e.status, { error: e.message, today: D.data() }); throw e }
@@ -871,14 +871,14 @@ export class Gateway {
       if (sub === 'todo' && seg[4] === 'toggle' && m === 'POST') { const b = await body()
         // CJ 보드 · 줄 번호는 다른 손(봇·Akiflow·다른 기기)이 파일을 고치면 밀린다 — 제목을 같이 보내면 맞을 때만 고친다(엉뚱한 줄을 끝내지 않는다)
         if (typeof b.title === 'string' && readTodo(bot.abs).find((t) => t.line === Number(b.line))?.title !== b.title) return json(409, { error: '할 일 목록이 그사이 바뀌었어요 — 다시 읽었어요' })
-        const items = todoToggle(bot.abs, Number(b.line), !!b.done); h.broadcast({ ev: 'todo', botId: bot.id, items }); return json(200, items) }
-      if (sub === 'todo' && seg[4] === 'edit' && m === 'POST') { const b = await body(); const due = b.due === undefined ? undefined : b.due === null || b.due === '' ? null : String(b.due); if (due && !/^\d{4}-\d{2}-\d{2}$/.test(due)) return json(400, { error: '마감은 YYYY-MM-DD 로 주세요' }); h.noteTodoTitle(bot.id, String(b.title ?? '')); const items = todoEdit(bot.abs, Number(b.line), String(b.title ?? ''), String(b.desc ?? ''), due); h.broadcast({ ev: 'todo', botId: bot.id, items }); return json(200, items) }
+        const items = todoToggle(bot.abs, Number(b.line), !!b.done); h.todoSent(bot.id, items); return json(200, items) }
+      if (sub === 'todo' && seg[4] === 'edit' && m === 'POST') { const b = await body(); const due = b.due === undefined ? undefined : b.due === null || b.due === '' ? null : String(b.due); if (due && !/^\d{4}-\d{2}-\d{2}$/.test(due)) return json(400, { error: '마감은 YYYY-MM-DD 로 주세요' }); h.noteTodoTitle(bot.id, String(b.title ?? '')); const items = todoEdit(bot.abs, Number(b.line), String(b.title ?? ''), String(b.desc ?? ''), due); h.todoSent(bot.id, items); return json(200, items) }
       // CK-3 · 봇 제안 [넣기] — `<!-- bot:proposed -->` → `<!-- bot -->`(정식 줄 · Akiflow 대상)
-      if (sub === 'todo' && seg[4] === 'accept' && m === 'POST') { const b = await body(); const items = todoMeta(bot.abs, Number(b.line), { proposed: false }); h.broadcast({ ev: 'todo', botId: bot.id, items }); return json(200, items) }
+      if (sub === 'todo' && seg[4] === 'accept' && m === 'POST') { const b = await body(); const items = todoMeta(bot.abs, Number(b.line), { proposed: false }); h.todoSent(bot.id, items); return json(200, items) }
       // CK-1 · 마감만 바꾸기 — 날짜 또는 null(지우기)
-      if (sub === 'todo' && seg[4] === 'due' && m === 'POST') { const b = await body(); const due = b.due ? String(b.due) : null; if (due && !/^\d{4}-\d{2}-\d{2}$/.test(due)) return json(400, { error: '마감은 YYYY-MM-DD 로 주세요' }); const items = todoDue(bot.abs, Number(b.line), due); h.broadcast({ ev: 'todo', botId: bot.id, items }); return json(200, items) }
-      if (sub === 'todo' && seg[4] === 'move' && m === 'POST') { const b = await body(); const items = todoMove(bot.abs, Number(b.line), b.before === null || b.before === undefined ? null : Number(b.before)); h.broadcast({ ev: 'todo', botId: bot.id, items }); return json(200, items) }
-      if (sub === 'todo' && seg[4] === 'delete' && m === 'POST') { const b = await body(); const items = todoDelete(bot.abs, Number(b.line)); h.broadcast({ ev: 'todo', botId: bot.id, items }); return json(200, items) }
+      if (sub === 'todo' && seg[4] === 'due' && m === 'POST') { const b = await body(); const due = b.due ? String(b.due) : null; if (due && !/^\d{4}-\d{2}-\d{2}$/.test(due)) return json(400, { error: '마감은 YYYY-MM-DD 로 주세요' }); const items = todoDue(bot.abs, Number(b.line), due); h.todoSent(bot.id, items); return json(200, items) }
+      if (sub === 'todo' && seg[4] === 'move' && m === 'POST') { const b = await body(); const items = todoMove(bot.abs, Number(b.line), b.before === null || b.before === undefined ? null : Number(b.before)); h.todoSent(bot.id, items); return json(200, items) }
+      if (sub === 'todo' && seg[4] === 'delete' && m === 'POST') { const b = await body(); const items = todoDelete(bot.abs, Number(b.line)); h.todoSent(bot.id, items); return json(200, items) }
       /*
        * 🔴 TP-3 · 할 일 세부 파일 — 사진 · 봇에게 맡길 프롬프트 · 지난 경위(`todo.assets/notes/ID.md`).
        *    줄 번호는 다른 손이 파일을 고치면 밀린다 — 제목을 같이 받아 맞을 때만 쓴다(토글과 같은 409).
@@ -891,12 +891,12 @@ export class Gateway {
         if (seg[4] === 'note' && m === 'POST') {
           const b = await body(); const it = lineOf(b); if (!it) return stale()
           const r = noteWrite(bot.abs, it.line, { ...(typeof b.prompt === 'string' ? { prompt: b.prompt.slice(0, 4000) } : {}), ...(typeof b.history === 'string' ? { history: b.history.slice(0, 20000) } : {}) })
-          if (!r) return stale(); h.broadcast({ ev: 'todo', botId: bot.id, items: r.items }); return json(200, { id: r.id, ...view(r.note), items: r.items })
+          if (!r) return stale(); h.todoSent(bot.id, r.items); return json(200, { id: r.id, ...view(r.note), items: r.items })
         }
         if (seg[4] === 'image' && seg[5] === 'delete' && m === 'POST') {
           const b = await body(); const it = lineOf(b); if (!it) return stale()
           const r = noteImageDel(bot.abs, it.line, String(b.file ?? '')); if (!r) return stale()
-          h.broadcast({ ev: 'todo', botId: bot.id, items: r.items }); h.broadcast({ ev: 'files', botId: bot.id }); return json(200, { ...view(r.note), items: r.items })
+          h.todoSent(bot.id, r.items); h.broadcast({ ev: 'files', botId: bot.id }); return json(200, { ...view(r.note), items: r.items })
         }
         if (seg[4] === 'image' && m === 'POST') {
           const chunks: Buffer[] = []; let total = 0
@@ -905,7 +905,7 @@ export class Gateway {
           const it = lineOf(b); if (!it) return stale()
           const buf = Buffer.from(String(b.data ?? ''), 'base64'); if (buf.length > 25 * 1024 * 1024) return json(413, { error: '너무 커요 (25MB 상한)' })
           const r = noteImageAdd(bot.abs, it.line, String(b.name ?? 'image.png'), buf); if ('error' in r) return json(400, r)
-          h.broadcast({ ev: 'todo', botId: bot.id, items: r.items }); h.broadcast({ ev: 'files', botId: bot.id }); return json(200, { file: r.file, ...view(r.note), items: r.items })
+          h.todoSent(bot.id, r.items); h.broadcast({ ev: 'files', botId: bot.id }); return json(200, { file: r.file, ...view(r.note), items: r.items })
         }
         // TP-5 · 채팅에서 불러오기 — 세부 파일의 프롬프트, 없으면 Haiku 가 짓고 남긴다(다음엔 다시 짓지 않는다)
         if (seg[4] === 'prompt' && m === 'POST') {
@@ -918,13 +918,13 @@ export class Gateway {
           // 고르는 사이 줄이 밀렸을 수 있다 — 다시 찾아 맞을 때만 남긴다
           const again = lineOf({ line: it.line, title: it.title })
           let id: string | null = it.note ?? null
-          if (made && again) { const r = noteWrite(bot.abs, again.line, { prompt }); if (r) { id = r.id; h.broadcast({ ev: 'todo', botId: bot.id, items: r.items }) } }
+          if (made && again) { const r = noteWrite(bot.abs, again.line, { prompt }); if (r) { id = r.id; h.todoSent(bot.id, r.items) } }
           return json(200, { id, prompt, generated: !!made, fallback: !made, images })
         }
       }
       // TP-7 · 끝난 줄 접기 — GET 은 수만 · POST 는 옮긴다(undated = 날짜 없는 끝난 줄도 · 사람이 누른 첫 이전)
       if (sub === 'todo' && seg[4] === 'fold' && m === 'GET') return json(200, todoFoldPeek(bot.abs))
-      if (sub === 'todo' && seg[4] === 'fold' && m === 'POST') { const b = await body(); const moved = todoFold(bot.abs, b.undated === true); const items = readTodo(bot.abs); h.broadcast({ ev: 'todo', botId: bot.id, items }); if (moved) h.broadcast({ ev: 'files', botId: bot.id }); return json(200, { moved, past: todoFoldPeek(bot.abs), items }) }
+      if (sub === 'todo' && seg[4] === 'fold' && m === 'POST') { const b = await body(); const moved = todoFold(bot.abs, b.undated === true); const items = readTodo(bot.abs); h.todoSent(bot.id, items); if (moved) h.broadcast({ ev: 'files', botId: bot.id }); return json(200, { moved, past: todoFoldPeek(bot.abs), items }) }
       if (sub === 'todo' && m === 'POST') { const b = await body(); const due = b.due && /^\d{4}-\d{2}-\d{2}$/.test(String(b.due)) ? String(b.due) : undefined; h.todoAdd(bot, String(b.title), String(b.desc ?? ''), 'me', false, String(b.section ?? ''), due ? { due } : {}); return json(200, h.todo(bot)) }
       if (sub === 'files') return json(200, tree(bot.abs, Number(url.searchParams.get('depth') ?? 2)))
       if (sub === 'ls') {

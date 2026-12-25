@@ -2,7 +2,9 @@ import { execFile } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import type { Remote, Slot } from '../core/calSync'
 import type { CalEvent, CalState } from '../core/day'
+import { ymd } from '../core/due'
 import { atomicWrite } from './paths'
 
 /**
@@ -12,12 +14,30 @@ import { atomicWrite } from './paths'
  *    앱이 직접 로그인하는 길은 앱 서명 · 업데이트 출처 숙제를 푼 뒤의 일이다(기획 `2026-12-16_기획초안` §7).
  * - 처음에는 꺼져 있다. 사람이 «오늘» 에서 [연결] 을 누르면 켠다 — 상태는 앱 데이터 `<dataDir>/gcal.json`(볼트가 아니다).
  * - 읽기는 하루치를 5분 동안 들고 있는다(한 번에 1.6초 · 12/21 실측). 화면을 막지 않으려고 들고 있던 것을 먼저 주고 뒤에서 새로 읽는다.
- * - 쓰기는 한 줄로 세운다 — 같은 할 일을 연달아 옮겨도 차례가 뒤집히지 않는다.
- * - 초대 메일은 보내지 않는다(`--send-updates none`). 만드는 칸은 늘 기본 캘린더(primary)다.
+ * - 쓰기의 차례 · 장부 · 다시 하기는 `calSync` 가 맡는다. 여기는 한 번 부르고 답이나 까닭(`GcalError`)을 돌려준다.
+ * - 초대 메일은 보내지 않는다(`--send-updates none`). 만드는 칸은 늘 기본 캘린더(primary)다 — 시험할 때만 `FOLDERBOT_GCAL_ID` 로 바꾼다.
+ * - 우리가 만든 칸에는 숨은 표시 `folderbot=1` 과 할 일 번호 `fbid=…` 를 단다. 표시가 없는 일정은 고치지도 지우지도 않는다.
  */
 export const GCAL_FRESH_MS = 5 * 60_000
 interface Saved { on: boolean; account?: string }
 type Run = (args: string[]) => Promise<unknown>
+
+/** auth 로그인이 풀림 · gone 그 일정이 없음 · net 그 밖(끊김 · 시간 넘김 · 잠깐 거절) */
+export class GcalError extends Error { constructor(public kind: 'auth' | 'gone' | 'net', msg: string) { super(msg) } }
+export const errKind = (m: string): GcalError['kind'] => /invalid_grant|no auth for|gog auth|\b401\b|unauthenticated|unauthorized|expired or revoked|keychain|keyring/i.test(m) ? 'auth' : /\b(404|410)\b|not found|has been deleted/i.test(m) ? 'gone' : 'net'
+const calId = (): string => process.env.FOLDERBOT_GCAL_ID || 'primary'
+
+/** gog 의 일정 한 건 → 맞추기가 견줄 모양. 참석자 · 반복 · 종일 · 열 시간 넘는 것 · 우리 표시가 없는 것은 `locked` */
+export function toRemote(raw: unknown): Remote | null {
+  const e = raw as { id?: string; summary?: string; status?: string; updated?: string; htmlLink?: string; recurringEventId?: string; recurrence?: string[]; attendees?: unknown[]; start?: { date?: string; dateTime?: string }; end?: { date?: string; dateTime?: string }; extendedProperties?: { private?: Record<string, string> } }
+  if (!e?.id) return null
+  const a = Date.parse(e.start?.dateTime ?? ''), b = Date.parse(e.end?.dateTime ?? ''), t = new Date(Number.isNaN(a) ? 0 : a), min = Math.round((b - a) / 60_000), mine = e.extendedProperties?.private ?? {}
+  const again = !!e.recurringEventId || !!e.recurrence?.length
+  return {
+    gid: e.id, ...(mine.fbid && !again ? { id: mine.fbid } : {}), title: (e.summary ?? '').trim(), day: ymd(t), at: t.getHours() * 60 + t.getMinutes(), min: Number.isNaN(min) ? 0 : min,
+    updated: Date.parse(e.updated ?? '') || 0, gone: e.status === 'cancelled', locked: again || !!e.attendees?.length || mine.folderbot !== '1' || !(min >= 1 && min <= 600), ...(e.htmlLink ? { url: e.htmlLink } : {}),
+  }
+}
 
 export function gogBin(): string | null {
   const env = process.env.FOLDERBOT_GOG_BIN
@@ -56,7 +76,6 @@ export class Gcal {
   private at = 0
   private err = ''
   private reading: Promise<void> | null = null
-  private chain: Promise<void> = Promise.resolve()
   /** 끄거나 계정을 바꾸면 하나 오른다 — 그 전에 시작한 읽기가 늦게 와서 옛 일정을 되살리지 않게 */
   private gen = 0
 
@@ -69,10 +88,10 @@ export class Gcal {
 
   private exec: Run = (args) => {
     if (this.d.run) return this.d.run(args)
-    const bin = this.bin(); if (!bin) return Promise.reject(new Error('gog 가 없어요'))
+    const bin = this.bin(); if (!bin) return Promise.reject(new GcalError('net', 'gog 가 없어요'))
     return new Promise((res, rej) => execFile(bin, [...args, '--json', '--no-input'], { timeout: 25_000, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, PATH: `/opt/homebrew/bin:/usr/local/bin:${process.env.PATH ?? ''}` } }, (e, out, se) => {
-      if (e) { rej(new Error((String(se).trim().split('\n').pop() || e.message).slice(0, 200))); return }
-      try { res(out.trim() ? JSON.parse(out) : {}) } catch { rej(new Error('캘린더 답을 못 읽었어요')) }
+      if (e) { const m = String(se).trim() || e.message; rej(new GcalError(errKind(m), (m.split('\n').find((x) => x.trim()) ?? m).slice(0, 200))); return }
+      try { res(out.trim() ? JSON.parse(out) : {}) } catch { rej(new GcalError('net', '캘린더 답을 못 읽었어요')) }
     }))
   }
 
@@ -121,26 +140,36 @@ export class Gcal {
     return p
   }
 
-  /** 쓰기 줄 세우기 — 실패는 화면에 «못 적었어요» 로 남기고 다음 것은 계속한다 */
-  enqueue(job: () => Promise<void>): Promise<void> {
-    this.chain = this.chain.then(job).then(() => {
-      if (this.err === WRITE_ERR) { this.err = '' }
-    }, (e) => { this.err = WRITE_ERR; this.d.log?.(`캘린더 쓰기 실패: ${(e as Error).message}`) }).then(() => this.d.changed())
-    return this.chain
+  // ── 시간 칸 (부르는 차례는 calSync) ──
+  private one(r: unknown): Remote | null { const x = r as { event?: unknown }; return toRemote(x?.event ?? r) }
+  private body(id: string, s: Slot): string[] { return [`--summary=${s.title}`, `--from=${rfc3339(s.day, s.at)}`, `--to=${rfc3339(s.day, s.at + s.min)}`, '--send-updates=none', '--private-prop=folderbot=1', `--private-prop=fbid=${id}`, `--account=${this.st.account}`] }
+  async create(id: string, s: Slot): Promise<Remote> {
+    const r = this.one(await this.exec(['calendar', 'create', calId(), ...this.body(id, s)]))
+    if (!r) throw new GcalError('net', '만든 시간 칸의 id 가 없어요')
+    return r
   }
-  async create(title: string, day: string, from: number, min: number): Promise<string> {
-    const r = await this.exec(['calendar', 'create', 'primary', `--summary=${title}`, `--from=${rfc3339(day, from)}`, `--to=${rfc3339(day, from + min)}`, '--send-updates=none', '--private-prop=folderbot=1', `--account=${this.st.account}`]) as { event?: { id?: string }; id?: string }
-    const id = r.event?.id ?? r.id
-    if (!id) throw new Error('만든 시간 칸의 id 가 없어요')
-    return id
+  async update(id: string, gid: string, s: Slot): Promise<Remote> {
+    const r = this.one(await this.exec(['calendar', 'update', calId(), gid, ...this.body(id, s)]))
+    if (r?.gone) throw new GcalError('gone', '구글에서 지운 칸이에요')
+    if (!r) throw new GcalError('net', '고친 시간 칸을 못 읽었어요')
+    return r
   }
-  async update(id: string, title: string, day: string, from: number, min: number): Promise<void> {
-    await this.exec(['calendar', 'update', 'primary', id, `--summary=${title}`, `--from=${rfc3339(day, from)}`, `--to=${rfc3339(day, from + min)}`, '--send-updates=none', `--account=${this.st.account}`])
+  async remove(gid: string): Promise<void> {
+    await this.exec(['calendar', 'delete', calId(), gid, '--force', '--send-updates=none', `--account=${this.st.account}`])
+    this.events = this.events.filter((e) => e.id !== gid)   // 들고 있던 하루치에 남아 «다른 일정» 으로 다시 그려지지 않게
   }
-  async remove(id: string): Promise<void> {
-    try { await this.exec(['calendar', 'delete', 'primary', id, '--force', '--send-updates=none', `--account=${this.st.account}`]) }
-    // 사람이 구글에서 먼저 지웠으면 할 일이 끝난 것이다
-    catch (e) { if (!/404|410|not found|deleted/i.test((e as Error).message)) throw e }
+  /** 할 일 번호로 찾는다 — 만들었는데 답을 못 받았을 때 */
+  async find(id: string): Promise<Remote | null> {
+    const r = await this.exec(['calendar', 'events', calId(), `--private-prop-filter=fbid=${id}`, `--from=${rfc3339('2020-01-01', 0)}`, `--to=${rfc3339('2100-01-01', 0)}`, '--max=10', `--account=${this.st.account}`]) as { events?: unknown[] }
+    return (r.events ?? []).map(toRemote).find((e) => e && e.id === id && !e.gone) ?? null
+  }
+  /** `from` 부터 `to` 앞까지 우리가 만든 칸 */
+  async mine(from: string, to: string): Promise<Remote[]> {
+    const r = await this.exec(['calendar', 'events', calId(), '--private-prop-filter=folderbot=1', `--from=${rfc3339(from, 0)}`, `--to=${rfc3339(to, 0)}`, '--all-pages', '--max=250', `--account=${this.st.account}`]) as { events?: unknown[] }
+    return (r.events ?? []).map(toRemote).filter((e): e is Remote => !!e)
+  }
+  /** 한 건 — 지운 것은 `gone`, 아예 없는 번호는 null */
+  async check(gid: string): Promise<Remote | null> {
+    try { return this.one(await this.exec(['calendar', 'event', calId(), gid, `--account=${this.st.account}`])) } catch (e) { if (e instanceof GcalError && e.kind === 'gone') return null; throw e }
   }
 }
-const WRITE_ERR = '캘린더에 못 적었어요'

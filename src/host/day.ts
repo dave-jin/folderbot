@@ -1,14 +1,16 @@
 import { appendFileSync, existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { INBOX_ID, onDay, readAdd, readDesc, toDayTodo, toHhmm, toMin, type DayProposal, type DayTodo, type TodayData } from '../core/day'
+import type { Op, Want } from '../core/calSync'
+import { INBOX_ID, onDay, readAdd, readDesc, setMin, toDayTodo, toHhmm, toMin, type DayProposal, type DayTodo, type TodayData } from '../core/day'
 import { ymd } from '../core/due'
 import { focusFileName } from '../core/focus'
 import { HABITS_HEAD, HABITS_REL, formatHabit, habitsForFolder, habitsOn, parseHabitInput, parseHabits, readHabitLog, type Habit, type HabitLog } from '../core/habit'
-import type { LineMeta } from '../core/todo'
+import { newTodoId, parseTodo, type LineMeta } from '../core/todo'
 import type { Bot, Frame, TodoItem } from '../core/types'
+import { CalSync, type Scan } from './calSync'
 import { Gcal } from './gcal'
 import { atomicWrite, ensureDir } from './paths'
-import { readTodo, todoAdd, todoDelete, todoMeta, todoToggle } from './todoStore'
+import { readTodo, todoAdd, todoDelete, todoEdit, todoMeta, todoPath, todoToggle } from './todoStore'
 
 /**
  * «오늘» 의 호스트 쪽 (DY · 2026-12-21) — 폴더마다의 todo.md 와 Inbox 의 todo.md 를 모으고, 할 날 · 시각 · 습관 · 캘린더를 고친다.
@@ -30,13 +32,18 @@ export interface DayDeps {
   noteTitle: (botId: string, title: string) => void
   log?: (m: string) => void
   gcal?: Gcal
+  /** 검사용 시계 */
+  now?: () => number
 }
 const STALE = '할 일 목록이 그사이 바뀌었어요 — 다시 읽었어요'
 
 export class DayService {
   readonly gcal: Gcal
+  /** CS · 할 일의 시각을 캘린더에 맞춘다. 파일을 고친 뒤에는 `sync.kick()` 만 부르면 된다 */
+  readonly sync: CalSync
   constructor(private d: DayDeps) {
     this.gcal = d.gcal ?? new Gcal({ dataDir: d.dataDir, changed: () => d.broadcast({ ev: 'today' }), log: d.log })
+    this.sync = new CalSync({ file: join(d.dataDir, 'gcal-links.json'), gcal: this.gcal, now: d.now, log: d.log, changed: () => d.broadcast({ ev: 'today' }), scan: () => this.scan(), apply: (op) => this.fromCal(op), stamp: (id, gid) => this.stamp(id, gid) })
   }
 
   // ── 자리 ──
@@ -94,9 +101,9 @@ export class DayService {
     if (!t) throw new DayError(400, '무엇을 할지 적어 주세요')
     if (!existsSync(p.abs)) ensureDir(p.abs)
     this.d.noteTitle(p.id, t)
-    this.sent(p, todoAdd(p.abs, t, desc, 'me', '', { sched: r.sched, ...(r.at !== undefined ? { at: toHhmm(r.at) } : {}), ...(r.due ? { due: r.due } : {}) }))
+    this.sent(p, todoAdd(p.abs, t, desc, 'me', '', { sched: r.sched, ...(r.at !== undefined ? { at: toHhmm(r.at), id: newTodoId() } : {}), ...(r.due ? { due: r.due } : {}) }))
     if (qid) this.seen = [...this.seen, qid].slice(-200)
-    if (r.at !== undefined && this.gcal.on) void this.gcal.enqueue(() => this.syncCal(p, t))
+    this.sync.kick()
     return out
   }
 
@@ -104,26 +111,54 @@ export class DayService {
   plan(id: string, line: number, title: string, day: string | null, at: number | null): void {
     const { p, t } = this.at(id, line, title)
     const hh = day && at !== null ? toHhmm(at) : undefined
-    const keep = !!hh   // 시각이 없어지면 시간 칸을 지운다
-    this.sent(p, todoMeta(p.abs, line, { sched: day ?? undefined, at: hh, ...(keep ? {} : { gcal: undefined }) }))
-    if (!this.gcal.on) return
-    if (!keep) { if (t.gcal) void this.gcal.enqueue(() => this.gcal.remove(t.gcal!)); return }
-    void this.gcal.enqueue(() => this.syncCal(p, title))
-  }
-  /** 지금 줄에 적힌 대로 시간 칸을 맞춘다 — 줄 세워 도는 사이 줄이 또 바뀌었을 수 있어 그때 다시 읽는다 */
-  private async syncCal(p: Place, title: string): Promise<void> {
-    const cur = this.read(p).find((x) => x.title === title && !x.done && x.sched && x.at)
-    if (!cur) return
-    const from = toMin(cur.at)!, min = readDesc(cur.desc).min
-    if (cur.gcal) { await this.gcal.update(cur.gcal, title, cur.sched!, from, min); return }
-    const gid = await this.gcal.create(title, cur.sched!, from, min)
-    const now = this.read(p).find((x) => x.title === title && !x.done && x.sched && x.at)
-    // 만드는 사이 줄이 없어졌거나 시각을 뗐으면 방금 만든 칸을 도로 지운다
-    if (!now) { await this.gcal.remove(gid); return }
-    this.sent(p, todoMeta(p.abs, now.line, { gcal: gid }))
+    this.sent(p, todoMeta(p.abs, line, { sched: day ?? undefined, at: hh, ...(hh ? { id: t.id ?? newTodoId() } : { gcal: undefined }) }))
+    this.sync.kick()
   }
 
-  done(id: string, line: number, title: string, on: boolean): void { const { p } = this.at(id, line, title); this.sent(p, todoToggle(p.abs, line, on)) }
+  // ── 캘린더 맞추기 (CS) ──
+  /**
+   * 시각이 있는 줄을 모은다. 번호가 없는 줄에는 달고, 복사돼 번호가 겹친 줄에는 새 번호를 준다(먼저 읽힌 줄이 짝을 갖는다).
+   * 🔴 todo.md 가 없거나 비었으면 «못 읽었다» 로 친다 — Dropbox 가 잠깐 비운 파일을 보고 캘린더를 지우지 않게.
+   */
+  private scan(): Scan {
+    const want: Want[] = [], seen = new Set<string>(), read = new Set<string>(), today = ymd(new Date(this.d.now?.() ?? Date.now()))
+    for (const p of this.places()) {
+      let items: TodoItem[]
+      try { const md = readFileSync(todoPath(p.abs), 'utf8'); if (!md.trim()) continue; items = parseTodo(md) } catch { continue }
+      read.add(p.id); let wrote: TodoItem[] | null = null
+      for (const t of items) {
+        const timed = !!t.sched && !!t.at && !t.proposed, twice = !!t.id && seen.has(t.id)
+        let { id, gcal } = t
+        if (twice || (timed && !id && !t.done && (t.sched! >= today || gcal))) { id = newTodoId(); if (twice) gcal = undefined; wrote = todoMeta(p.abs, t.line, { id, gcal }) }
+        if (!id) continue
+        seen.add(id)
+        if (timed) want.push({ id, botId: p.id, title: t.title, day: t.sched!, at: toMin(t.at)!, min: readDesc(t.desc).min, done: t.done, ...(gcal ? { gid: gcal } : {}) })
+      }
+      if (wrote) this.sent(p, wrote)
+    }
+    return { want, seen, read }
+  }
+  private byId(id: string): { p: Place; t: TodoItem } | null {
+    for (const p of this.places()) { const t = this.read(p).find((x) => x.id === id); if (t) return { p, t } }
+    return null
+  }
+  private stamp(id: string, gid: string | undefined): void { const x = this.byId(id); if (x && x.t.gcal !== gid && !(gid && !x.t.at)) this.sent(x.p, todoMeta(x.p.abs, x.t.line, { gcal: gid })) }
+  private slot(x: { p: Place; t: TodoItem }, day: string, at: number, min: number): void {
+    if (readDesc(x.t.desc).min !== min) todoEdit(x.p.abs, x.t.line, x.t.title, setMin(x.t.desc, min))
+    this.sent(x.p, todoMeta(x.p.abs, x.t.line, { sched: day, at: toHhmm(at) }))
+  }
+  /** 구글에서 옮기거나 지운 것을 줄에 옮긴다 — 지웠으면 시각만 떼고 할 일은 남긴다 */
+  private fromCal(op: Extract<Op, { k: 'pull' | 'unplace' }>): void {
+    const x = this.byId(op.id); if (!x) return
+    if (op.k === 'pull') this.slot(x, op.day, op.at, op.min); else this.sent(x.p, todoMeta(x.p.abs, x.t.line, { at: undefined, gcal: undefined }))
+  }
+  /** 구글에서 바뀌어 따라간 것을 앞 시각으로 되돌린다 */
+  undo(id: string): void {
+    const n = this.sync.news().find((v) => v.id === id), x = this.byId(id); if (!n || !x) throw new DayError(409, STALE)
+    this.slot(x, n.was.day, n.was.at, n.was.min); this.sync.seen(id); this.sync.kick()
+  }
+
+  done(id: string, line: number, title: string, on: boolean): void { const { p } = this.at(id, line, title); this.sent(p, todoToggle(p.abs, line, on)); this.sync.kick() }
   /** 제안 넣기 — 정식 줄이 되고 오늘 할 일에 선다 */
   accept(id: string, line: number, title: string, day: string): void { const { p } = this.at(id, line, title); this.sent(p, todoMeta(p.abs, line, { proposed: false, sched: day })) }
   drop(id: string, line: number, title: string): void {
@@ -136,10 +171,11 @@ export class DayService {
     const { p, t } = this.at(INBOX_ID, line, title)
     const to = this.place(toId); if (!to || to.abs === p.abs) throw new DayError(404, '옮길 폴더를 찾지 못했어요')
     if (t.note) throw new DayError(400, '사진이나 프롬프트가 붙은 일은 여기서 못 옮겨요 — 파일에서 옮겨 주세요')
-    const meta: Partial<LineMeta> = { due: t.due, sched: t.sched, at: t.at, gcal: t.gcal }
+    const meta: Partial<LineMeta> = { due: t.due, sched: t.sched, at: t.at, gcal: t.gcal, id: t.id }
     this.d.noteTitle(to.id, t.title)
     this.sent(to, todoAdd(to.abs, t.title, t.desc, t.by, '', meta))
     this.sent(p, todoDelete(p.abs, line))
+    this.sync.kick()
     return to.name
   }
 

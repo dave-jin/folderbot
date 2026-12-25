@@ -1,25 +1,27 @@
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Bot } from '../../src/core/types'
 import { DayService } from '../../src/host/day'
 import { Gcal, rfc3339, toCalEvent } from '../../src/host/gcal'
 import { ymd } from '../../src/core/due'
+import { FakeGoogle } from '../fixtures/fake-google'
 
 const today = ymd(new Date())
-let root: string, calls: string[][], frames: string[], day: DayService, gate: Promise<void>
+let root: string, g: FakeGoogle, frames: string[], day: DayService
 const md = (rel: string) => readFileSync(join(root, rel, 'todo.md'), 'utf8')
 const bot = (id: string, rel: string, orch = false) => ({ id, rel, name: rel.split('/').pop() || 'root', abs: join(root, rel), orchestrator: orch }) as unknown as Bot
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), 'fb-day-')); calls = []; frames = []; gate = Promise.resolve()
+  root = mkdtempSync(join(tmpdir(), 'fb-day-')); g = new FakeGoogle(() => Date.now()); frames = []
   mkdirSync(join(root, '0. Inbox')); mkdirSync(join(root, '1. Projects/강의'), { recursive: true })
   writeFileSync(join(root, '1. Projects/강의/todo.md'), `# 할 일\n\n- [ ] 강의안: 다듬기 — 약 40분 📅 ${today}\n- [ ] 제안한 일: 설명 <!-- bot:proposed -->\n- [ ] 먼 일 📅 2099-01-01\n`)
   const dataDir = mkdtempSync(join(tmpdir(), 'fb-dd-'))
-  const gcal = new Gcal({ dataDir, changed: () => frames.push('today'), bin: () => '/x', run: async (a) => { calls.push(a); if (a[1] === 'create') { await gate; return { event: { id: `ev${calls.length}` } } } return { events: [] } } })
+  const gcal = new Gcal({ dataDir, changed: () => frames.push('today'), bin: () => '/x', run: g.run })
   day = new DayService({ root, dataDir, host: () => 'mac', bots: () => [bot('orch', '', true), bot('b1', '1. Projects/강의')], inboxRel: () => '0. Inbox', broadcast: (f) => frames.push(f.ev), noteTitle: () => {}, gcal })
 })
-const settle = () => day.gcal.enqueue(async () => {})
+afterEach(() => day.sync.close())
+const settle = async () => { day.sync.kick(); await day.sync.idle() }
 const lineOf = (title: string) => [...day.data().todos, ...day.data().proposals].find((t) => t.title === title)!.line
 
 describe('DY · 오늘 모으기와 고치기', () => {
@@ -47,22 +49,10 @@ describe('DY · 오늘 모으기와 고치기', () => {
 })
 
 describe('DY · 구글 캘린더에 시간 칸', () => {
-  it('꺼져 있으면 아무것도 부르지 않는다', async () => { day.plan('b1', lineOf('강의안'), '강의안', today, 600); await settle(); expect(calls).toEqual([]) })
-  it('시각을 정하면 만들고, 옮기면 고치고, 떼면 지운다 — 폴더 이름은 안 보낸다', async () => {
-    day.gcal.connect('me@example.com')
-    day.plan('b1', lineOf('강의안'), '강의안', today, 600); await settle()
-    const c = calls.find((a) => a[1] === 'create')!
-    expect(c).toContain(`--to=${rfc3339(today, 640)}`); expect(c).toContain('--send-updates=none'); expect(c.join(' ')).not.toContain('Projects')
-    expect(md('1. Projects/강의')).toMatch(/<!-- at:10:00 --> <!-- gcal:ev\d+ -->/)
-    day.plan('b1', lineOf('강의안'), '강의안', today, 660); await settle(); expect(calls.filter((a) => a[1] === 'create')).toHaveLength(1); expect(calls.some((a) => a[1] === 'update')).toBe(true)
-    day.plan('b1', lineOf('강의안'), '강의안', today, null); await settle(); expect(calls.some((a) => a[1] === 'delete')).toBe(true)
-    expect(md('1. Projects/강의')).not.toMatch(/gcal|at:/)
-  })
-  it('만드는 사이 시각을 떼면 방금 만든 칸을 도로 지운다', async () => {
-    day.gcal.connect('me@example.com'); let open = () => {}; gate = new Promise((r) => { open = r })
-    day.plan('b1', lineOf('강의안'), '강의안', today, 600); await new Promise((r) => setTimeout(r, 5))
-    day.plan('b1', lineOf('강의안'), '강의안', today, null); open(); await settle()
-    expect(calls.some((a) => a[1] === 'delete')).toBe(true); expect(md('1. Projects/강의')).not.toContain('gcal')
+  it('꺼져 있으면 아무것도 부르지 않는다', async () => { day.plan('b1', lineOf('강의안'), '강의안', today, 600); await settle(); expect(g.calls).toEqual([]) })
+  it('폴더 이름은 구글에 보내지 않고, 내 칸은 다른 일정으로 한 번 더 그리지 않는다', async () => {
+    day.gcal.connect('me@example.com'); day.plan('b1', lineOf('강의안'), '강의안', today, 600); await settle()
+    expect(g.calls.flat().join(' ')).not.toContain('Projects'); await day.gcal.refresh(today); expect(day.data().cal.events).toEqual([])
   })
   it('취소 · 거절한 일정은 빼고 자정에서 자른다', () => {
     const e = (o: object) => toCalEvent({ id: 'a', summary: 's', start: { dateTime: rfc3339('2026-12-21', 540) }, end: { dateTime: rfc3339('2026-12-21', 600) }, ...o }, '2026-12-21')

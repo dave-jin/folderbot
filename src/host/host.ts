@@ -9,7 +9,7 @@ import { execFile, execFileSync } from 'node:child_process'
 import { hostname } from 'node:os'
 import { join, relative, resolve, sep } from 'node:path'
 import { TODO_RULES_PROMPT, asksTodo, lastHumanText, parseTodo, setMetaLine } from '../core/todo'
-import type { AuthState, Bot, Frame, PermissionMode, PermissionRequest, RoutineDef, SessionState } from '../core/types'
+import type { AuthState, Bot, Frame, PermissionMode, PermissionRequest, RoutineDef, SessionState, TodoItem } from '../core/types'
 import { STATE_LABEL, stripRuntime } from '../core/types'
 import type { TurnFrom } from '../core/turnGuard'
 import { checkAuth } from './auth'
@@ -100,7 +100,7 @@ export class Host {
   broadcast: (f: Frame) => void = () => {}
   /** 🔴 `.bot.yml` 이 밖에서 바뀌면 **UI 로 저장한 것과 같은 길**을 탄다(AA-2) — 화면 갱신 + 스케줄 다시 걸기 */
   watcher = new FolderWatch(
-    (botId) => { mark('폴더 바뀜'); this.broadcast({ ev: 'files', botId }); this.refreshNames(); this.context?.onFiles(botId); this.links?.onFiles() },
+    (botId) => { mark('폴더 바뀜'); this.broadcast({ ev: 'files', botId }); this.refreshNames(); this.context?.onFiles(botId); this.links?.onFiles(); this.day?.sync.kick() },
     (botId) => { mark('설정 다시 읽기'); this.log(`설정 파일이 바뀌어 루틴·연결을 다시 읽어요 · ${this.registry.bot(botId)?.name ?? botId}`); this.afterBotsChanged(); if (botId === ORCH_ID) { this.bridges.reload(); this.ops.reload() } },
   )
   private lastNames = ''
@@ -155,7 +155,7 @@ export class Host {
     this.routines = new Routines({ run: (b, r, why) => { if (why?.catchup) this.queueRun(why.catchup, b, r, why); else this.runRoutine(b, r, why ?? {}) }, log: this.log })   // RB-2 · 보충은 시작 줄(동시 2개)로
     this.routines.owner = () => this.ownsRoutines()
     this.routineNotes = new RoutineNotes({ root: this.registry.root, log: (m) => this.log(m), owner: () => this.ownsRoutines() })
-    this.akiflow = new AkiflowSync(this.registry.root, () => this.registry.bots(), (botId) => { const b = this.registry.bot(botId); if (b) this.broadcast({ ev: 'todo', botId, items: readTodo(b.abs) }) }, (botId, title) => { if (title) this.noteTodoTitle(botId, title) })
+    this.akiflow = new AkiflowSync(this.registry.root, () => this.registry.bots(), (botId) => { const b = this.registry.bot(botId); if (b) this.todoSent(botId, readTodo(b.abs)) }, (botId, title) => { if (title) this.noteTodoTitle(botId, title) })
     this.akiflow.routineOn = () => !!this.registry.bot('orch')?.routines.some((x) => x.name === AK_ROUTINE && x.enabled !== false)
     this.bridges = new BridgeHub({ root: this.registry.root, dataDir: dataDir(), hostNames: () => [hostname(), this.hostName(), this.cfg.hostName ?? ''], log: (m) => this.log(m), deliver: (peer, items) => this.deliverLetters(peer, items),
       wake: (peer, payload) => this.wakePeer(peer, payload),
@@ -210,6 +210,8 @@ export class Host {
     void this.refreshAuth()
     setInterval(() => void this.refreshAuth(), 30 * 60 * 1000).unref()
     setInterval(() => this.watchInbox(), 60 * 1000).unref()
+    // CS · 켜질 때 장부에 남은 일을 잇고, 그 뒤로 1분마다 — Inbox 는 봇이 없어 감시 대상이 아니다
+    this.day.sync.kick(); setInterval(() => this.day.sync.kick(), 60_000).unref()
     this.sweepClashes(); setInterval(() => this.sweepClashes(), 60 * 60 * 1000).unref()
     // BW · 지운 지 7일 지난 세션 파일 → 앱 데이터 trash(6시간마다)
     const sweepS = () => { try { const n = this.sessions.sweepDeleted(); if (n.length) this.log(`지운 세션 ${n.length}개를 휴지통(앱 데이터 trash/sessions)으로 옮겼어요`) } catch (e) { this.log(`지운 세션 정리 실패: ${(e as Error).message}`) } }
@@ -673,9 +675,11 @@ export class Host {
   todoAdd(bot: Bot, title: string, desc: string, by: 'me' | 'bot', notify = false, section = '', meta: { due?: string; proposed?: boolean } = {}): void {
     const items = todoAdd(bot.abs, title, desc, by, section, meta)
     this.noteTodoTitle(bot.id, title)
-    this.broadcast({ ev: 'todo', botId: bot.id, items })
+    this.todoSent(bot.id, items)
     if (notify && by === 'bot') this.notifier.emit('todo', bot.id, `${bot.name} · 할 일 남김`, `${title}${desc ? `: ${desc}` : ''}`)
   }
+  /** todo.md 를 고친 뒤 — 화면에 알리고 캘린더도 맞춘다(CS) */
+  todoSent(botId: string, items: TodoItem[]): void { this.broadcast({ ev: 'todo', botId, items }); this.day.sync.kick() }
   todo(bot: Bot) { return readTodo(bot.abs) }
   /** 오른쪽 패널 «개요» 칸 — 폴더에 이미 있는 것만 모은다(모델을 부르지 않는다 · 계산은 `core/overview`) */
   overview(bot: Bot): Overview {
@@ -760,7 +764,7 @@ export class Host {
     }
     if (!changed) return
     atomicWrite(p, md)
-    this.broadcast({ ev: 'todo', botId: bot.id, items: readTodo(bot.abs) })
+    this.todoSent(bot.id, readTodo(bot.abs))
     console.log(`[folderbot] CK-3 · ${bot.name} — 사람이 시키지 않은 턴이 todo.md 에 바로 쓴 ${changed}줄을 제안으로 돌렸어요`)
   }
 
@@ -785,7 +789,7 @@ export class Host {
     return out.sort((a, b) => b.m - a.m).slice(0, limit).map((x) => x.rel)
   }
   recentFiles(bot: Bot, limit = 12) { return recentFiles(bot.abs, limit) }
-  shutdown(): void { this.focus.dispose(); this.sessions.stopAll(); this.watcher.close(); this.bridges.closeAll(); this.wakeBatch.close(); this.ops.stop() }
+  shutdown(): void { this.focus.dispose(); this.day.sync.close(); this.sessions.stopAll(); this.watcher.close(); this.bridges.closeAll(); this.wakeBatch.close(); this.ops.stop() }
 
   /** 오케스트레이터 «🤝 소통» 세션에 시스템이 한 줄 넣는다(봇의 말로 · 일하는 중이면 큐) — 로그인이 막혀 있으면 큐에만 */
   notifyOrch(text: string, from: string): void {
