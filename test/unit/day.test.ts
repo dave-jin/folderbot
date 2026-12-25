@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { busyOf, clashes, freeSlots, gridWindow, layoutCols, looseOf, nextDay, nowTodo, onDay, readAdd, readDesc, toDayTodo, type DayTodo } from '../../src/core/day'
-import { parseTodo, setMetaLine } from '../../src/core/todo'
+import { busyOf, clashes, freeSlots, gridWindow, layoutCols, looseOf, nextDay, nowTodo, onDay, readAdd, readDesc, setMin, toDayTodo, type DayTodo } from '../../src/core/day'
+import { editLine, newTodoId, parseTodo, setMetaLine, toggleLine } from '../../src/core/todo'
 
 const D = '2026-12-21'
 const todo = (o: Partial<DayTodo>): DayTodo => ({ botId: 'a', folder: 'A', line: 0, title: 't', desc: '', memo: '', min: 25, first: '', done: false, ...o })
@@ -18,6 +18,29 @@ describe('DY · 할 일 줄의 할 날 · 시각 표식', () => {
   })
   it('할 날이 없는 옛 줄은 한 글자도 안 바뀐다', () => {
     for (const l of ['- [ ] 가: 나 📅 2026-12-24 <!-- ak:x --> <!-- bot -->', '- [x] 가 ✅ 2026-12-20', '- [ ] 가 🔁 every week']) expect(setMetaLine(l, 0, {})).toBe(l)
+  })
+})
+
+describe('CS · 줄마다 바뀌지 않는 번호', () => {
+  it('번호 표식을 읽고 다시 쓰면 같은 줄이 된다', () => {
+    const l = '- [ ] 강의안: 다듬기 ⏳ 2026-12-28 <!-- at:10:00 --> <!-- gcal:ev1 --> <!-- t:a1b2c3d4 -->'
+    expect(parseTodo(l)[0]).toMatchObject({ title: '강의안', desc: '다듬기', id: 'a1b2c3d4', gcal: 'ev1', at: '10:00' })
+    expect(setMetaLine(l, 0, {})).toBe(l)
+  })
+  it('끝냄 · 고치기를 해도 번호가 남는다', () => {
+    expect(parseTodo(editLine('- [ ] 가 <!-- t:a1b2c3d4 -->', 0, '나', ''))[0]).toMatchObject({ title: '나', id: 'a1b2c3d4' })
+    expect(parseTodo(toggleLine('- [ ] 가 <!-- t:a1b2c3d4 -->', 0, true, '2026-12-28'))[0]).toMatchObject({ title: '가', id: 'a1b2c3d4', doneAt: '2026-12-28' })
+  })
+  it('새 번호는 읽을 수 있는 모양이고 서로 다르다', () => {
+    const ids = Array.from({ length: 200 }, newTodoId)
+    expect(new Set(ids).size).toBe(200)
+    for (const id of ids) expect(parseTodo(`- [ ] 가 <!-- t:${id} -->`)[0].id).toBe(id)
+  })
+  it('걸리는 시간만 바꾼다', () => {
+    expect(setMin('표 하나 더 — 약 40분 · 첫 행동: 열기', 60)).toBe('표 하나 더 — 약 60분 · 첫 행동: 열기')
+    expect(setMin('약 1시간 반 걸림', 45)).toBe('약 45분 걸림')
+    expect(setMin('', 45)).toBe('약 45분'); expect(setMin('메모', 90)).toBe('메모 — 약 90분')
+    expect(readDesc(setMin('메모', 90)).min).toBe(90)
   })
 })
 

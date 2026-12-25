@@ -8,7 +8,7 @@ export const isDoneSection = (s: string): boolean => /^(완료|done|completed)/i
 const BOT_MARK = /\s*<!--\s*bot\s*-->\s*$/
 /**
  * 줄 끝 표식 — 보이는 마감(`📅 날짜` · CK-1)과 보이지 않는 주석들(`<!-- ak:ID -->` 짝 · `<!-- bot -->`/`<!-- bot:proposed -->` 주인).
- * 쓰는 차례는 늘 `본문 📅 마감 ⏳ 할 날 ✅ 끝낸 날 <!-- at --> <!-- gcal --> <!-- ak:ID --> <!-- bot -->` 이고, 읽을 때는 주석 차례를 따지지 않는다(사람이 옵시디언에서 옮겨 적어도 읽힌다).
+ * 쓰는 차례는 늘 `본문 📅 마감 ⏳ 할 날 ✅ 끝낸 날 <!-- at --> <!-- gcal --> <!-- t:ID --> <!-- ak:ID --> <!-- bot -->` 이고, 읽을 때는 주석 차례를 따지지 않는다(사람이 옵시디언에서 옮겨 적어도 읽힌다).
  */
 export interface LineMeta {
   by: TodoItem['by']; due?: string; ak?: string; proposed?: boolean; /** 제안한 날(`<!-- bot:proposed YYYY-MM-DD -->`) — 7일 지난 제안을 접는다 */ proposedAt?: string
@@ -20,7 +20,11 @@ export interface LineMeta {
   sched?: string
   at?: string
   gcal?: string
+  /** CS · 바뀌지 않는 번호 `<!-- t:ID -->` — 시각을 정한 줄에 단다. 제목이 바뀌거나 폴더를 옮겨도 캘린더 짝을 잃지 않는다 */
+  id?: string
 }
+/** CS · 새 줄 번호 — 소문자와 숫자 여덟 자 */
+export const newTodoId = (): string => Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join('')
 const TAIL_NOTE = /\s*<!--\s*([^>]*?)\s*-->\s*$/
 const TAIL_DUE = /\s*📅\s*(\d{4}-\d{2}-\d{2})\s*$/
 const TAIL_DONE = /\s*✅\s*(\d{4}-\d{2}-\d{2})\s*$/
@@ -46,6 +50,7 @@ export function splitMeta(body: string): { text: string; meta: LineMeta } {
     else if (/^note:[a-z0-9-]+$/i.test(v)) meta.note = v.slice(5)
     else if (v.startsWith('at:') && AT_RE.test(v.slice(3))) meta.at = v.slice(3)
     else if (/^gcal:[A-Za-z0-9_-]+$/.test(v)) meta.gcal = v.slice(5)
+    else if (/^t:[a-z0-9]{8}$/.test(v)) meta.id = v.slice(2)
     else break                                   // 모르는 주석은 본문으로 둔다
     t = t.slice(0, m.index)
   }
@@ -72,7 +77,7 @@ function stampProposed<T extends Partial<LineMeta>>(m: T, was?: boolean): T {
   return m.proposedAt || was ? m : { ...m, proposedAt: ymd(new Date()) }
 }
 export function metaTail(meta: Partial<LineMeta>): string {
-  return `${meta.due ? ` 📅 ${meta.due}` : ''}${meta.sched ? ` ⏳ ${meta.sched}` : ''}${meta.doneAt ? ` ✅ ${meta.doneAt}` : ''}${meta.at ? ` <!-- at:${meta.at} -->` : ''}${meta.gcal ? ` <!-- gcal:${meta.gcal} -->` : ''}${meta.ak ? ` <!-- ak:${meta.ak} -->` : ''}${meta.note ? ` <!-- note:${meta.note} -->` : ''}${meta.by === 'bot' ? (meta.proposed ? ` <!-- bot:proposed${meta.proposedAt ? ` ${meta.proposedAt}` : ''} -->` : ' <!-- bot -->') : ''}`
+  return `${meta.due ? ` 📅 ${meta.due}` : ''}${meta.sched ? ` ⏳ ${meta.sched}` : ''}${meta.doneAt ? ` ✅ ${meta.doneAt}` : ''}${meta.at ? ` <!-- at:${meta.at} -->` : ''}${meta.gcal ? ` <!-- gcal:${meta.gcal} -->` : ''}${meta.id ? ` <!-- t:${meta.id} -->` : ''}${meta.ak ? ` <!-- ak:${meta.ak} -->` : ''}${meta.note ? ` <!-- note:${meta.note} -->` : ''}${meta.by === 'bot' ? (meta.proposed ? ` <!-- bot:proposed${meta.proposedAt ? ` ${meta.proposedAt}` : ''} -->` : ' <!-- bot -->') : ''}`
 }
 
 /** `- [ ] 제목: 설명 <!-- bot -->` 줄들을 읽는다. 중첩은 평평하게. 각 줄에 위쪽 `## 제목`(절)을 붙인다. */
@@ -89,7 +94,7 @@ export function parseTodo(md: string): TodoItem[] {
     const c = body.indexOf(':')
     const title = c > 0 ? body.slice(0, c).trim() : body
     const desc = c > 0 ? body.slice(c + 1).trim() : ''
-    out.push({ line: i, done: m[2] !== ' ', title, desc, by: meta.by, section, ...(meta.due ? { due: meta.due } : {}), ...(meta.ak ? { ak: meta.ak } : {}), ...(meta.proposed ? { proposed: true, ...(meta.proposedAt ? { proposedAt: meta.proposedAt } : {}) } : {}), ...(meta.note ? { note: meta.note } : {}), ...(meta.doneAt ? { doneAt: meta.doneAt } : {}), ...(meta.sched ? { sched: meta.sched } : {}), ...(meta.at ? { at: meta.at } : {}), ...(meta.gcal ? { gcal: meta.gcal } : {}) })
+    out.push({ line: i, done: m[2] !== ' ', title, desc, by: meta.by, section, ...(meta.due ? { due: meta.due } : {}), ...(meta.ak ? { ak: meta.ak } : {}), ...(meta.proposed ? { proposed: true, ...(meta.proposedAt ? { proposedAt: meta.proposedAt } : {}) } : {}), ...(meta.note ? { note: meta.note } : {}), ...(meta.doneAt ? { doneAt: meta.doneAt } : {}), ...(meta.sched ? { sched: meta.sched } : {}), ...(meta.at ? { at: meta.at } : {}), ...(meta.gcal ? { gcal: meta.gcal } : {}), ...(meta.id ? { id: meta.id } : {}) })
   })
   return out
 }

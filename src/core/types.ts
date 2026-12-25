@@ -297,6 +297,8 @@ export interface TodoItem {
   at?: string
   /** DY · 구글 캘린더에 만든 시간 칸의 id(`<!-- gcal:ID -->`) — 옮기고 지울 때 쓴다 */
   gcal?: string
+  /** CS · 바뀌지 않는 줄 번호(`<!-- t:ID -->`) — 시각을 정한 줄에만 있다 */
+  id?: string
 }
 
 export interface AuthState {

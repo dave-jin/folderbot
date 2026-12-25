@@ -63,6 +63,12 @@ export function readDesc(desc: string): { min: number; first: string; memo: stri
   return { min, first, memo }
 }
 
+/** 설명의 걸리는 시간만 바꾼다 — 없으면 끝에 붙인다 */
+export function setMin(desc: string, min: number): string {
+  const re = /약\s*\d{1,3}\s*(?:분|시간)(?:\s*반)?/, d = desc.trim()
+  return re.test(d) ? d.replace(re, `약 ${min}분`) : d ? `${d} — 약 ${min}분` : `약 ${min}분`
+}
+
 export const toMin = (hhmm: string | undefined): number | undefined => (hhmm && AT_RE.test(hhmm) ? Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3)) : undefined)
 export const toHhmm = (m: number): string => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
 /** 화면 글 — 9:05 */
