@@ -1,7 +1,7 @@
 /**
  * CS · 실제 구글로 한 번 — 임시 볼트의 할 일을 진짜 구글 캘린더에 넣고 옮기고 빼 본다. 자동 검사(`npm run qa`)에는 넣지 않는다.
  *   FOLDERBOT_GCAL_ID=<시험용 캘린더 id> GCAL_ACCOUNT=<계정> node test/gcal-real.mjs
- * GC · 앱이 구글에 직접 잇는 새 길은 `GCAL_VIA=google` 을 더한다. 로그인 창은 `GCAL_LOGIN_ON=<ssh 이름>` 의 브라우저에 뜨고(없으면 이 맥), 돌아오는 문은 ssh 로 이 맥에 잇는다. «허용» 은 사람이 누른다. 끝나면 로그인을 끊는다.
+ * GC · 앱이 구글에 직접 잇는 새 길은 `GCAL_VIA=google` 을 더한다. 로그인 창은 `GCAL_LOGIN_ON=<ssh 이름>` 의 브라우저에 뜨고(없으면 이 맥 · `GCAL_LOGIN_FILE` 을 주면 열지 않고 주소만 그 파일에 적는다), 돌아오는 문은 ssh 로 이 맥에 잇는다. «허용» 은 사람이 누른다. 끝나면 로그인을 끊는다.
  * 🔴 시험용 캘린더에서만 돈다 — id 가 없거나 기본 캘린더(primary · 계정 주소)면 멈춘다. 끝에 만든 일정을 모두 지운다.
  * 결과는 앱이 돌려준 값이 아니라 `gog` 로 구글을 따로 읽어 견준다.
  */
@@ -32,7 +32,7 @@ start()
 if (process.env.GCAL_VIA === 'google') {
   const on = process.env.GCAL_LOGIN_ON; await S.gcal.auth.ready; const { url, port } = await S.gcal.login(); let tun
   if (on) { tun = spawn('ssh', ['-N', '-o', 'ExitOnForwardFailure=yes', '-R', `127.0.0.1:${port}:127.0.0.1:${port}`, on], { stdio: 'ignore' }); await new Promise((r) => setTimeout(r, 2500)); if (tun.exitCode !== null) { console.error('돌아올 문을 그 맥에 못 이었어요'); process.exit(2) } }
-  if (on) execFileSync('ssh', [on, `open '${url}'`]); else execFileSync('open', [url])
+  if (process.env.GCAL_LOGIN_FILE) writeFileSync(process.env.GCAL_LOGIN_FILE, url, { mode: 0o600 }); else if (on) execFileSync('ssh', [on, `open '${url}'`]); else execFileSync('open', [url])
   console.log('로그인 창을 띄웠어요 — «허용» 을 기다립니다(10분)'); let v; for (let i = 0; i < 600; i++) { v = S.gcal.view(day(0)); if (v.via === 'google' || v.login?.err) break; await new Promise((r) => setTimeout(r, 1000)) }
   await new Promise((r) => setTimeout(r, 1500)); tun?.kill(); if (v?.via !== 'google') { console.error(`못 이었어요 — ${v?.login?.err ?? '시간이 지났어요'}`); S.gcal.cancelLogin(); process.exit(1) }
   if (S.gcal.view(day(0)).account !== ACC) { console.error('다른 계정으로 로그인했어요 — 끊고 멈춥니다'); await S.gcal.disconnect(); process.exit(1) }
