@@ -96,7 +96,7 @@ export function useLogin(cal: Cal | undefined, say: Say): Login {
       if (!b?.loginCatch) { setBox({ url: r.url }); return }
       const got = b.loginCatch(r.port, r.state); window.open(r.url, '_blank', 'noopener'); setBusy(false)
       const back = await got; if (back.ok && back.back) await send({ act: 'finish', back: back.back })
-    } catch (e) { say(errText('로그인을 시작하지 못했어요', e)) } finally { setBusy(false) }
+    } catch (e) { say(errText('구글 로그인을 못 열었어요', e)) } finally { setBusy(false) }
   }
   const stop = () => { setBox(null); void bridge()?.loginStop?.(); void send({ act: 'cancel' }) }
   return { go: () => void go(), stop, busy, ui: box ? <PasteBox url={box.url} onSend={(back) => send({ act: 'finish', back })} onClose={stop} onDone={() => setBox(null)} /> : null }
