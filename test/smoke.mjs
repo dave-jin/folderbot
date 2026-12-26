@@ -64,6 +64,11 @@ const mcpFetch = (u, init = {}) => fetch(u, { ...init, headers: { ...(init.heade
 //   Home/End 도 맥에선 캐럿을 안 옮긴다(스크롤만) — 줄 끝은 ⌘→, 문서 끝은 ⌘↓, 줄 머리 선택은 ⇧⌘←
 const MAC = process.platform === 'darwin'
 const K = { end: MAC ? 'Meta+ArrowRight' : 'End', docEnd: MAC ? 'Meta+ArrowDown' : 'Control+End', selEnd: MAC ? 'Shift+Meta+ArrowRight' : 'Shift+End', selHome: MAC ? 'Shift+Meta+ArrowLeft' : 'Shift+Home' }
+/** PO · 세션 정리 창 — 플래너 «세션» 보기의 [세션 정리](맥·폰 같음) */
+const openClean = async (pg) => {
+  if (await pg.$('.mhome .t-sess')) await pg.click('.mhome .t-sess'); else { await pg.click('.side.left .td-nav'); await pg.click('.pl-v button:has-text("세션")') }
+  await pg.waitForSelector('[data-clean]', { timeout: 6000 }).catch(() => {}); await pg.click('[data-clean]', { timeout: 3000 }).catch(() => {}); await pg.waitForSelector('.modal.clean.manage', { timeout: 3000 }).catch(() => {})
+}
 const fail = (m) => { console.error('✗', m); console.error(hostLog); host.kill(); process.exit(1) }
 const ok = (m) => console.log('✓', m)
 /**
@@ -1113,7 +1118,7 @@ try {
     // --urgent 로 물었는데 기다리는 쪽이 떠났다 — 답 편지가 생길 때 긴급 메일(다른 상대 grok2 · 자기 10분 한 통 규칙)
     const su = await ask(['--as', 'grok2', '--urgent', '--timeout', '0', '시험 · 급한데 늦은 답 · 느린일'])
     if (su.code !== 2) fail('DA: 급한 ask 를 --timeout 0 으로 물었는데 2 가 아니다 · ' + JSON.stringify(su))
-    for (let i = 0; i < 100 && !mails('qa-grok2@example.com').length; i++) await wait(100)
+    for (let i = 0; i < 100 && !(mails('qa-grok2@example.com').length && wakesOf('grok2').length); i++) await wait(100)   // 메일이 나간 뒤에 기록 줄이 적힌다 — 둘 다 기다린다
     const late = mails('qa-grok2@example.com')
     if (late.length !== 1 || !/--subject \[긴급\] 답 /.test(late[0]) || !wakesOf('grok2').some((e) => e.ok && e.via === 'mail')) fail('🔴 DA: --urgent 로 물은 ask 가 늦게 끝났는데 답이 날 때 긴급 메일이 안 갔다 · ' + JSON.stringify(late))
     // 꺼져 있을 때 — 없는 포트를 가리키는 안내로 부르면 편지만 우편함에 남기고 4 · 떠 있는 호스트가 그 편지를 줍는다
@@ -1187,11 +1192,11 @@ try {
         const pg = await br.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 })
         await pg.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
         const perrs = []; pg.on('pageerror', (e) => perrs.push(e.message))
-        await pg.goto(base + '/#bot=orch')
+        await pg.goto(base + '/#bot=orch&full=1')
         await pg.waitForSelector('.sb-list .brg-row[data-peer="auto"]', { timeout: 10000 }).catch(() => fail('🔴 BQ-9: 레일에 «연결» 절의 상대 줄이 없다'))
         const order = await pg.evaluate(() => [...document.querySelectorAll('.sb-list .secl')].map((x) => x.textContent))
-        // PL · 지금 오케스트레이터를 보고 있어 그 줄은 위 «지금 폴더» 칸에 있다 — 아래 목록은 «연결» 부터 선다
-        if (order[0] !== '연결' || !(await pg.$('.curf .brow[data-id="orch"]'))) fail('🔴 BQ-9: «연결» 절이 관제 바로 아래가 아니다 · ' + JSON.stringify(order))
+        // PO · 오케스트레이터는 플래너 안에 살아 왼쪽 목록에 줄이 없다 — 목록은 «연결» 부터 선다
+        if (order[0] !== '연결' || (await pg.$('.sb-list .brow[data-id="orch"]'))) fail('🔴 BQ-9: «연결» 절이 관제 바로 아래가 아니다 · ' + JSON.stringify(order))
         if (await pg.$('.sb-list .brow[data-peer]')) fail('BQ-9: 상대 줄이 봇 줄(.brow)로 그려졌다 — 끌어 놓기·정렬 검사가 센다')
         await pg.click('.brg-row[data-peer="auto"]')
         await pg.waitForSelector('.brg-thread[data-peer="auto"] .brg-letter', { timeout: 8000 }).catch(() => fail('🔴 BQ-9: 상대를 눌렀는데 가운데에 편지 스레드가 안 열렸다'))
@@ -1220,7 +1225,7 @@ try {
         await pg.waitForFunction(() => [...document.querySelectorAll('.brg-letter.out')].some((e) => e.textContent.includes('화면에서 쓴 편지')), null, { timeout: 5000 }).catch(() => fail('BQ-9: 보낸 편지가 스레드에 안 나타났다'))
         await pg.screenshot({ path: 'test/tmp/bridge-thread.png' }).catch(() => {})
         // 봇을 누르면 스레드에서 나온다
-        await pg.click('.side.left .brow[data-id="orch"]')
+        await pg.click('.side.left .brow[data-id]')
         await pg.waitForSelector('.brg-thread', { state: 'detached', timeout: 3000 }).catch(() => fail('BQ-9: 봇을 눌렀는데 스레드가 안 닫혔다'))
         // 설정 › 연결 — 마법사 세 단계
         await pg.click('.side.left .numrow .t-set')   // 왼쪽 목록 A안(2026-11-14) — 레일의 «설정» 줄(`.nav`)은 숫자 줄의 `.t-set` 칸이 됐다
@@ -3607,7 +3612,7 @@ try {
           ok('CL ⎋ 멈추기 — 입력줄 단추 하나(대기 +1) · 진행 줄 옆 [멈추기] · 대기 붙잡기 · 멈춘 자리 줄 · [이어 보내기] · 고쳐 다시 = 되감기(B · 이전 시도) · ⌥⏎ 멈추고 바로 보내기')
         }
         // 레일 행 호버 → 상세 카드(경로 · 상태 · 세션) · 떠나면 사라진다
-        await pg.hover('.side.left .brow[data-id="orch"]'); await wait(600); const hc = await pg.textContent('.hcard'); if (!hc || !/세션|메시지를 보내면|🤝 소통/.test(hc) || !/할 일/.test(hc)) fail('ui hover card: ' + hc)   // ⚠ 2026-10-02 · 오케스트레이터는 세션이 «🤝 소통» 하나뿐일 수 있다(«세션 N» 줄이 안 선다)
+        await pg.hover('.side.left .sb-list .brow[data-id]'); await wait(600); const hc = await pg.textContent('.hcard'); if (!hc || !/세션|메시지를 보내면|🤝 소통/.test(hc) || !/할 일/.test(hc)) fail('ui hover card: ' + hc)   // ⚠ 2026-10-02 · 오케스트레이터는 세션이 «🤝 소통» 하나뿐일 수 있다(«세션 N» 줄이 안 선다)
         await pg.mouse.move(700, 300); await wait(200); if (await pg.$('.hcard')) fail('ui hover card stuck')
         /**
          * 🔴 **검색 ⌘K** (2026-10-02 Dave · 시안 A) — 왼쪽 메뉴 맨 위 · 폴더봇이 먼저, 고른 봇 아래에 그 봇의 세션 · ⏎ 로 들어간다.
@@ -3750,7 +3755,7 @@ try {
           //    왼쪽 목록 A안(2026-11-14) — 뜻이 바뀐 단언: 종전에는 «루틴 줄의 양 끝이 네 칸의 양 끝과 맞는다» 를 쟀다. 줄이 칸이 됐으므로
           //    «루틴 칸이 숫자 줄의 다른 칸과 같은 폭 · 같은 높이로 한 줄에 선다(혼자 줄거나 치우치지 않는다)» 를 잰다
           const rtFit = async (page, phone) => page.$eval(rtCell(phone), (b) => { const cells = [...b.parentElement.querySelectorAll('.ncell')].map((x) => x.getBoundingClientRect()); const r = b.getBoundingClientRect(); return { n: cells.length, dw: Math.round(Math.max(...cells.map((c) => Math.abs(c.width - r.width)))), dt: Math.round(Math.max(...cells.map((c) => Math.abs(c.top - r.top)))), dh: Math.round(Math.max(...cells.map((c) => Math.abs(c.height - r.height)))) } })
-          { const f = await rtFit(pg, false); if (f.n < 4 || f.dw > 1 || f.dt > 1 || f.dh > 1) fail('🔴 RB-6: «루틴» 칸이 숫자 줄의 다른 칸과 폭 · 자리가 안 맞는다(치우침) · ' + JSON.stringify(f)) }
+          { const f = await rtFit(pg, false); if (f.n < 3 || f.dw > 1 || f.dt > 1 || f.dh > 1) fail('🔴 RB-6: «루틴» 칸이 숫자 줄의 다른 칸과 폭 · 자리가 안 맞는다(치우침) · ' + JSON.stringify(f)) }
           await pg.click(rtCell(false)); await pg.waitForSelector('.modal.rt .rtgrp', { timeout: 6000 }).catch(() => fail('🔴 RB-6: «루틴» 칸을 눌렀는데 루틴 페이지가 안 열린다'))
           const first = await pg.$eval('.modal.rt .rtgrp', (g) => ({ st: g.getAttribute('data-state'), names: [...g.querySelectorAll('.rtr')].map((x) => x.getAttribute('data-routine')), dave: !!g.querySelector('.dave') }))
           if (first.st !== 'fail' || !first.names.includes('RB 실패 검사') || !first.dave) fail('🔴 RB-6: 실패 묶음이 맨 위에 안 왔다 · ' + JSON.stringify(first))
@@ -3768,7 +3773,7 @@ try {
             await sp3.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
             const ph3 = vp.width < 500
             await sp3.goto(base + '/'); await sp3.waitForSelector(rtCell(ph3), { timeout: 8000 }).catch(() => fail(`RB-6(${vp.width}): 숫자 줄에 «루틴» 칸이 없다`))
-            { const f = await rtFit(sp3, ph3); if (f.n < 4 || f.dw > 1 || f.dt > 1 || f.dh > 1) fail(`🔴 RB-6(${vp.width}): «루틴» 칸이 숫자 줄의 다른 칸과 폭 · 자리가 안 맞는다 · ` + JSON.stringify(f)) }
+            { const f = await rtFit(sp3, ph3); if (f.n < 3 || f.dw > 1 || f.dt > 1 || f.dh > 1) fail(`🔴 RB-6(${vp.width}): «루틴» 칸이 숫자 줄의 다른 칸과 폭 · 자리가 안 맞는다 · ` + JSON.stringify(f)) }
             await sp3.click(rtCell(ph3)); await sp3.waitForSelector('.modal.rt .rtgrp', { timeout: 6000 })
             const m = await sp3.evaluate(() => { const r = document.querySelector('.modal.rt').getBoundingClientRect(); return { W: innerWidth, sw: document.scrollingElement.scrollWidth, l: r.left, r: r.right, over: [...document.querySelectorAll('.modal.rt .btn')].filter((b) => { const q = b.getBoundingClientRect(); return q.width && (q.right > innerWidth + 1 || q.left < -1) }).length } })
             if (m.sw > m.W + 1 || m.l < -1 || m.r > m.W + 1 || m.over) fail(`🔴 RB-6(${vp.width}): 루틴 페이지가 화면 밖으로 넘친다 · ` + JSON.stringify(m))
@@ -3787,8 +3792,8 @@ try {
         {
           const tmp = await api(`/bots/${cfo.id}/sessions`, { name: '정리 검사용' })
           const backC = await pg.evaluate(() => location.hash)
-          await pg.click('.side.left .numrow .t-sess'); await pg.waitForSelector('.modal.clean.manage', { timeout: 3000 }).catch(() => {})   // 왼쪽 목록 A안(2026-11-14) — 네 칸의 «세션» 칸 → 숫자 줄의 «세션» 칸
-          if (!(await pg.$('.modal.clean.manage'))) fail('🔴 세션 창: 홈 «세션» 칸으로 안 열린다')
+          await openClean(pg)   // PO · 왼쪽 숫자 줄의 «세션» 칸 → 플래너 «세션» 보기의 [세션 정리]
+          if (!(await pg.$('.modal.clean.manage'))) fail('🔴 세션 창: 플래너 «세션» 보기의 [세션 정리] 로 안 열린다')
           if (await pg.$$eval('.modal.clean tbody input:checked', (r) => r.length)) fail('🔴 세션 창: 처음 열었는데 골라진 줄이 있다(«고르기» 를 눌러야 고른다)')
           {
             const pc = await pg.$('.modal.clean .pill.pickc'); if (!pc) fail('세션 창: «정리할 만한 것 N 고르기» 단추가 없다')
@@ -3829,7 +3834,7 @@ try {
           // 🔴 CJ · 줄을 누르면 그 세션으로 간다(체크 칸이 아닌 자리)
           await pg.click(`.modal.clean tbody tr[data-id="${tmp.id}"] td.sn`); await wait(500)
           const hC = await pg.evaluate(() => Object.fromEntries(new URLSearchParams(location.hash.slice(1))))
-          if (await pg.$('.modal.clean') || hC.s !== tmp.id) fail('🔴 세션 창: 줄을 눌렀는데 그 세션으로 안 갔다 · ' + JSON.stringify(hC))
+          if (await pg.$('.modal.clean') || (hC.ss ?? hC.s) !== tmp.id) fail('🔴 세션 창: 줄을 눌렀는데 그 세션으로 안 갔다 · ' + JSON.stringify(hC))
           await pg.evaluate((x) => { location.hash = x }, backC); await wait(400)
           await api(`/sessions/${tmp.id}`, undefined, 'DELETE')
           ok('세션 창 — 홈 «세션» 칸으로 연다 · 처음엔 안 고름 · «고르기» · 모든 폴더 한 표 · 잠긴 줄 못 고름 · 지우고 10초 되돌리기 · 줄을 누르면 그 세션')
@@ -3840,8 +3845,7 @@ try {
           for (const vp of [{ width: 390, height: 844 }, { width: 600, height: 800 }, { width: 1440, height: 900 }]) {
             const sp2 = await br.newPage({ viewport: vp, deviceScaleFactor: 1, hasTouch: true, isMobile: vp.width < 500 })
             await sp2.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
-            await sp2.goto(base + '/'); await sp2.waitForSelector('.t-sess', { timeout: 8000 }).catch(() => fail('세션 창(폰): 홈 «세션» 칸이 없다'))
-            await sp2.click('.t-sess'); await sp2.waitForSelector('.modal.clean.manage tbody tr', { timeout: 3000 })
+            await sp2.goto(base + '/'); await sp2.waitForSelector('.app', { timeout: 8000 }); await wait(600); await openClean(sp2); await sp2.waitForSelector('.modal.clean.manage tbody tr', { timeout: 3000 })
             const m = await sp2.evaluate(() => {
               const W = innerWidth, H = innerHeight, q = (x) => document.querySelector(x)?.getBoundingClientRect()
               const out = (r) => !r || r.left < -1 || r.right > W + 1
@@ -4851,7 +4855,7 @@ try {
             // 왼쪽 목록 A안(2026-11-14) — 네 칸(`.sbtiles .mcards`)은 봇 목록 아래 숫자 줄(`.numrow .ncell`)이 됐고, «폴더봇» 칸은 목록 머리의 «폴더 N»(`.lhead .lf`)이 됐다.
             //    상황판 띠는 «내 답을 기다림» 띠(`.side.left .wband`)만 남았고, 판 상태 글(«아직 메인 판 없음» 등)은 목록 아래 상황판 한 줄(`.cx-line .s`)이 말한다
             const labels = await pg.$$eval('.side.left .numrow .ncell .l', (r) => r.map((x) => x.textContent ?? ''))
-            for (const want of ['세션', '알림', '루틴']) if (!labels.some((l) => l.includes(want))) fail(`레일 숫자 줄: «${want}» 칸이 없다 · ` + JSON.stringify(labels))
+            for (const want of ['알림', '루틴']) if (!labels.some((l) => l.includes(want))) fail(`레일 숫자 줄: «${want}» 칸이 없다 · ` + JSON.stringify(labels))
             if (labels.some((l) => l.includes('할 일'))) fail('PL: «할 일» 칸이 남았다 — 맨 위 «플래너» 와 같은 입구가 둘이다 · ' + JSON.stringify(labels))
             if (!(await foldN(pg, '.side.left'))) fail('레일 정렬 메뉴: «폴더 현황 · N개» 가 없다')
             const dnR = (await api('/bots')).find((b) => b.id === bot.id)?.displayName ?? '제품_Rondo'
@@ -4942,9 +4946,9 @@ try {
               ...Object.fromEntries([...document.querySelectorAll('.side.left .numrow .ncell')].map((b) => [(b.className.match(/t-(\w+)/) ?? [])[1], b.querySelector('.v b')?.textContent ?? (b.querySelector('.v svg') ? '0' : '')])),
               fold
             }), fold)
-            const sameN = (g, w) => g.fold === w.fold && g.sess === w.sess && g.note === w.note && g.rt === w.rt
+            const sameN = (g, w) => g.fold === w.fold && g.note === w.note && g.rt === w.rt
             // 앞 검사들이 API 로 바로 읽음 처리·세션 지우기를 해서 화면 저장소가 호스트보다 뒤처져 있다 — 새로 받은 판끼리 견준다
-            await pg.reload(); await pg.waitForSelector('.side.left .numrow .t-sess', { timeout: 8000 }); await wait(800)
+            await pg.reload(); await pg.waitForSelector('.side.left .numrow .t-note', { timeout: 8000 }); await wait(800)
             let w = null, g = null
             for (let i = 0; i < 30; i++) { w = await want(); g = await got(); if (sameN(g, w)) break; await wait(300) }
             if (!sameN(g, w)) fail('🔴 CJ 숫자 줄: 칸 숫자가 호스트와 다르다 · ' + JSON.stringify({ got: g, want: w }))
@@ -5149,7 +5153,7 @@ try {
             if (!/늦게 온 세션/.test(head ?? '')) fail('BH 알림 점프: 화면 목록에 없던 세션인데 첫 세션으로 떨어졌다 · ' + JSON.stringify(head))
             await api(`/sessions/${late.id}`, undefined, 'DELETE')
             // orch_ask 로 생긴 오케스트레이터 «🤝 소통» 세션은 — CC(2026-10-12) 부터 — 채팅 목록이 아니라 접힌 «자동화» 줄 아래에 선다 · 처음 열리는 세션도 아니다
-            await pg.evaluate(() => { location.hash = 'bot=orch' }); await wait(900)
+            await pg.evaluate(() => { location.hash = 'bot=orch&full=1' }); await wait(900)
             // ON 한 줄기(2026-12-03) — 오케스트레이터에는 세션 줄이 없다. 지난 주제와 봇끼리·루틴 세션은 오른쪽 «작업» 아래 접힌 «지난 주제 · 봇끼리 · 루틴» 안에 서고, «🤝 소통» 은 그 안의 «자동화» 줄 아래다
             await pg.waitForSelector('.otg.topics .oth.tog', { timeout: 4000 }).catch(() => {})
             if (await pg.$('.otg.topics .oth.tog[aria-expanded="false"]')) { await pg.click('.otg.topics .oth.tog'); await wait(250) }
@@ -6316,7 +6320,7 @@ try {
             await api('/bots/pin', { id: bot.id, on: true }); await api('/bots/pin', { id: pinB.id, on: true })
             await wait(600)
             const secs = await pg.$$eval('.sb-list > div .secl', (r) => r.map((x) => x.textContent ?? ''))
-            if (secs[0] !== '볼트' || secs[1] !== '고정') fail('고정: 「고정」 칸이 관제 바로 아래에 없다 · ' + JSON.stringify(secs))
+            if (secs[0] !== '고정') fail('고정: 「고정」 칸이 맨 위에 없다(PO · 오케스트레이터 줄은 플래너로 갔다) · ' + JSON.stringify(secs))
             const inPin = await pg.evaluate(() => { const sec = [...document.querySelectorAll('.sb-list > div')].find((d) => d.querySelector('.secl')?.textContent === '고정'); return sec ? [...sec.querySelectorAll('.brow .n')].map((x) => x.textContent ?? '') : [] })
             if (inPin.length !== 1 || !inPin[0].includes(pinB.displayName || pinB.name)) fail('고정: 고정한 봇이 「고정」 칸에 없다 · ' + JSON.stringify(inPin))
             if (!(await api('/bots')).find((b) => b.id === bot.id)?.pinned) fail('고정: 호스트에 안 남았다')
@@ -6646,9 +6650,13 @@ try {
             if (!h5.chips.includes('☐ TP3 프롬프트 없는 할 일') || !h5.t.includes(p2.prompt.slice(0, 24)) || h5.t.includes('#TP3')) fail('🔴 TP-5: # 로 고른 할 일이 칩·프롬프트로 안 들어왔다 ' + JSON.stringify(h5))
             await pg.screenshot({ path: 'test/tmp/tp5-hash-loaded.png' })
             await clear()
-            await pg.click('.todo:has-text("' + tTitle + '")', { clickCount: 2 }); await pg.waitForSelector('.tkd .pl-give'); await pg.click('.tkd .pl-give'); await wait(1200)
-            const s5 = await cinV()
-            if (!s5.chips.includes(`☐ ${tTitle}`) || !s5.t.includes('TP3 데스크톱 프롬프트')) fail('🔴 TP-5: 상세 창 «폴더 봇에게 맡기기» 가 칩·프롬프트로 안 불러온다 ' + JSON.stringify(s5))
+            await pg.click('.todo:has-text("' + tTitle + '")', { clickCount: 2 }); await pg.waitForSelector('.tkd .pl-give'); const sB = new Set((await api(`/bots/${b3.id}/sessions`)).map((x) => x.id)); await pg.click('.tkd .pl-give [data-give]')
+            // PO · «폴더로 넘기기» 는 보던 세션의 입력칸을 건드리지 않고 새 세션을 만들어 바로 시킨다
+            let made5 = null; for (let i = 0; i < 40 && !made5; i++) { await wait(200); made5 = (await api(`/bots/${b3.id}/sessions`)).find((x) => !sB.has(x.id)) ?? null }
+            const c5 = made5 ? (await api(`/sessions/${made5.id}/chat`)).items ?? [] : [], s5 = await cinV()
+            if (!made5?.task || !c5.some((x) => x.kind === 'user' && x.text.includes('TP3 데스크톱 프롬프트')) || s5.t.includes('TP3 데스크톱')) fail('🔴 PO: 상세 창 «폴더로 넘기기» 가 새 세션에서 안 시작한다 ' + JSON.stringify({ made5, c5: c5.slice(0, 2), s5 }))
+            for (let i = 0; i < 40 && ['working', 'starting'].includes((await api(`/sessions/${made5.id}/chat`)).info.state); i++) await wait(200)
+            await fetch(base + `/api/sessions/${made5.id}`, { method: 'DELETE' }); await pg.waitForSelector('.tkd', { state: 'detached', timeout: 4000 }).catch(() => {})
             await clear()
           }
           if (await pg.$('.tkd')) fail('TD: 맡겼는데 상세 창이 남아 있다')
@@ -6680,7 +6688,7 @@ try {
             await pg.evaluate(() => { delete window.folderbotDesktop; delete window.__clip })
             ok('TP-6 맥 — 클립보드 흐린 칩: 켤 때 있던 복사 안 띄움 · 새 글·그림만 · 비밀 복사 숨김 · 누르면 붙고 다시 안 뜸')
           }
-          ok(`TP-5 맥 — # 고르개 · 펼친 줄 «봇에게 맡기기» → «☐ 제목» 칩 + 프롬프트(없으면 Haiku) 가 입력칸에`)
+          ok(`TP-5 맥 — # 고르개 · «☐ 제목» 칩 + 프롬프트가 입력칸에 · 상세 창 «폴더로 넘기기» → 새 세션에서 바로 시작`)
           ok(`TP-3 할 일 세부 — 펼친 줄 사진·프롬프트 · todo.assets/notes 세부 파일 · 사진 저장·빼기 · 어긋난 줄 409 · Haiku 프롬프트 ${Date.now() - t0}ms 짓고 저장`)
         }
         // 편집 — 한 칸에 «제목: 설명»
@@ -6789,7 +6797,26 @@ try {
           md = readFileSync(todoF, 'utf8')
           if (!md.includes('- [ ] 제안검사 하나: 약 5분 · 첫 행동: 열기 <!-- bot -->') || md.includes('제안검사 둘') || md.includes('bot:proposed')) fail('🔴 CK-3: [넣기]·[버리기] 가 파일에 안 맞게 남았다\n' + md)
           if (await pg.$('.tprops')) fail('CK-3: 제안을 다 처리했는데 «제안» 칸이 남았다')
-          ok('CK-3 제안 — todo_propose → «제안» 칸 · [넣기] 정식 봇 줄 · [버리기] 지움')
+          {
+            // 루틴마다 «할 일 바로 넣기»(`todo: add`) — 켠 루틴의 턴만 정식 봇 줄, 안 켠 루틴은 지금처럼 제안. `todo_propose` 는 켜도 제안이다
+            const was = (await api(`/bots/${bot.id}/routines`)), def = (name, o = {}) => ({ name, cron: '0 4 1 1 *', prompt: '짧게', retry: false, push: false, ...o })
+            await api(`/bots/${bot.id}/routines`, { routines: [...was, def('바로 넣는 루틴', { todo: 'add' }), def('제안하는 루틴')] }, 'PUT')
+            if (!/todo: add/.test(readFileSync(join(root, '3. Area/제품_Rondo', '.bot.yml'), 'utf8'))) fail('todo: add 가 .bot.yml 에 안 남았다')
+            const viaRoutine = async (name, tool, title) => {
+              await api(`/bots/${bot.id}/routines/run`, { name }); let sid = ''
+              for (let i = 0; i < 60 && !sid; i++) { await wait(150); const x = (await api(`/bots/${bot.id}/sessions`)).find((v) => v.routine === name); if (x && x.state !== 'running') sid = x.id }
+              if (!sid) fail('검사 전제: 루틴 세션이 안 섰다 · ' + name)
+              await (await mcpFetch(base + `/mcp/${bot.id}?sid=${sid}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: tool, arguments: { title, desc: '약 5분' } } }) })).json()
+              return readFileSync(todoF, 'utf8').split('\n').find((l) => l.includes(title)) ?? ''
+            }
+            const l1 = await viaRoutine('바로 넣는 루틴', 'todo_add', '루틴이 넣은 일'), l2 = await viaRoutine('바로 넣는 루틴', 'todo_propose', '루틴이 권한 일'), l3 = await viaRoutine('제안하는 루틴', 'todo_add', '안 켠 루틴의 일')
+            if (!/<!-- bot -->/.test(l1) || /proposed/.test(l1) || !/bot:proposed/.test(l2) || !/bot:proposed/.test(l3)) fail('🔴 루틴 todo: add — 켠 루틴만 바로 들어가야 한다 ' + JSON.stringify({ l1, l2, l3 }))
+            for (const t of ['루틴이 넣은 일', '루틴이 권한 일', '안 켠 루틴의 일']) { const x = (await api(`/bots/${bot.id}/todo`)).find((v) => v.title === t); if (x) await api(`/bots/${bot.id}/todo/delete`, { line: x.line, was: x.title }) }
+            // 루틴 세션은 «항상 허용» 이다 — 남겨 두면 목록 맨 위에 서서, 뒤의 승인 검사가 이 세션에 말을 걸고 승인을 못 만난다
+            for (const x of (await api(`/bots/${bot.id}/sessions`)).filter((v) => ['바로 넣는 루틴', '제안하는 루틴'].includes(v.routine))) await api(`/sessions/${x.id}`, undefined, 'DELETE')
+            await api(`/bots/${bot.id}/routines`, { routines: was }, 'PUT'); await wait(500)
+          }
+          ok('CK-3 제안 — todo_propose → «제안» 칸 · [넣기] 정식 봇 줄 · [버리기] 지움 · `todo: add` 를 켠 루틴만 바로 넣는다')
         }
         /**
          * 🔴 **TP-7 · todo.md 정리** (2026-12-08 Dave «AI가 만든 할일은 맥락이 어렵고 todo.md 도 너무 내용이 지나치게 많아서» → 목업 «세부 파일 + 끝난 줄 접기»)
@@ -6851,60 +6878,20 @@ try {
           ok('CK-3 지키는 장치 — 사람 턴은 «할 일로 적어 줘» 일 때만 정식 · 아니면 제안')
         }
         /**
-         * 🔴 **CK-2 · Akiflow 동기화** — 처음은 미리보기(루틴 없음) · [켜기] 하면 오케스트레이터에 15분 루틴 · 첫 회차는 훑기만 ·
-         *    다음 회차 계획 → 결과(akId) → 줄 끝에 `<!-- ak:… -->` · 끄면 루틴이 사라진다. 옛 코드는 `/api/akiflow`·도구가 없어 여기서 빨개진다.
+         * 🔴 **Akiflow 동기화는 없다** (2026-12-27 Dave 카드 «이번에 함께 빼기») — 봇 도구 · 주소 · 설정 칸 · 문구가 남으면 빨개진다.
+         *    옛 짝 표식 `<!-- ak:… -->` 은 읽어서 숨긴다 — 파일에는 그대로 두고 제목에는 안 보인다.
          */
         {
-          const st0 = await api('/akiflow')
-          if (st0.mode !== 'preview' || st0.routine) fail('🔴 CK-2: 처음은 미리보기여야 하고 루틴이 없어야 한다 ' + JSON.stringify({ mode: st0.mode, routine: st0.routine }))
-          const cfoB = (await api('/bots')).find((b) => b.name === '재무_CFO'); const tf = join(root, cfoB.rel, 'todo.md')
-          writeFileSync(tf, readFileSync(tf, 'utf8') + '- [ ] 동기화 검사 줄: 설명 📅 2026-12-01\n')
-          await pg.evaluate(() => window.dispatchEvent(new CustomEvent('fb:settings', { detail: 'akiflow' }))); await pg.waitForSelector('.akprev', { timeout: 4000 })
-          const pv = await pg.textContent('.akprev')
-          if (!/동기화 검사 줄/.test(pv ?? '') || !/만들기/.test(pv ?? '')) fail('CK-2: 설정 미리보기에 만들 줄이 안 보인다 ' + (pv ?? '').slice(0, 200))
+          const all = [...(await mcp('tools/list')).result.tools, ...(await (await mcpFetch(base + `/mcp/${bot.id}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 9, method: 'tools/list' }) })).json()).result.tools]
+          if (all.some((t) => /akiflow/i.test(t.name + JSON.stringify(t)))) fail('🔴 봇 도구에 Akiflow 가 남았다 ' + JSON.stringify(all.filter((t) => /akiflow/i.test(JSON.stringify(t))).map((t) => t.name)))
+          const old = await fetch(base + '/api/akiflow'); if (old.ok && /json/.test(old.headers.get('content-type') ?? '')) fail('🔴 /api/akiflow 가 아직 답한다 ' + old.status)
+          await pg.evaluate(() => window.dispatchEvent(new CustomEvent('fb:settings', { detail: 'general' }))); await pg.waitForSelector('.modal.setw', { timeout: 4000 }); await wait(300)
+          const st = await pg.textContent('.modal.setw'); if (/Akiflow|할 일 동기화/.test(st ?? '')) fail('🔴 설정에 Akiflow 동기화 칸이 남았다')
           await pg.keyboard.press('Escape'); await wait(300)
-          await api('/akiflow/mode', { mode: 'live' })
-          const orchR = (await api('/bots')).find((b) => b.orchestrator).routines.map((r) => r.name)
-          if (!orchR.includes('Akiflow 동기화')) fail('🔴 CK-2: 켰는데 오케스트레이터에 «Akiflow 동기화» 루틴이 없다 ' + JSON.stringify(orchR))
-          const call = async (name, args) => JSON.parse((await mcp('tools/call', { name, arguments: args })).result.content[0].text)
-          // ① 읽기 — 켠 첫 회차는 훑기(scanOnly) · 만들 것은 아직 없다
-          const r1 = await call('akiflow_sync_plan', { projects: [{ id: 'P-CFO', name: '📁 재무_CFO (Work)' }] })
-          if (r1.phase !== 'read' || !r1.scanOnly || r1.ops.length) fail('🔴 CK-2: 첫 걸음은 읽을 것만(훑기) 줘야 한다 ' + JSON.stringify(r1).slice(0, 300))
-          // ② 읽은 것(없음)을 주면 → 같은 일 후보를 본 뒤 만들기 계획
-          const p2 = await call('akiflow_sync_plan', { remote: [] })
-          const mine = p2.ops.find((o) => o.op === 'create' && o.title === '동기화 검사 줄')
-          if (p2.phase !== 'push' || !mine || mine.deadline !== '2026-12-01' || mine.project_id !== 'P-CFO' || !/📍 출처: /.test(mine.description)) fail('🔴 CK-2: 만들기 계획이 틀렸다 ' + JSON.stringify(mine ?? p2).slice(0, 400))
-          const a2 = await call('akiflow_sync_ack', { runId: p2.runId, results: [{ key: mine.key, ok: true, akId: 'AK-SMOKE-1' }] })
-          if (!readFileSync(tf, 'utf8').includes('- [ ] 동기화 검사 줄: 설명 📅 2026-12-01 <!-- ak:AK-SMOKE-1 -->')) fail('🔴 CK-2: 만든 태스크 id 가 줄 끝에 안 붙었다 ' + JSON.stringify(a2) + '\n' + readFileSync(tf, 'utf8'))
-          const r3 = await call('akiflow_sync_plan', {})
-          if (!r3.check.includes('AK-SMOKE-1')) fail('CK-2: 짝지은 태스크의 상태를 안 읽는다 ' + JSON.stringify(r3).slice(0, 300))
-          const p3 = await call('akiflow_sync_plan', { remote: [{ id: 'AK-SMOKE-1', title: '동기화 검사 줄', done: true, deadline: '2026-12-01' }] }); await wait(300)
-          if (p3.ops.some((o) => o.key === mine.key)) fail('CK-2: 짝지은 줄을 또 만들려 한다')
-          if (!/- \[x\] 동기화 검사 줄/.test(readFileSync(tf, 'utf8'))) fail('🔴 CK-2: Akiflow 에서 끝낸 일이 todo.md 로 안 내려왔다\n' + readFileSync(tf, 'utf8'))
-          // 🔴 다시 연 줄 — Akiflow MCP 는 완료를 못 되돌린다(10/16 실측) → 끝난 옛 태스크 대신 새 태스크를 만들고 줄의 짝 표식을 바꾼다
-          { const md0 = readFileSync(tf, 'utf8'); writeFileSync(tf, md0.replace(/- \[x\] 동기화 검사 줄/, '- [ ] 동기화 검사 줄')) }
-          await call('akiflow_sync_plan', {})
-          const p4 = await call('akiflow_sync_plan', { remote: [{ id: 'AK-SMOKE-1', title: '동기화 검사 줄', done: true, deadline: '2026-12-01' }] })
-          const re = p4.ops.find((o) => o.op === 'create' && o.replaces === 'AK-SMOKE-1')
-          if (!re) fail('🔴 CK-2: todo.md 에서 다시 연 줄을 Akiflow 로 안 보낸다 ' + JSON.stringify(p4.ops).slice(0, 300))
-          else {
-            await call('akiflow_sync_ack', { runId: p4.runId, results: [{ key: re.key, ok: true, akId: 'AK-SMOKE-2' }] })
-            const md4 = readFileSync(tf, 'utf8')
-            if (!/- \[ \] 동기화 검사 줄: 설명 📅 2026-12-01 <!-- ak:AK-SMOKE-2 -->/.test(md4)) fail('🔴 CK-2: 다시 연 줄의 짝이 새 태스크로 안 바뀌었다\n' + md4)
-          }
-          // CK-1 · 마감 후보 — 설명 속 «10/20 까지» 는 자동으로 안 옮기고 후보로만 · [마감으로] 하면 📅
-          { const md5 = readFileSync(tf, 'utf8'); writeFileSync(tf, md5.trimEnd() + '\n- [ ] 후보 검사 줄: 담당자에게 12/24 까지 보내기\n') }
-          const st5 = await api('/akiflow')
-          const cand = st5.dueCands?.list?.find((c) => c.title === '후보 검사 줄')
-          if (!cand || !/-12-24$/.test(cand.date)) fail('🔴 CK-1: 마감 후보가 안 뜬다 ' + JSON.stringify(st5.dueCands).slice(0, 300))
-          else {
-            await api('/akiflow/due', { rel: cand.rel, line: cand.line, title: cand.title, date: cand.date })
-            if (!new RegExp(`- \\[ \\] 후보 검사 줄: 담당자에게 12/24 까지 보내기 📅 ${cand.date}`).test(readFileSync(tf, 'utf8'))) fail('🔴 CK-1: [마감으로] 가 줄에 📅 를 안 붙였다\n' + readFileSync(tf, 'utf8'))
-            if ((await api('/akiflow')).dueCands?.list?.some((c) => c.title === '후보 검사 줄')) fail('CK-1: 마감을 붙였는데 후보에 또 뜬다')
-          }
-          await api('/akiflow/mode', { mode: 'preview' })
-          if ((await api('/bots')).find((b) => b.orchestrator).routines.some((r) => r.name === 'Akiflow 동기화')) fail('CK-2: 미리보기로 돌렸는데 루틴이 남았다')
-          ok('CK-2 Akiflow — 처음 미리보기 · 켜면 루틴 · 읽고 나서 민다(첫 회차 훑기) · 만들기(마감·프로젝트·출처) → 짝 표식 · Akiflow 완료가 내려옴 · 다시 연 줄은 새 짝 · 마감 후보 · 끄면 루틴 없음')
+          const cfoB = (await api('/bots')).find((b) => b.name === '재무_CFO'), tf = join(root, cfoB.rel, 'todo.md')
+          writeFileSync(tf, readFileSync(tf, 'utf8').trimEnd() + '\n- [ ] 동기화 검사 줄: 설명 📅 2026-12-01 <!-- ak:AK-SMOKE-2 -->\n- [ ] 후보 검사 줄: 담당자에게 12/24 까지 보내기 📅 2026-12-24\n')
+          const x = (await api(`/bots/${cfoB.id}/todo`)).find((t) => t.title === '동기화 검사 줄'); if (x?.desc !== '설명' || x.due !== '2026-12-01') fail('🔴 옛 짝 표식이 할 일 글에 드러난다 ' + JSON.stringify(x))
+          ok('Akiflow 동기화 없음 — 봇 도구 · 주소 · 설정 칸 · 옛 짝 표식은 숨긴다')
         }
         const cbar = await pg.textContent('.composer .cbar'); if (!/Fable 5.1|Sonnet 5/.test(cbar) || !/수동|계획/.test(cbar) || !/높음/.test(cbar)) fail('ui cbar labels: ' + cbar)   // EB · default 세션의 칩은 이제 «수동» 이다(종전 «자동» — 그 이름은 auto 로 갔다)
         // 슬래시 자동완성 → 스킬이 뜬다 · @ → 파일이 뜬다
@@ -7318,6 +7305,7 @@ try {
             const hO = await pg.evaluate(() => new URLSearchParams(location.hash.slice(1)).get('bot'))
             if (hO !== 'orch') fail('CJ 폰 알약: 보낸 뒤 오케스트레이터 대화로 안 갔다 · ' + hO)
             const backO = await pg.$('.chat-hdr .rb'); if (backO) { await backO.click(); await wait(600) }
+            { const l = await pg.$('.planner.ph .pl-h .rb[title="목록"]'); if (l) { await l.click(); await wait(500) } }   // PO · 오케스트레이터의 ‹ 는 플래너로 간다
             ok('CJ 폰 알약 — «재ㅁ» → 재무 한 줄 · 엔터는 그 폴더 · 맞는 폴더 없으면 엔터가 오케스트레이터에게 보낸다 · 위쪽 종 없음')
           }
           // ⚠ 뒤 검사들은 **대화 화면**을 전제로 한다 — 홈으로 나왔으면 다시 들어가 둔다
@@ -7537,7 +7525,7 @@ try {
           await pg.click('.mtop .rb.orchb'); await wait(700)
           const h = await pg.evaluate(() => ({ hash: location.hash, chat: !!document.querySelector('.col.chat:not(.off) .hdr') }))
           if (!/bot=orch/.test(h.hash)) fail('🔴 CN: 왼쪽 위를 눌렀는데 오케스트레이터 대화로 안 간다 ' + JSON.stringify(h))
-          await pg.click('.chat-hdr .rb'); await pg.waitForSelector('.mhome .mtop', { timeout: 4000 }); await wait(400)
+          await pg.click('.chat-hdr .rb'); const pl = await pg.waitForSelector('.planner.ph', { timeout: 4000 }).catch(() => null); if (!pl) fail('🔴 PO: 폰 오케스트레이터의 ‹ 가 플래너로 안 간다'); await pg.click('.planner.ph .pl-h .rb[title="목록"]'); await pg.waitForSelector('.mhome .mtop', { timeout: 4000 }); await wait(400)
           ok('CN 폰 왼쪽 위 = 오케스트레이터 대화 · 설정은 오른쪽 끝 ⚙')
         }
         await pg.click('.mtop .rb.setb'); await pg.waitForSelector('.setp', { timeout: 4000 }); await wait(300)
@@ -7585,8 +7573,18 @@ try {
           await drag(200, 420, 260, 560)                  // 비스듬히 아래로 = 읽어 내려가기 — 넘기지 않는다
           if ((await view()) !== 'chat') fail('폰 제스처: 세로가 섞인 끌기를 넘기기로 읽었다 ' + (await view()))
           // AD(2026-09-23) · 👈 는 **아예 없다** — 아무 일도 일어나면 안 된다
-          await drag(300, 420, 110, 426)
-          if ((await view()) !== 'chat') fail('🔴 AD: 👈 가 아직 살아 있다 ' + (await view()))
+          // PO · 첫 줄이 오케스트레이터가 아니라 폴더 봇이라 글 속에 파일 칩이 있다 — 마우스는 칩 위에서 눌렀다 떼면 «클릭» 이 되니 빈 자리를 골라 끈다
+          const at0 = await pg.evaluate(() => {
+            const hot = (x, y) => document.elementFromPoint(x, y)?.closest('a, button, [role="button"], [data-path], .chip, .fchip')
+            const h = hot(300, 420); let y = 0
+            for (let v = 160; v < innerHeight - 160 && !y; v += 6) if (!hot(300, v) && !hot(110, v + 6)) y = v
+            return { y, was: h ? h.tagName + '.' + h.className : '' }
+          })
+          if (!at0.y) fail('폰 제스처: 끌 빈 자리가 없다 ' + JSON.stringify(at0))
+          await pg.evaluate(() => { window.__clk = ''; addEventListener('click', (e) => { window.__clk = e.target.tagName + '.' + e.target.className }, { capture: true, once: true }) })
+          await drag(300, at0.y, 110, at0.y + 6)
+          if ((await view()) !== 'chat') { await pg.screenshot({ path: 'test/tmp/ad-left-fail.png' }); fail('🔴 AD: 👈 가 아직 살아 있다 ' + (await view()) + ' ' + JSON.stringify({ ...at0, clk: await pg.evaluate(() => window.__clk) })) }
+          console.log('  · AD 끈 자리', JSON.stringify(at0))
           await tapNav(pg, 'files'); await wait(400)   // 폴더는 하단 탭으로 연다
           if ((await view()) !== 'panel') fail('폰 제스처: 하단 탭 «폴더» 로 폴더가 안 열린다 ' + (await view()))
           await pg.click('.rpwrap .rb'); await wait(400)  // 🔴 AD · 좌상단은 무조건 봇 목록이다
@@ -7605,7 +7603,8 @@ try {
             await pg.mouse.move(c0.x + c0.width / 2, c0.y + c0.height / 2); await pg.mouse.down(); await wait(120)
             const c1 = await tb.boundingBox(); await pg.mouse.up(); await wait(600)
             if (Math.abs((c1.x + c1.width / 2) - (c0.x + c0.width / 2)) > 1.5) fail('최신으로: 누르니 옆으로 튄다 ' + JSON.stringify({ before: c0.x, during: c1.x }))
-            const at = await pg.evaluate(() => { const el = document.querySelector('.chat-scroll'); return el ? el.scrollHeight - el.scrollTop - el.clientHeight : 0 })
+            const left = () => pg.evaluate(() => { const el = document.querySelector('.chat-scroll'); return el ? el.scrollHeight - el.scrollTop - el.clientHeight : 0 })
+            let at = await left(); for (let i = 0; i < 12 && at > 80; i++) { await wait(100); at = await left() }   // PO · 이제 긴 폴더 대화라 부드럽게 내려가는 데 0.6초를 넘긴다
             if (at > 80) fail('최신으로: 눌렀는데 아래로 안 내려간다 ' + at)
           }
           await pg.click('.chat-hdr .rb')

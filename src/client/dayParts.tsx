@@ -1,3 +1,4 @@
+import { ruleText } from '../core/repeat'
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from './store'
 import { api } from './api'
@@ -10,6 +11,7 @@ import { INBOX_ID, addDays, busyOf, clashOf, freeSlots, hm, nearFree, nextDay, t
 import { dueChipOf, dueText, ymd } from '../core/due'
 import type { CalMark } from '../core/calSync'
 import { findFolders } from '../core/home'
+import { findCands } from './LeftRail'
 import type { Bot } from '../core/types'
 import type { TaskRow } from '../core/tasks'
 import { CalPop, type Login } from './GCal'
@@ -98,14 +100,16 @@ export function Sec({ title, n, children }: { title: string; n?: number; childre
 export function useMinute(): number { const [n, set] = useState(() => minOfDay(Date.now())); useEffect(() => { const t = window.setInterval(() => set(minOfDay(Date.now())), 20_000); return () => window.clearInterval(t) }, []); return n }
 
 /** 폴더 고르기 — 이름을 쳐서 거른다. 맨 위는 Inbox */
-export function FolderPop({ at, onClose, onPick, inbox }: { at: Anchor; onClose: () => void; onPick: (id: string, name: string) => void; inbox?: boolean }) {
+export function FolderPop({ at, onClose, onPick, inbox, cands, head, onStart }: { at: Anchor; onClose: () => void; onPick: (id: string, name: string) => void; inbox?: boolean; /** PO · 아직 시작 안 한 폴더도 — 찾는 말이 있을 때만 선다 */ cands?: boolean; head?: string; onStart?: (rel: string, name: string) => void }) {
   const { s } = useStore(); const [q, setQ] = useState('')
-  const hits = useMemo<Bot[]>(() => (q.trim() ? findFolders(s.bots, q) : s.bots.filter((b) => !b.orchestrator)).slice(0, 8), [s.bots, q])
+  const hits = useMemo<Bot[]>(() => (q.trim() ? findFolders(s.bots, q) : s.bots.filter((b) => !b.orchestrator)).slice(0, 8), [s.bots, q]), more = cands && q.trim() ? findCands(s.candidates, q).slice(0, 4) : []
   return <Float at={at} onClose={onClose} className="menu td-fold" width={240}>
-    <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="폴더 찾기" aria-label="폴더 찾기" onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && hits[0]) onPick(hits[0].id, hits[0].displayName || hits[0].name) }} />
+    {head ? <div className="h">{head}</div> : null}
+    <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="폴더 찾기" aria-label="폴더 찾기" onKeyDown={(e) => { if (e.key !== 'Enter' || e.nativeEvent.isComposing) return; if (hits[0]) onPick(hits[0].id, hits[0].displayName || hits[0].name); else if (more[0]) onStart?.(more[0].rel, more[0].name) }} />
     {inbox && !q.trim() ? <button onClick={() => onPick(INBOX_ID, '인박스')}><Icon n="inbox" size={13} />인박스</button> : null}
     {hits.map((b) => <button key={b.id} onClick={() => onPick(b.id, b.displayName || b.name)}><Icon n="folder" size={13} /><span className="el">{b.orchestrator ? '오케스트레이터' : b.displayName || b.name}</span></button>)}
-    {!hits.length ? <div className="h">맞는 폴더가 없어요</div> : null}
+    {more.map((c) => <button key={c.rel} data-rel={c.rel} title={c.rel} onClick={() => onStart?.(c.rel, c.name)}><Icon n="fplus" size={13} /><span className="el">{c.name}</span><span className="k">시작 전</span></button>)}
+    {!hits.length && !more.length ? <div className="h">맞는 폴더가 없어요</div> : null}
   </Float>
 }
 
@@ -127,6 +131,7 @@ export interface Acts {
   /** GC · 캘린더별 보기의 열 — 그 캘린더의 것만 선다. 첫 열(`mine`)에는 할 일도 선다 */
   col?: { id: string; name: string; info?: CalInfo; mine: boolean }
   c: Ctl
+  say: Say
   d: TodayData
   /** 지금(자정부터 분) — 그 하루가 오늘이 아니면 0 */
   now: number
@@ -148,7 +153,7 @@ export const planBack = (c: Pick<Ctl, 'act'>, t: Todo) => () => (t.someday ? c.a
 export function makeActs(c: Ctl, d: TodayData, now: number, go: Go, say: Say, today = d.day): Acts {
   const cal = calOn(d) && !d.cal.by, back = (t: Todo) => planBack(c, t), name = (at?: number) => whenText(d.day, at, today), on = d.day < today ? today : d.day
   return {
-    c, d, today, now: d.day === today ? now : 0,
+    c, say, d, today, now: d.day === today ? now : 0,
     /** 시각 정하기 — 겹쳐도 넣는다. 겹치면 시간표 위에서 무엇과 겹치는지와 가까운 빈 시각을 알려 준다 */
     place: async (t, at) => {
       const hit = clashOf(d.todos, d.cal.events, { ...t, at })
@@ -166,7 +171,7 @@ export function makeActs(c: Ctl, d: TodayData, now: number, go: Go, say: Say, to
       c.did(`${whenText(day, t.at, today)}${t.at !== undefined ? ' 로' : '로'} 옮겼어요`, back(t))
     })(),
     laterText: on === today ? '내일로' : '하루 뒤로',
-    done: (t) => void c.act({ act: 'done', ...lineOf(t), on: !t.done }).then((r) => { if (r && !t.done) c.did('끝냈어요', () => c.act({ act: 'done', ...lineOf(t), on: false })) }),
+    done: (t) => void c.act({ act: 'done', ...lineOf(t), on: !t.done }).then((r) => { if (r && !t.done) c.did(r.note || '끝냈어요', () => c.act({ act: 'done', ...lineOf(t), on: false })) }),
     start: (t) => void startFocus({ id: t.botId }, t, (id) => goOf(go, id), say)
   }
 }
@@ -261,4 +266,6 @@ export function Marks({ t, size = 12 }: { t: Pick<TaskRow, 'has'>; size?: number
   const say = [h.text ? '내용' : '', h.links ? `링크 ${h.links}` : '', h.files ? `첨부 ${h.files}` : ''].filter(Boolean).join(' · ')
   return <span className="mk" role="img" title={say} aria-label={say}>{h.text ? <Icon n="doc" size={size} /> : null}{h.links ? <Icon n="link" size={size} /> : null}{h.files ? <Icon n="att" size={size} /> : null}</span>
 }
+/** RP · 반복 — 줄에는 짧게 적는다 */
+export function Rep({ rule, size = 12 }: { rule?: string; size?: number }) { return rule ? <span className="mk-r" title={`${ruleText(rule, true)} 반복`}><Icon n="loop" size={size} />{ruleText(rule)}</span> : null }
 export function Tags({ t }: { t: Pick<TaskRow, 'tags' | 'flag'> }) { return <>{t.tags?.slice(0, 2).map((g) => <span key={g} className="mk-t">{g}</span>)}{t.tags && t.tags.length > 2 ? <span className="mk-t">+{t.tags.length - 2}</span> : null}{t.flag ? <span className="mk-i" role="img" title="중요" aria-label="중요"><Icon n="imp" size={14} /></span> : null}</> }

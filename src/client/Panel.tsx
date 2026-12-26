@@ -30,6 +30,7 @@ import { Float, anchorOf, type Anchor } from './Float'
 const IMG_RE = /\.(png|jpe?g|gif|webp|bmp|avif)$/i
 import { scoreName } from '../core/search'
 import { fmtElapsed, fmtTime, useStore } from './store'
+import { TaskDot, tellDone } from './TaskSess'
 import { localBridge, openOnThisDevice } from './localOpen'
 import { errText } from './errText'
 import { GoCtx, OrchTasks } from './OneThread'
@@ -322,7 +323,7 @@ function TodoSec({ bot, items, docs, say, loading = false, open, tog, onDelegate
   const [q, setQ] = useState<string | null>(null)
   const qn = (q ?? '').trim().normalize('NFC').toLowerCase()
   const hitT = (t: TodoItem) => !qn || `${t.title}\n${t.desc}`.normalize('NFC').toLowerCase().includes(qn)
-  /** CK-3 · 봇이 제안만 한 줄 — 정식 목록과 따로 «제안» 칸에 모은다. [넣기] 해야 정식 할 일이 되고 Akiflow 로 간다 */
+  /** CK-3 · 봇이 제안만 한 줄 — 정식 목록과 따로 «제안» 칸에 모은다. [넣기] 해야 정식 할 일이 된다 */
   const props = items.filter((t) => t.proposed && !t.done && hitT(t))
   const staleN = props.filter((t) => staleProposal(t)).length
   /** 제안한 지 — «오늘» · «N일 전» */
@@ -344,7 +345,7 @@ function TodoSec({ bot, items, docs, say, loading = false, open, tog, onDelegate
   // RB · «완료» 절도 펴진 채로 시작한다 — 끝난 일은 마지막 1개만 보이고 나머지는 «더보기» 뒤라 펴 둬도 목록을 덮지 않는다(종전: 9/13 «완료 절은 접힌 채로»). 거르는 동안은 다 편다
   const secOpen = (name: string) => !!qn || (openSecs[name] ?? true)
 
-  const toggle = async (t: TodoItem) => { const r = await send('toggle', t, { done: !t.done }); setEdit(null); if (r) await reload() }
+  const toggle = async (t: TodoItem) => { const r = await send('toggle', t, { done: !t.done }); setEdit(null); if (r) await reload(); if (r && !t.done) tellDone({ act: 'done', on: true, botId: bot.id, line: t.line, title: t.title }, [{ ...t, botId: bot.id }]) }
   const startEdit = (t: TodoItem) => { editT.current = t; setEdit(t.line); setDraft(t.desc ? `${t.title}: ${t.desc}` : t.title) }
   /** 편집을 시작할 때의 글 — 안 바뀌었으면 저장하지 않고, 원래 끝이 «3일»·«금요일» 같은 말이면 그것을 마감으로 읽지 않는다(리뷰 10/16: «연차 3일» 이 마감이 됐다) */
   const editT = useRef<TodoItem | null>(null)
@@ -550,15 +551,15 @@ function TodoSec({ bot, items, docs, say, loading = false, open, tog, onDelegate
       <button className="bx" onClick={(e) => { e.stopPropagation(); void toggle(t) }} aria-label={t.done ? '되돌리기' : '완료'}>{t.done ? <Icon n="check" size={9} /> : null}</button>
       <div className="tdb">
         {/* CK-1 · 마감 칩은 제목 바로 옆 — 오른쪽 끝은 손을 올리면 도구 줄이 덮는 자리라 칩을 누를 수 없다(스모크가 잡았다) */}
-        <div className="tt dueln" title="더블클릭하면 고치기"><span className="ttx">{t.title}</span>{t.by === 'bot' ? <span className="byb" title="봇이 적음"><Icon n="sub" size={10} /></span> : null}{dueBadge(t, false)}{t.ak && !phone ? <span className="akb" title="Akiflow 와 짝 — 제목·설명·완료·마감이 같이 움직여요">Akiflow</span> : null}</div>
+        <div className="tt dueln" title="더블클릭하면 고치기"><span className="ttx">{t.title}</span>{t.by === 'bot' ? <span className="byb" title="봇이 적음"><Icon n="sub" size={10} /></span> : null}{dueBadge(t, false)}</div>
         {docs && !t.done ? <TaskMeta t={t} today={ymd(new Date())} /> : null}
       </div>
-      <Tags t={t} /><Marks t={{ has: side.has[t.line] ?? (t.desc ? { text: true } : undefined) }} />
+      <TaskDot t={t} /><Tags t={t} /><Marks t={{ has: side.has[t.line] ?? (t.desc ? { text: true } : undefined) }} />
       <span className="tools" onClick={(e) => e.stopPropagation()}>
         {!t.done && onFocus ? <button className="fgo" data-focus-go title="25분 집중 — 이 폴더가 열리고 남은 시간이 떠요" onClick={() => onFocus(t)}><Icon n="clock" size={12} /></button> : null}
         {!t.done ? <button title={t.due ? `마감 ${dueText(t.due)} — 바꾸기` : '마감 정하기'} onClick={(e) => setDueMenu({ t, at: anchorOf(e.currentTarget as HTMLElement, { gap: 4 }) })}><Icon n="cal" size={12} /></button> : null}
         <button title="고치기" onClick={(e) => onTask(t, e.currentTarget.closest('.todo'))}><Icon n="edit" size={12} /></button>
-        {!t.done ? <button title="봇에게 맡기기" onClick={() => onDelegate(t)}><Icon n="sub" size={12} /></button> : null}
+        {!t.done ? <button title="새 세션으로 넘기기" data-give onClick={() => onDelegate(t)}><Icon n="give" size={12} /></button> : null}
         <button title="지우기" onClick={() => void remove(t)}><Icon n="x" size={12} /></button>
       </span>
     </div>
@@ -581,7 +582,7 @@ function TodoSec({ bot, items, docs, say, loading = false, open, tog, onDelegate
       {/* 🔴 CF ③ (2026-10-19 Dave · 목업 «할 일 칸») — 받는 중에 «할 일이 없어요» 는 틀린 말이다. 받는 중이면 회색 줄 둘, 받았는데 비었을 때만 «없어요» */}
       {qn && items.length && !props.length && !secs.length ? <div className="kv tnohit" style={{ color: 'var(--t3)' }}>«{q?.trim()}» 이 든 할 일이 없어요</div> : null}
       {!items.length ? (loading ? <div className="tskel" role="status" aria-label="할 일을 읽는 중"><div className="skel" style={{ width: '80%' }} /><div className="skel" style={{ width: '64%' }} /></div> : <div className="kv" style={{ color: 'var(--t3)' }}>할 일이 없어요</div>) : null}
-      {/* 🔴 CK-3 · 봇의 제안 — [넣기] 한 것만 정식 할 일이 되고 Akiflow 로 간다. [버리기] 는 그 줄을 지운다 */}
+      {/* 🔴 CK-3 · 봇의 제안 — [넣기] 한 것만 정식 할 일이 된다. [버리기] 는 그 줄을 지운다 */}
       {props.length ? <div className="tprops">
         <div className="tsec ph"><Icon n="sub" size={10} /><span>제안</span><span className="c">{props.length}</span><span className="sp" /><span className="why">봇이 올림 · 넣어야 할 일이 돼요</span></div>
         {props.filter((t) => showStale || !staleProposal(t)).map((t) => <div key={t.line} className={`tprop ${staleProposal(t) ? 'stale' : ''}`} data-line={t.line}>

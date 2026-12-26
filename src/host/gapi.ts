@@ -1,3 +1,4 @@
+import { isAkiflowCopy, type RawEvent } from '../core/event'
 import { GcalError, type GoogleAuth } from './gauth'
 
 /**
@@ -31,15 +32,15 @@ export class GogCli implements Src {
   async del(cal: string, id: string): Promise<void> { await this.run(['calendar', 'delete', cal, id, '--force', '--send-updates=none', this.who()]) }
 }
 
-/** 쓰는 칸만 받는다 — 일정 설명과 참석자의 주소는 이 맥에 들이지 않는다. 만든 이의 주소는 내 것인지 견주기만 하고 화면 · 파일로 넘기지 않는다 */
-const EV = 'id,etag,status,summary,start,end,updated,htmlLink,recurringEventId,recurrence,eventType,transparency,locked,creator(email),organizer(email,self),attendees(self,responseStatus),extendedProperties(private)'
+/** 쓰는 칸만 받는다 — 참석자의 주소는 이 맥에 들이지 않는다. 일정 설명은 Akiflow 복사본인지 보고 그 자리에서 버린다(`around`). 만든 이의 주소는 내 것인지 견주기만 하고 화면 · 파일로 넘기지 않는다 */
+const EV = 'id,etag,status,summary,start,end,updated,htmlLink,recurringEventId,recurrence,location,eventType,transparency,locked,creator(email),organizer(email,self),attendees(self,organizer,responseStatus),extendedProperties(private)'
 const AT_ONCE = 6, PAGES = 40
 export interface RawCal { id: string; summary?: string; summaryOverride?: string; primary?: boolean; selected?: boolean; hidden?: boolean; deleted?: boolean; backgroundColor?: string; accessRole?: string }
 
 export class GoogleApi implements Src {
   constructor(private auth: GoogleAuth) {}
-  private async call(method: string, path: string, q: Record<string, string> = {}, o: { body?: unknown; etag?: string; token?: string } = {}): Promise<Record<string, unknown>> {
-    const url = `${this.auth.base ?? 'https://www.googleapis.com'}/calendar/v3/${path}?${new URLSearchParams(q)}`
+  private async call(method: string, path: string, q: Record<string, string> = {}, o: { body?: unknown; etag?: string; token?: string; people?: boolean } = {}): Promise<Record<string, unknown>> {
+    const url = `${o.people ? `${this.auth.base ?? 'https://people.googleapis.com'}/v1/` : `${this.auth.base ?? 'https://www.googleapis.com'}/calendar/v3/`}${path}?${new URLSearchParams(q)}`
     for (let again = false; ; again = true) {
       const tok = o.token ?? await this.auth.token(again); let r: Response
       try { r = await this.auth.fetch(url, { method, headers: { authorization: `Bearer ${tok}`, ...(o.body ? { 'content-type': 'application/json' } : {}), ...(o.etag ? { 'if-match': o.etag } : {}) }, ...(o.body ? { body: JSON.stringify(o.body) } : {}), signal: AbortSignal.timeout(25_000) }) } catch { throw new GcalError('net', '구글에 닿지 못했어요') }
@@ -66,7 +67,7 @@ export class GoogleApi implements Src {
   async calendars(): Promise<RawCal[]> { return (await this.pages('users/me/calendarList', { maxResults: '250', fields: 'nextPageToken,items(id,summary,summaryOverride,primary,selected,hidden,deleted,backgroundColor,accessRole)' })) as RawCal[] }
   async around(from: string, to: string, cals: string[]): Promise<{ events: unknown[]; bad: string[] }> {
     const got = new Map<string, unknown[]>(), bad: string[] = [], left = [...cals]; let last: unknown = null
-    const work = async () => { for (let c = left.shift(); c; c = left.shift()) { try { got.set(c, (await this.pages(this.evs(c), { timeMin: from, timeMax: to, singleEvents: 'true', maxResults: '250', fields: `nextPageToken,items(${EV})` })).map((x) => this.tag(c, x))) } catch (e) { if (e instanceof GcalError && e.kind === 'auth') throw e; last = e; bad.push(c) } } }
+    const work = async () => { for (let c = left.shift(); c; c = left.shift()) { try { got.set(c, (await this.pages(this.evs(c), { timeMin: from, timeMax: to, singleEvents: 'true', maxResults: '250', fields: `nextPageToken,items(${EV},description)` })).flatMap((x) => { const { description, ...e } = x as { description?: string }; return isAkiflowCopy(description) ? [] : [this.tag(c, e)] })) } catch (e) { if (e instanceof GcalError && e.kind === 'auth') throw e; last = e; bad.push(c) } } }
     await Promise.all(Array.from({ length: Math.min(AT_ONCE, cals.length) }, work))
     if (last && bad.length === cals.length) throw last
     return { events: cals.flatMap((c) => got.get(c) ?? []), bad }
@@ -78,4 +79,21 @@ export class GoogleApi implements Src {
   async del(cal: string, id: string, etag?: string): Promise<void> { await this.call('DELETE', `${this.evs(cal)}/${encodeURIComponent(id)}`, { sendUpdates: 'none' }, { etag }) }
   /** 지운 일정 되살리기 */
   async revive(cal: string, id: string): Promise<unknown> { return this.tag(cal, await this.call('PATCH', `${this.evs(cal)}/${encodeURIComponent(id)}`, { sendUpdates: 'none', fields: EV }, { body: { status: 'confirmed' } })) }
+
+  // ── 일정 상세 (EV) — 모든 칸을 읽고, 고친 칸을 구글의 모양으로 보낸다. `mail` 이 참일 때만 초대한 사람에게 메일이 간다 ──
+  async full(cal: string, id: string): Promise<RawEvent> { return (await this.call('GET', `${this.evs(cal)}/${encodeURIComponent(id)}`)) as unknown as RawEvent }
+  async write(cal: string, id: string | null, body: Record<string, unknown>, mail: Mail, etag?: string): Promise<RawEvent> {
+    return (await this.call(id ? 'PATCH' : 'POST', id ? `${this.evs(cal)}/${encodeURIComponent(id)}` : this.evs(cal), { sendUpdates: mail, conferenceDataVersion: '1' }, { body, etag })) as unknown as RawEvent
+  }
+  async cut(cal: string, id: string, mail: Mail, etag?: string): Promise<void> { await this.call('DELETE', `${this.evs(cal)}/${encodeURIComponent(id)}`, { sendUpdates: mail }, { etag }) }
+  /** 반복 일정이 그때까지 몇 번 있었나 — 지운 것도 센다(횟수로 끝나는 규칙이 그렇게 센다) */
+  async before(cal: string, id: string, till: string): Promise<number> { return (await this.pages(`${this.evs(cal)}/${encodeURIComponent(id)}/instances`, { timeMax: till, showDeleted: 'true', maxResults: '250', fields: 'nextPageToken,items(id)' })).length }
+
+  /** 사람 찾기 — `other` 는 연락처에 없지만 메일을 주고받은 사람. 빈 글로 부르면 구글이 찾을 준비를 한다 */
+  async people(q: string, other: boolean): Promise<{ mail: string; name: string }[]> {
+    const r = await this.call('GET', other ? 'otherContacts:search' : 'people:searchContacts', { query: q, pageSize: '10', readMask: 'names,emailAddresses' }, { people: true }) as { results?: { person?: { names?: { displayName?: string }[]; emailAddresses?: { value?: string }[] } }[] }
+    return (r.results ?? []).flatMap(({ person: p }) => (p?.emailAddresses ?? []).filter((e) => e.value).map((e) => ({ mail: e.value!, name: p?.names?.[0]?.displayName ?? '' })))
+  }
 }
+/** all 모두에게 · externalOnly 구글을 안 쓰는 사람에게만 · none 아무에게도 */
+export type Mail = 'all' | 'externalOnly' | 'none'

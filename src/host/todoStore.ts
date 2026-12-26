@@ -1,7 +1,7 @@
 import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ymd } from '../core/due'
-import { PAST_FILE, PAST_HEAD, addLine, deleteLine, editLine, foldDone, moveLine, parseTodo, pastBlock, setDueLine, setMetaLine, toggleAndMove, toggleLine, type LineMeta } from '../core/todo'
+import { PAST_FILE, PAST_HEAD, addLine, deleteLine, editLine, foldDone, moveLine, newTodoId, parseTodo, pastBlock, rollLine, setDueLine, setMetaLine, toggleAndMove, toggleLine, type LineMeta } from '../core/todo'
 import { docItems } from '../core/docTodo'
 import { ASSET_DIR, NOTE_DIR, emptyNote, fileName, formatNote, imageName, newNoteId, noteRel, parseNote, rebase, splitDesc, validNoteId, type TodoNote } from '../core/todoNote'
 import type { TodoItem } from '../core/types'
@@ -13,13 +13,16 @@ export function readTodo(botAbs: string): TodoItem[] {
   if (!existsSync(p)) return []
   return parseTodo(readFileSync(p, 'utf8'))
 }
-export function todoToggle(botAbs: string, line: number, done: boolean): TodoItem[] {
+export function todoToggle(botAbs: string, line: number, done: boolean): TodoItem[] { return todoCheck(botAbs, line, done).items }
+/** 끝냄 · 무르기 — `line` 은 그 줄이 지금 선 자리(무를 때), `next` 는 반복이라 새로 선 날 */
+export function todoCheck(botAbs: string, line: number, done: boolean): { items: TodoItem[]; line: number; next?: string } {
   const p = todoPath(botAbs)
-  if (!existsSync(p)) return []
-  atomicWrite(p, toggleAndMove(readFileSync(p, 'utf8'), line, done, done ? ymd(new Date()) : undefined))   // TP-7 · 끝낸 날
+  if (!existsSync(p)) return { items: [], line }
+  const r = done ? roll(botAbs, undefined, line) : unroll(botAbs, undefined, line)
+  atomicWrite(p, toggleAndMove(readFileSync(p, 'utf8'), r.line, done, done ? ymd(new Date()) : undefined))   // TP-7 · 끝낸 날
   // TP-7 · 첫 이전(사람이 누른 «옮기기»)을 마친 폴더만 — 끝낸 지 30일 넘은 줄을 저절로 접는다(날짜 없는 줄은 건드리지 않는다)
   if (done && existsSync(join(botAbs, PAST_FILE))) todoFold(botAbs, false)
-  return readTodo(botAbs)
+  return { items: readTodo(botAbs), ...r }
 }
 /**
  * TP-7 · 끝난 줄 접기 — todo.md 에서 빼서 todo-past.md 끝에 덧붙인다(지우지 않는다).
@@ -65,8 +68,35 @@ function rewrite(botAbs: string, rel: string | undefined, f: (md: string) => str
   const md = readFileSync(p, 'utf8'), next = f(md); if (next !== md) atomicWrite(p, next)
   return rel ? docItems(next) : parseTodo(next)
 }
+/**
+ * RP · 반복하는 일을 끝내면 다음 날짜의 줄이 생긴다(`core/todo` 의 rollLine). 어디서 끝내든(플래너 · 폴더 화면 · 집중 · 봇 도구) 이 길을 지난다.
+ * 세부 파일은 새 번호로 베낀다 — 내용 속 체크는 비우고, 우리가 복사해 둔 첨부는 같은 파일을 가리킨다. 돌려주는 것은 끝낼 줄의 자리다.
+ */
+function roll(botAbs: string, rel: string | undefined, line: number, over = false): { line: number; next?: string } {
+  const p = rel ? join(botAbs, rel) : todoPath(botAbs), md = readFileSync(p, 'utf8'), was = (rel ? docItems(md) : parseTodo(md)).find((t) => t.line === line); if (!was?.rep || was.done !== over) return { line }
+  const fresh = { id: newTodoId(), note: newNoteId() }, r = rollLine(md, line, ymd(new Date()), fresh); if (!r) return { line }
+  if (r.next?.note && validNoteId(r.next.note)) { const n = noteRead(botAbs, r.next.note, was.title), dir = join(botAbs, NOTE_DIR); if (!existsSync(dir)) mkdirSync(dir, { recursive: true }); atomicWrite(join(botAbs, noteRel(fresh.note)), formatNote({ ...n, history: '', body: n.body.replace(/^(\s*[-*] )\[[xX]\]/gm, '$1[ ]') })) }
+  atomicWrite(p, r.md); rolled.set(`${botAbs}|${rel ?? ''}|${was.title}`, { rep: r.rep, ...(r.next ? { id: r.next.id } : {}) }); return { line: r.line, ...(r.next ? { next: r.next.day } : {}) }
+}
+/** RP · 봇이나 편집기가 파일에서 바로 `[x]` 로 바꾼 반복 — 다음 줄을 마저 만든다. 고친 것이 없으면 null */
+export function rollDone(botAbs: string, rel?: string): TodoItem[] | null {
+  const p = rel ? join(botAbs, rel) : todoPath(botAbs), read = () => { const md = readFileSync(p, 'utf8'); return rel ? docItems(md) : parseTodo(md) }; let n = 0
+  for (let i = 0; i < 20; i++) { const t = read().find((x) => x.done && x.rep); if (!t) break; roll(botAbs, rel, t.line, true); n++ }
+  return n ? read() : null
+}
+/** 끝냄을 무르면 방금 생긴 다음 줄을 거두고 반복을 돌려준다. 앱을 다시 켰거나 다음 줄에 손을 댔으면 둘 다 그대로 둔다 */
+const rolled = new Map<string, { rep: string; id?: string }>()
+function unroll(botAbs: string, rel: string | undefined, line: number): { line: number } {
+  const p = rel ? join(botAbs, rel) : todoPath(botAbs), md = readFileSync(p, 'utf8'), l = rel ? docItems(md) : parseTodo(md), was = l.find((t) => t.line === line); if (!was?.done) return { line }
+  const k = `${botAbs}|${rel ?? ''}|${was.title}`, r = rolled.get(k); if (!r) return { line }
+  rolled.delete(k); const next = r.id ? l.find((t) => t.id === r.id && !t.done && t.title === was.title) : undefined; if (r.id && !next) return { line }
+  const back = setMetaLine(md, line, { rep: r.rep }); atomicWrite(p, next ? deleteLine(back, next.line) : back)
+  if (next?.note && next.note !== was.note && validNoteId(next.note)) { try { rmSync(join(botAbs, noteRel(next.note))) } catch { /* 이미 없음 */ } }
+  return { line: next && next.line < line ? line - 1 : line }
+}
+
 /** UN · 문서의 체크 — 제자리에서 바꾼다(문서에는 «완료» 절이 없다) */
-export function docToggle(botAbs: string, rel: string, line: number, done: boolean): TodoItem[] { return rewrite(botAbs, rel, (md) => toggleLine(md, line, done, done ? ymd(new Date()) : undefined)) }
+export function docToggle(botAbs: string, rel: string, line: number, done: boolean): { items: TodoItem[]; next?: string } { const r = done ? roll(botAbs, rel, line) : unroll(botAbs, rel, line); return { ...r, items: rewrite(botAbs, rel, (md) => toggleLine(md, r.line, done, done ? ymd(new Date()) : undefined)) } }
 /** UN · 문서에서 지운 줄 되돌리기 — 있던 자리에 그대로 */
 export function docInsert(botAbs: string, rel: string, line: number, raw: string): TodoItem[] {
   return rewrite(botAbs, rel, (md) => { const nl = md.includes('\r\n') ? '\r\n' : '\n', lines = md.split(/\r?\n/); lines.splice(Math.min(line, lines.length), 0, raw); return lines.join(nl) })

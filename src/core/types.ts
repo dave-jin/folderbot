@@ -77,6 +77,11 @@ export interface RoutineDef {
   /** BR-2 · 호스트가 꺼져 있어 놓친 회차를 켜질 때 한 번 보충한다(6시간 안) — 기본 켬, false 로 끈다 */
   catchup?: boolean
   /**
+   * 이 루틴이 찾은 할 일 — `add` 는 바로 정식 봇 줄로, 없거나 `propose` 면 제안으로(기본).
+   * `.bot.yml` 에 사람이 적는다(2026-12-26 Dave · 기업문의 챙기기). `approve` 처럼 봇의 루틴 도구로는 못 바꾼다.
+   */
+  todo?: 'add' | 'propose'
+  /**
    * 🔴 아래 둘은 **저장하지 않는다** — 스케줄러가 매번 새로 채워 화면으로 보내는 값이다(AA-1).
    * `.bot.yml` 에 새면 다음에 읽을 때 «지난 오류» 가 살아 있는 것처럼 보인다. 저장 직전에 `stripRuntime()` 로 턴다.
    */
@@ -147,6 +152,8 @@ export interface SessionInfo {
   delegatedFrom?: string
   /** OS · 오케스트레이터가 맡긴 마지막 턴의 답 요약 — 작업 카드 밑(`core/oneThread`) */
   replySum?: ReplySum
+  /** PO · 이 세션이 맡은 할 일의 번호(todo.md 줄의 `t:`) — 상태는 `core/taskSess` 가 셈한다 */
+  task?: string
   /** BQ-4 · 연결(Bridge) 채널 세션이면 상대 id */
   channel?: string
   /** DB · `folderbot ask` 로 온 편지 표시 — 묻는 중·답함이면 화면이 맨 위로 올린다(`core/askMark`) */
@@ -283,9 +290,9 @@ export interface TodoItem {
   section: string
   /** CK-1 · 줄 끝 `📅 YYYY-MM-DD` — 바깥에서 정해진 날 */
   due?: string
-  /** CK-2 · Akiflow 짝 — 줄 끝 `<!-- ak:ID -->` */
+  /** 옛 Akiflow 짝 표식 — 줄 끝 `<!-- ak:ID -->`. 동기화는 12/27 에 뺐고, 남은 표식이 제목에 드러나지 않게 읽고 지키기만 한다 */
   ak?: string
-  /** CK-3 · 봇이 제안만 한 줄(`<!-- bot:proposed -->`) — 사람이 [넣기] 하기 전에는 Akiflow 로 안 간다 */
+  /** CK-3 · 봇이 제안만 한 줄(`<!-- bot:proposed -->`) — 사람이 [넣기] 하기 전에는 정식 할 일이 아니다 */
   proposed?: boolean
   /** 제안한 날 — 7일 지나면 제안 칸에서 접는다 */
   proposedAt?: string
@@ -306,6 +313,8 @@ export interface TodoItem {
   /** TD · 중요(`⏫`) · 본문 끝의 `#태그` 들 */
   flag?: boolean
   tags?: string[]
+  /** RP · 반복(`<!-- rep:… -->`) — `core/repeat` 의 규칙 글 */
+  rep?: string
 }
 
 export interface AuthState {

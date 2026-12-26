@@ -4,9 +4,11 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { Remote, Slot } from '../core/calSync'
 import { addDays, type CalEvent, type CalInfo, type TodayData } from '../core/day'
+import { isAkiflowCopy } from '../core/event'
 import { ymd } from '../core/due'
 import { GoogleApi, GogCli, type Body, type RawCal, type Run, type Src } from './gapi'
 import { GcalError, GoogleAuth } from './gauth'
+import { GEvents } from './gevent'
 import { atomicWrite } from './paths'
 
 export { GcalError } from './gauth'
@@ -49,30 +51,36 @@ export function gogBin(): string | null {
 const NONAME = '제목 없는 일정', tidy = (s: string): string => s.replace(/\s+/g, ' ').trim()
 /** 구글의 일정 한 건 → 화면이 쓸 모양. 취소됐거나 내가 거절한 것은 뺀다. 자정을 넘는 일정은 그날 안으로 자른다 */
 export function toCalEvent(raw: unknown, day: string, lock?: (raw: unknown) => string): CalEvent | null {
-  const e = raw as { _cal?: string; htmlLink?: string; id?: string; summary?: string; status?: string; transparency?: string; eventType?: string; start?: { date?: string; dateTime?: string }; end?: { date?: string; dateTime?: string }; attendees?: { self?: boolean; responseStatus?: string }[] }
-  if (!e?.id || e.status === 'cancelled' || e.eventType === 'workingLocation') return null
+  const e = raw as { _cal?: string; htmlLink?: string; id?: string; summary?: string; status?: string; transparency?: string; eventType?: string; start?: { date?: string; dateTime?: string }; end?: { date?: string; dateTime?: string }; recurringEventId?: string; recurrence?: string[]; location?: string; organizer?: { self?: boolean }; attendees?: { self?: boolean; organizer?: boolean; responseStatus?: string }[] }
+  if (!e?.id || e.status === 'cancelled' || e.eventType === 'workingLocation' || isAkiflowCopy((raw as { description?: unknown }).description)) return null
   if (e.attendees?.find((a) => a.self)?.responseStatus === 'declined') return null
   const title = (e.summary ?? '').trim() || NONAME
-  const why = lock?.(raw), free = { ...(e.transparency === 'transparent' ? { free: true } : {}), ...(e._cal ? { cal: e._cal } : {}), ...(why ? { lock: why } : {}), ...(e._cal && /^https:\/\//.test(e.htmlLink ?? '') ? { url: e.htmlLink } : {}) }
+  const why = lock?.(raw), me = e.attendees?.find((a) => a.self), site = (e.location ?? '').trim()
+  const free = { ...(e.recurringEventId || e.recurrence?.length ? { rep: true } : {}), ...(e.attendees?.some((a) => !a.self) ? { guests: true } : {}), ...(me && !me.organizer && !e.organizer?.self ? { asked: true } : {}), ...(site && !/https?:\/\/|온라인|줌|zoom|meet|teams|웨비나|전화/i.test(site) ? { site: true } : {}), ...(e.transparency === 'transparent' ? { free: true } : {}), ...(e._cal ? { cal: e._cal } : {}), ...(why ? { lock: why } : {}), ...(e._cal && /^https:\/\//.test(e.htmlLink ?? '') ? { url: e.htmlLink } : {}) }
   if (e.start?.date) return e.start.date <= day && day < (e.end?.date ?? '9999') ? { id: e.id, title, from: 0, to: 0, allDay: true, ...free } : null
   const a = Date.parse(e.start?.dateTime ?? ''), b = Date.parse(e.end?.dateTime ?? '')
   if (Number.isNaN(a) || Number.isNaN(b)) return null
   const [y, m, d] = day.split('-').map(Number); const d0 = new Date(y, m - 1, d).getTime(), d1 = new Date(y, m - 1, d + 1).getTime()
   if (b < d0 || a >= d1 || (b === d0 && a < d0)) return null
   const mm = (t: number) => { if (t <= d0) return 0; if (t >= d1) return 24 * 60; const x = new Date(t); return x.getHours() * 60 + x.getMinutes() }   // 벽시계의 분 — 서머타임이 바뀌는 날에도 적힌 시각 그대로
-  const from = mm(a); return { id: e.id, title, from, to: Math.max(from, mm(b)), ...free }
+  const from = mm(a); return { id: e.id, title, from, to: Math.max(from, mm(b)), ...free, ...(b === a || a < d0 || b > d1 ? { odd: true } : {}) }
 }
 
-/** 보기만 하는 일정이면 그 까닭 — 고치면 남의 일정까지 바뀌거나, 우리가 다루지 못하는 모양이다. 빈 글이면 고칠 수 있다 */
+type Lockish = { recurringEventId?: string; recurrence?: string[]; attendees?: unknown[]; locked?: boolean; eventType?: string; creator?: { email?: string }; organizer?: { self?: boolean }; start?: { date?: string; dateTime?: string }; end?: { dateTime?: string } }
+/** 여기서 고칠 수 없는 일정이면 그 까닭 — 고치면 남의 일정까지 바뀌거나 우리가 다루지 못한다. 빈 글이면 상세에서 고칠 수 있다 */
 export function lockOf(raw: unknown, role = '', me = ''): string {
-  const e = raw as { recurringEventId?: string; recurrence?: string[]; attendees?: unknown[]; locked?: boolean; eventType?: string; creator?: { email?: string }; organizer?: { self?: boolean }; start?: { date?: string; dateTime?: string }; end?: { dateTime?: string } }
+  const e = raw as Lockish
   if (!/^(owner|writer)$/.test(role)) return '읽기만 되는 캘린더예요'
-  if (e.attendees?.length) return '참석자가 있는 일정이에요'
-  if (e.recurringEventId || e.recurrence?.length) return '반복 일정이에요'
   if (e.eventType && e.eventType !== 'default') return '구글이 만든 일정이에요'
   // `organizer.self` 는 «이 캘린더가 연 일정» 이라는 뜻이라 함께 쓰는 캘린더에서는 남이 만든 것도 참이다 — 만든 이를 따로 견준다. 모르면 잠근다
   if (!e.organizer?.self || !me || e.creator?.email?.toLowerCase() !== me.toLowerCase()) return '다른 사람이 만든 일정이에요'
-  if (e.locked) return '구글에서 잠근 일정이에요'
+  return e.locked ? '구글에서 잠근 일정이에요' : ''
+}
+/** 끌어서 바로 고치기(`edit` · `drop`)에서 빼는 것 — 어디까지 바꿀지, 메일을 보낼지 물어야 하거나 시간표에 한 칸으로 서지 않는다. 상세(`GEvents`)에서는 고친다 */
+export function askFirst(raw: unknown): string {
+  const e = raw as Lockish
+  if (e.attendees?.length) return '참석자가 있는 일정이에요'
+  if (e.recurringEventId || e.recurrence?.length) return '반복 일정이에요'
   if (e.start?.date) return '종일 일정이에요'
   const a = Date.parse(e.start?.dateTime ?? ''), b = Date.parse(e.end?.dateTime ?? ''), d = new Date(a)
   if (b === a) return '길이가 없는 일정이에요'
@@ -104,6 +112,8 @@ export class Gcal {
   private auth: GoogleAuth
   private api: GoogleApi
   private gog: GogCli
+  /** EV · 일정 상세 · 만들기 · 초대 */
+  readonly ev: GEvents
   private cals: RawCal[] = []
   private calsAt = 0
   private bad: string[] = []
@@ -117,6 +127,11 @@ export class Gcal {
     this.file = join(d.dataDir, 'gcal.json')
     try { const r = JSON.parse(readFileSync(this.file, 'utf8')) as Saved; if (r && typeof r === 'object') this.st = { on: r.on === true && typeof r.account === 'string', ...(typeof r.account === 'string' && r.on ? { account: r.account } : {}), ...(r.via === 'google' ? { via: r.via } : {}), ...(r.shown && typeof r.shown === 'object' ? { shown: r.shown } : {}) } } catch { /* 처음 */ }
     this.auth = d.auth ?? new GoogleAuth({ dataDir: d.dataDir }); this.api = new GoogleApi(this.auth); this.gog = new GogCli((a) => this.exec(a), () => this.st.account)
+    this.ev = new GEvents({
+      api: this.api, direct: () => this.direct, me: () => this.st.account, now: () => this.now(), rfc: rfc3339, has: (x) => this.auth.has(x), lock: (raw, role) => lockOf(raw, role, this.st.account), swap: (id, raw) => this.swap(id, raw),
+      cals: async () => { await this.loadCals(); return this.cals }, info: (c) => this.calList().find((x) => x.id === c.id) ?? { name: c.id, color: '#9aa0a6' },
+      reload: () => { this.stale(); this.at = 0; for (const c of this.spans.values()) c.at = 0 }
+    })
     void this.auth.ready.then(() => { if (this.auth.can && !this.st.on) d.changed() })
   }
   private now(): number { return this.d.now?.() ?? Date.now() }
@@ -246,6 +261,11 @@ export class Gcal {
     return c.reading
   }
 
+  /** EV · 여러 날이 바뀐 뒤 — 보고 있는 하루와 기간을 새로 읽고 끝낸다. 들고 있던 것이 아직 새것이면 부르지 않는다 */
+  async settle(day: string, span?: [string, number]): Promise<void> {
+    const c = span && this.spans.get(span.join('|')); await Promise.all([...(this.at ? [] : [this.refresh(day)]), ...(span && !c?.at ? [this.refreshSpan(...span)] : [])])
+  }
+
   // ── 일정 고치기 (GC) ──
   /** 고친 것을 들고 있던 하루 · 한 주에 바로 옮긴다. `raw` 가 없으면 뺀다 */
   private swap(id: string, raw: unknown | null): void {
@@ -260,7 +280,7 @@ export class Gcal {
     await this.loadCals(); const c = this.cals.find((x) => x.id === cal); if (!c) throw new GcalError('gone', '그 캘린더를 찾지 못했어요')
     let raw: unknown; try { raw = await this.api.get(cal, id) } catch (e) { if (e instanceof GcalError && e.kind === 'gone') this.swap(id, null); throw e }
     const r = toRemote(raw); if (!r || r.gone) { this.swap(id, null); throw new GcalError('gone', '구글에서 지운 일정이에요') }
-    const why = lockOf(raw, c.accessRole, this.st.account); if (why) throw new GcalError('lock', `${why} — 구글 캘린더에서 고쳐 주세요`)
+    const why = lockOf(raw, c.accessRole, this.st.account) || askFirst(raw); if (why) throw new GcalError('lock', `${why} — 구글 캘린더에서 고쳐 주세요`)
     if (!this.at0(raw, was)) { this.swap(id, raw); throw new GcalError('stale', '그사이 구글에서 바뀐 일정이에요 — 새로 읽었어요') }
     return (raw as { etag?: string }).etag
   }

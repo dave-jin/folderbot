@@ -4,7 +4,6 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { lostDone, lostMove, lostOf, lostPut, revive } from '../../src/client/lostText'
 import type { Bot } from '../../src/core/types'
-import { emptyLedger, planSync, pullRemote } from '../../src/core/akiflowSync'
 import { ymd } from '../../src/core/due'
 import { readText, splitPast, writeText } from '../../src/core/taskText'
 import { addLine, followItem, moveSection, moveToSection, parseTodo, todoSections } from '../../src/core/todo'
@@ -55,19 +54,6 @@ describe('todo.md — 코드 상자와 자리', () => {
   })
   it('섹션을 안 주면 섹션 없는 자리에 선다', () => { expect(parseTodo(addLine(M, '새', '', 'me')).find((t) => t.title === '새')!.section).toBe(''); expect(parseTodo(addLine('# todo\n\n## 할 일\n- [ ] 가\n\n## 준비\n- [ ] 나\n', '새', '', 'me')).find((t) => t.title === '새')!.section).toBe('할 일') })
   it('같은 제목이 둘이면 뒤엣것에 번호가 붙는다', () => { expect(parseTodo('- [ ] 회의\n- [ ] 회의: 둘째\n- [ ] 다른 일\n').map((t) => t.nth)).toEqual([undefined, 1, undefined]) })
-})
-describe('Akiflow — 태그를 따로 읽어도 저쪽 제목을 안 건드린다', () => {
-  const file = (l: string) => [{ rel: 'a', name: 'a', items: parseTodo(l) }], pair = { rel: 'a', title: '보고 #돈', desc: '', done: false, due: null, bot: false, syncedAt: 1 }, o = { vaultAbs: '/v', now: 2 }
-  const led = (x = {}) => ({ ...emptyLedger(), mode: 'live' as const, scanned: true, startedAt: 1, pairs: { k1: pair }, ...x })
-  it('그대로면 아무것도 안 하고, 이름을 고치면 태그를 달고 간다', () => {
-    expect(planSync(file('- [ ] 보고 #돈 <!-- ak:k1 -->'), led(), o).plan.ops).toEqual([])
-    expect(planSync(file('- [ ] 보고서 #돈 <!-- ak:k1 -->'), led(), o).plan.ops).toMatchObject([{ op: 'update', title: '보고서 #돈' }])
-  })
-  it('처음부터 있던 봇 줄을 새로 올리지 않는다', () => { expect(planSync(file('- [ ] 봇 일 #돈 <!-- bot -->'), led({ pairs: {}, legacy: { a: ['봇 일 #돈'] } }), o).plan.ops).toEqual([]) })
-  it('저쪽에서 고친 제목은 카드 없이 내려온다', () => {
-    const f = file('- [ ] 보고 #돈 <!-- ak:k1 -->'); expect(pullRemote(f, led(), [{ id: 'k1', title: '보고 #돈', done: false }], 3).fixes).toEqual([])
-    const r = pullRemote(f, led(), [{ id: 'k1', title: '최종 보고 #돈', done: false }], 3); expect(r.fixes).toMatchObject([{ kind: 'title', title: '최종 보고' }]); expect(r.ledger.conflicts).toEqual([])
-  })
 })
 
 describe('못 보낸 글', () => {

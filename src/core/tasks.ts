@@ -131,6 +131,13 @@ export function dayOf(d: TasksData, day: string): TodayData {
 }
 /** 일요일부터 이레 — 목업과 같다 */
 export function weekOf(day: string): string[] { const w = new Date(`${day}T12:00`).getDay(); return Array.from({ length: 7 }, (_, i) => addDays(day, i - w)) }
+/** EV · 한 달 보기의 칸들 — 그 달 첫날이 든 주의 일요일부터 마지막 날이 든 주의 토요일까지(28 · 35 · 42) */
+export function monthOf(day: string): string[] {
+  const [y, m] = day.split('-').map(Number), first = `${day.slice(0, 7)}-01`, from = weekOf(first)[0], n = Math.ceil((new Date(`${first}T12:00`).getDay() + new Date(y, m, 0).getDate()) / 7) * 7
+  return Array.from({ length: n }, (_, i) => addDays(from, i))
+}
+/** 다음 달 · 앞 달의 첫날 */
+export function monthStep(day: string, by: 1 | -1): string { const [y, m] = day.split('-').map(Number), t = y * 12 + m - 1 + by; return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, '0')}-01` }
 /** 시간표 머리 — «2026년 12월», 달이 걸치면 «2026년 12월 – 1월» */
 export function spanTitle(days: string[]): string {
   const [y, m] = days[0].split('-').map(Number), [y2, m2] = days[days.length - 1].split('-').map(Number)

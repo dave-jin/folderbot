@@ -1,3 +1,4 @@
+import { TODO_CARD, TODO_EXIT, parseTodoArgs, readOps, resultText, type OpResult } from '../core/todoCli'
 import { existsSync, linkSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
@@ -162,8 +163,30 @@ export async function ask(argv: string[], io: { out: (s: string) => void; err: (
   return code
 }
 
+/** BT · `folderbot todo` — 토큰과 길은 `ask` 와 같다. Folder Bot 이 꺼져 있으면 아무것도 하지 않고 4 로 끝난다 */
+export async function todo(argv: string[], io: { out: (s: string) => void; err: (s: string) => void; stdin?: () => Promise<string> }): Promise<number> {
+  let o: ReturnType<typeof parseTodoArgs>
+  try { o = parseTodoArgs(argv); if (o.stdin) o.ops = readOps(JSON.parse((await io.stdin?.()) ?? '')) } catch (e) { io.err(`${(e as Error).message}\n\n${TODO_CARD}`); return TODO_EXIT.usage }
+  if (o.help) { io.out(TODO_CARD); return TODO_EXIT.ok }
+  const info = readHostInfo(), peer = peerFromVault(info.root, o.as!)
+  let token: string
+  try { token = readTokenEnv(peer?.inbound?.env ?? `~/.config/secrets/folderbot-bridge-${o.as}-in.env`) } catch (e) { io.err(`토큰을 못 읽었어요 — ${(e as Error).message}`); return TODO_EXIT.refused }
+  let r: Response
+  try { r = await fetch(`http://127.0.0.1:${info.port}/api/bridges/${encodeURIComponent(o.as!)}/todo`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: JSON.stringify({ ops: o.ops }), signal: AbortSignal.timeout(30_000) }) }
+  catch (e) { io.err(`Folder Bot 에 못 붙었어요 — 할 일은 그대로예요 · ${(e as Error).message}`); return TODO_EXIT.hostDown }
+  const j = (await r.json().catch(() => ({}))) as { results?: OpResult[]; error?: string }
+  if (r.status !== 200 || !j.results) { io.err(`거절 · ${j.error ?? r.status}`); return TODO_EXIT.refused }
+  if (o.json) io.out(JSON.stringify(j.results)); else j.results.forEach((x, i) => (x.ok ? io.out : io.err)(resultText(o.ops[i], x)))
+  return j.results.every((x) => x.ok) ? TODO_EXIT.ok : TODO_EXIT.some
+}
+
 export async function main(argv: string[]): Promise<void> {
   const cmd = argv[0] ?? 'start'
+  if (cmd === 'todo') {
+    const stdin = async () => { const chunks: Buffer[] = []; for await (const c of process.stdin) chunks.push(c as Buffer); return Buffer.concat(chunks).toString('utf8') }
+    process.exitCode = await todo(argv.slice(1), { out: (s) => process.stdout.write(s + '\n'), err: (s) => process.stderr.write(s + '\n'), stdin })
+    return
+  }
   if (cmd === 'ask') {
     const stdin = async () => { const chunks: Buffer[] = []; for await (const c of process.stdin) chunks.push(c as Buffer); return Buffer.concat(chunks).toString('utf8') }
     process.exitCode = await ask(argv.slice(1), { out: (s) => process.stdout.write(s + '\n'), err: (s) => process.stderr.write(s + '\n'), stdin })

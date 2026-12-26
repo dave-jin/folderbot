@@ -14,6 +14,8 @@ export interface AreaFacts {
   channel?: string
   routine?: string
   delegated?: boolean
+  /** PO · 할 일을 맡은 세션 — 오케스트레이터가 열었어도 채팅 쪽에 선다(자동 정리가 지우면 할 일의 자취가 끊긴다) */
+  task?: string
   /** 사람이 이어받아 채팅으로 옮긴 세션 — 무엇에서 왔든 채팅이다 */
   adopted?: boolean
   /** 갈아탄 옛 채널(BV-2) — 종전에는 `channel` 을 지워 사람 세션처럼 보였다 */
@@ -24,7 +26,7 @@ export interface AreaFacts {
 
 /** 자동화 세션의 종류 — 채팅 세션이면 null */
 export function autoKind(x: AreaFacts): AutoKind | null {
-  if (x.adopted) return null
+  if (x.adopted || x.task) return null
   if (x.comm || x.exComm) return '소통'
   if (x.channel || x.exChannel) return '채널'
   if (x.routine) return '루틴'

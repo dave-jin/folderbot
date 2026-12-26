@@ -20,7 +20,7 @@ import { errText } from './errText'
  * 🔴 **줄 순서는 «만든 시각» 으로 고정한다** — «마지막 활동» 으로 세우면 다른 세션이 일할 때마다 줄이 커서 밑에서 자리를 바꿔
  *    누르는 순간 **다른 세션이 골라졌다**(검사에서 실제로 엉뚱한 세션을 지웠다).
  *
- * 🔴 **CJ · 세션 창(`manage`)** — 홈 «세션» 칸이 연다(2026-10-16 Dave «세션 정리 메뉴를 없애고 여기서» · 기획안 §2-4).
+ * 🔴 **CJ · 세션 창(`manage`)** — 플래너 «세션» 보기의 [세션 정리] 가 연다(PO · 처음엔 홈 «세션» 칸 · 2026-10-16 Dave «세션 정리 메뉴를 없애고 여기서» · 기획안 §2-4).
  *    처음엔 아무것도 골라 두지 않은 **전체 목록**(최근 활동 순)이고, «정리할 만한 것 N 고르기» 를 눌러야 지금처럼 골라진다.
  *    **줄을 누르면 그 세션으로 간다** — 고르기는 왼쪽 체크 칸으로. 지우기·10초 되돌리기·잠긴 줄 보호는 그대로.
  *    ⚠ 최근 활동 순은 **연 순간의 차례로 얼린다** — 위 사고(일하는 세션이 자리를 바꿔 엉뚱한 줄이 눌림)를 다시 내지 않게. 새로 생긴 세션만 맨 위에 붙는다.
@@ -90,7 +90,7 @@ export function Cleanup({ onClose, say, manage = false, go }: { onClose: () => v
   const kindCls = (x: SessionInfo) => ({ 소통: 'k-comm', 채널: 'k-comm', 루틴: 'k-rt', 봇끼리: 'k-bot', 사람: 'k-me' })[sessKind(x)]
 
   const toggleRow = (id: string) => setPick((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n })
-  return <Modal size="l" cls={`clean ${manage ? 'manage' : ''}`} raw title={manage ? '세션' : '세션 정리'} label={manage ? '세션' : '세션 정리'} sub={<>전체 {all.length}개 · 고른 것 {pick.size}개</>} onClose={onClose}>
+  return <Modal size="l" cls={`clean ${manage ? 'manage' : ''}`} raw title="세션 정리" label="세션 정리" sub={<>전체 {all.length}개 · 고른 것 {pick.size}개</>} onClose={onClose}>
     {/* EC · 상태 탭 — 개수는 아래 거름(알약·폴더)을 지난 줄 중에서 센다 */}
     <div className="stabs" role="tablist" aria-label="상태">
       {SESS_TABS.map((t) => <button key={t.k} role="tab" aria-selected={tab === t.k} data-tab={t.k} className={`stab ${tab === t.k ? 'on' : ''} ${t.k === 'wait' && counts.wait ? 'hot' : ''}`} onClick={() => setTab(t.k)}><span>{t.t}</span><span className="c">{counts[t.k]}</span></button>)}

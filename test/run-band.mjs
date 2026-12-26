@@ -62,7 +62,7 @@ try {
   await pg.click('.side.left .lfind input'); await pg.keyboard.type('독서'); await pg.keyboard.press('Escape'); await wait(250)
   const after = await pg.$$eval('.side.left .sb-list .brow', (l) => l.length)
   const closed = (await pg.inputValue('.side.left .lfind input')) === ''
-  out.filter = { before, focused: !!focused, left, goClub: !!goClub, after, closed, ok: before >= 2 && !!focused && left.length === 1 && left[0] === club.id && !!goClub && after === before && closed }
+  out.filter = { before, focused: !!focused, left, goClub: !!goClub, after, closed, ok: before >= 1 && !!focused && left.length === 1 && left[0] === club.id && !!goClub && after === before && closed }
   // ── ③ 할 일 · 파일 돋보기 ──
   await pg.goto(base + `/#bot=${bot.id}&s=${a.id}`); await pg.waitForSelector('.composer .cin', { timeout: 15000 })
   await until(() => pg.$('.tsec'))

@@ -207,7 +207,7 @@ export async function rightPanel({ br, check, port = 7485, shots = '' }) {
       const og = await br.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 })
       try {
         await og.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
-        await og.goto(`${base}/#bot=orch`); await og.waitForSelector('.composer', { timeout: 10000 }); await og.waitForSelector('.panel .ptools', { timeout: 5000 }); await wait(500)
+        await og.goto(`${base}/#bot=orch&full=1`); await og.waitForSelector('.composer', { timeout: 10000 }); await og.waitForSelector('.panel .ptools', { timeout: 5000 }); await wait(500)
         const o = await og.evaluate(() => { const p = document.querySelector('.panel'); return { ttl: p.querySelector('.hdr .ttl')?.textContent, ov: !!p.querySelector('.ovw'), bar: [...p.querySelectorAll('.ptools .tb')].map((b) => (b.textContent ?? '').trim().replace(/\s*\d+$/, '') || b.getAttribute('aria-label')), sech: [...p.querySelectorAll('.sech')].map((e) => (e.querySelector('span')?.textContent ?? '').trim()) } })
         must(o.ttl === '이 볼트에서' && !o.ov && JSON.stringify(o.bar) === JSON.stringify(['루틴']) && o.sech.includes('Inbox'), '오케스트레이터 패널 ' + JSON.stringify(o))
         if (shots) await og.screenshot({ path: join(shots, 'rp-9-오케스트레이터-desktop.png') })

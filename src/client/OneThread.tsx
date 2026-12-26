@@ -3,12 +3,11 @@ import type { ChatItem, PermissionRequest, SessionInfo } from '../core/types'
 import { PHASE_LABEL, orchTaskRows, resolveBot, sendSid, taskPhase, type ReplySum, type TaskPhase, type TaskRow } from '../core/oneThread'
 import { Icon } from './FolderBot'
 import { fmtTime, useStore } from './store'
-import { useEsc } from './esc'
 
 /**
  * 한 줄기 오케스트레이터의 화면 조각 (ON · 2026-12-03 Dave «가안»). 순수 판정은 `core/oneThread.ts`.
  * - `TaskCard` — 대화 안 `bot_send` 한 번 = 카드 하나. 맡긴 세션의 지금 상태 · 걸린 승인은 카드 안에서 바로 답한다 · [열기 ›]
- * - `OrchTasks` — «작업» 목록(데스크톱 오른쪽 패널 · 폰은 `TaskChip` → 시트)
+ * - `OrchTasks` — «작업» 목록(오케스트레이터 화면 전체의 오른쪽 패널)
  * - `ReturnChip` — 카드에서 폴더 봇 세션으로 넘어갔을 때 «‹ 오케스트레이터로»
  */
 type Go = (botId: string, sid?: string) => void
@@ -133,29 +132,6 @@ export function OrchTasks({ fromSid, onPicked, extra }: { fromSid?: string; onPi
     {grp('done', '오늘 끝남', g.done)}
     {extra}
   </div>
-}
-
-/** 폰 · 오케스트레이터 줄기 위의 «작업 N · 기다림 M» 칩 → 바닥 시트 */
-export function TaskChip({ fromSid, extra }: { fromSid?: string; extra?: ReactNode }) {
-  const g = useOrchTasks()
-  const [open, setOpen] = useState(false)
-  return <>
-    <button className={`taskchip glassb ${g.wait.length ? 'has-wait' : ''}`} data-task-chip onClick={() => setOpen(true)}>
-      <Icon n="sub" size={12} /><span>작업 {g.n}</span>{g.wait.length ? <><span className="sepd">·</span><b>기다림 {g.wait.length}</b></> : null}
-    </button>
-    {open ? <TaskSheetOrch fromSid={fromSid} onClose={() => setOpen(false)} extra={extra} /> : null}
-  </>
-}
-function TaskSheetOrch({ fromSid, onClose, extra }: { fromSid?: string; onClose: () => void; extra?: ReactNode }) {
-  useEsc(onClose)
-  return <>
-    <div className="backdrop" onClick={onClose} />
-    <div className="tsheet sesssheet orchsheet" role="dialog" aria-modal="true" aria-label="작업">
-      <div className="grip" />
-      <div className="ssh"><b>작업</b><button className="ib mx" onClick={onClose} title="닫기" aria-label="닫기"><Icon n="x" size={14} /></button></div>
-      <div className="ssb"><OrchTasks fromSid={fromSid} onPicked={onClose} extra={extra} /></div>
-    </div>
-  </>
 }
 
 /** 오케스트레이터 줄기 맨 위 — 앞 주제가 있으면 «‹ 이전 주제 · 이름» 구분선. 누르면 그 주제로 */

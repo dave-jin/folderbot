@@ -50,7 +50,7 @@ try {
   const pg = await br.newPage({ viewport: { width: 1600, height: 900 }, deviceScaleFactor: 1 })
   const errs = []; pg.on('pageerror', (e) => errs.push(e.message))
   await pg.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
-  await pg.goto(base + `/#bot=orch&s=${orchSid}`)
+  await pg.goto(base + `/#bot=orch&full=1&s=${orchSid}`)
   await pg.waitForSelector('.taskcard', { timeout: 15000 }).catch(() => null)
   await until(() => pg.evaluate(() => document.querySelector('.taskcard')?.dataset.phase === 'wait'))
   const d1 = await pg.evaluate(() => {
@@ -83,9 +83,11 @@ try {
   const ret = await until(() => pg.evaluate(() => !!document.querySelector('[data-ret-orch]')))
   if (SHOTS) await pg.screenshot({ path: join(SHOTS, 'one-3-desktop-folderbot.png') })
   await pg.click('[data-ret-orch]')
-  const back = await until(() => pg.evaluate((s) => location.hash.includes('bot=orch') && location.hash.includes(s), orchSid))
+  // PO · 돌아오는 자리는 플래너의 오케스트레이터 칸이다(화면 전체는 볼트 파일·정리 대기가 필요할 때만)
+  const back = await until(() => pg.evaluate(() => /today=1/.test(location.hash) && !!document.querySelector('.planner .taskcard')))
   const retGone = await pg.evaluate(() => !document.querySelector('[data-ret-orch]'))
   out.open = { there, ret, back, retGone, ok: there && ret && back && retGone }
+  await pg.evaluate((s) => { location.hash = `bot=orch&full=1&s=${s}` }, orchSid); await pg.waitForSelector('[data-new-topic]')
   // 압축 경계 → 구분선
   await api(`/sessions/${orchSid}/send`, { text: '/compact' })
   const compactOk = await until(() => pg.evaluate(() => !!document.querySelector('[data-compact-line]')), 8000)
@@ -116,14 +118,17 @@ try {
   await ph.tap('[data-phone-new]')
   const made = await until(async () => (await api(`/bots/${area.id}/sessions`)).length === before + 1)
   out.phonePlus = { ...p1, made, ok: !!p1 && p1.w >= 44 && p1.h >= 44 && p1.right <= 16 && p1.afterName && p1.label === '새 세션' && p1.syncLeft !== false && p1.sw <= p1.vw && made }
-  // 오케스트레이터 — ＋ 는 «새 주제» · «작업» 칩 → 시트
-  await ph.goto(base + `/#bot=orch&s=${orchSid}`); await ph.waitForSelector('[data-task-chip]', { timeout: 10000 }).catch(() => null); await wait(400)
-  const p2 = await ph.evaluate(() => ({ label: document.querySelector('[data-phone-new]')?.getAttribute('aria-label'), chip: document.querySelector('[data-task-chip]')?.textContent ?? '', card: !!document.querySelector('.taskcard'), cardTop: Math.round(document.querySelector('.taskcard')?.getBoundingClientRect().top ?? 0), chipBottom: Math.round(document.querySelector('[data-task-chip]')?.getBoundingClientRect().bottom ?? 0), pinTop: Math.round(document.querySelector('.pinq')?.getBoundingClientRect().top ?? 9999), sum: document.querySelector('[data-task-sum]')?.getAttribute('data-task-sum'), sumR: Math.round(document.querySelector('.tsum')?.getBoundingClientRect().right ?? 0), vw: innerWidth, moreH: Math.round(document.querySelector('[data-task-more]')?.getBoundingClientRect().height ?? 0) }))
+  // PO · 오케스트레이터 — «새 주제» 는 오른쪽 위 ⋯ 안, 폴더가 끝낸 일은 «세션» 탭에 선다(«작업» 칩과 시트는 없어졌다)
+  await ph.goto(base + `/#bot=orch&s=${orchSid}`); await ph.waitForSelector('[data-orch-more]', { timeout: 10000 }).catch(() => null); await wait(400)
+  const p2 = await ph.evaluate(() => { const m = document.querySelector('[data-orch-more]')?.getBoundingClientRect(); return { more: m ? Math.min(m.width, m.height) : 0, hdr: Math.round(document.querySelector('.chat-hdr')?.getBoundingClientRect().bottom ?? 0), chip: !!document.querySelector('[data-task-chip]'), card: !!document.querySelector('.taskcard'), pinTop: Math.round(document.querySelector('.pinq')?.getBoundingClientRect().top ?? 9999), sum: document.querySelector('[data-task-sum]')?.getAttribute('data-task-sum'), sumR: Math.round(document.querySelector('.tsum')?.getBoundingClientRect().right ?? 0), vw: innerWidth, moreH: Math.round(document.querySelector('[data-task-more]')?.getBoundingClientRect().height ?? 0) } })
   if (SHOTS) await ph.screenshot({ path: join(SHOTS, 'one-6-phone-orch.png') })
-  await ph.tap('[data-task-chip]'); await ph.waitForSelector('.orchsheet', { timeout: 4000 }).catch(() => null); await wait(300)
-  const sheet = await ph.evaluate(() => { const s = document.querySelector('.orchsheet'); if (!s) return null; const r = s.getBoundingClientRect(); return { l: Math.round(r.left), r: Math.round(r.right), b: Math.round(r.bottom), vw: innerWidth, vh: innerHeight, done: [...s.querySelectorAll('[data-otg="done"] .otr')].map((x) => Math.round(x.getBoundingClientRect().height)) } })
-  if (SHOTS) await ph.screenshot({ path: join(SHOTS, 'one-7-phone-sheet.png') })
-  out.phoneOrch = { ...p2, sheet, ok: p2.sum === 'llm' && p2.sumR <= p2.vw && p2.moreH >= 36 && p2.label === '새 주제' && p2.pinTop >= p2.chipBottom && /^작업 1/.test(p2.chip) && p2.card && !!sheet && sheet.l >= 0 && sheet.r <= sheet.vw && sheet.b <= sheet.vh + 1 && sheet.done.length >= 1 && sheet.done.every((h) => h >= 44) }
+  await ph.tap('[data-orch-more]'); await ph.waitForSelector('.orch-m', { timeout: 4000 }).catch(() => null); await wait(300)
+  const menu = await ph.evaluate(() => { const e = document.querySelector('.orch-m'); if (!e) return null; const r = e.getBoundingClientRect(); return { l: Math.round(r.left), r: Math.round(r.right), b: Math.round(r.bottom), vw: innerWidth, vh: innerHeight, topic: Math.round(e.querySelector('[data-new-topic]')?.getBoundingClientRect().height ?? 0) } })
+  if (SHOTS) await ph.screenshot({ path: join(SHOTS, 'one-7-phone-menu.png') })
+  await ph.keyboard.press('Escape'); await ph.goto(base + `/#bot=${area.id}&todo=sess`); await ph.waitForSelector('.pl-sess'); await wait(400)
+  await ph.evaluate(() => document.querySelector('.pl-sess .sg-h[aria-expanded="false"]')?.click()); const rowH = await until(() => ph.evaluate((t) => { const e = [...document.querySelectorAll('.pl-sess .sr')].find((x) => x.outerHTML.includes(t)); return e ? Math.round(e.getBoundingClientRect().height) : 0 }, comm))
+  if (SHOTS) await ph.screenshot({ path: join(SHOTS, 'one-8-phone-sessions.png') })
+  out.phoneOrch = { ...p2, menu, rowH, ok: p2.sum === 'llm' && p2.sumR <= p2.vw && p2.moreH >= 36 && p2.more >= 44 && p2.pinTop >= p2.hdr - 1 && !p2.chip && p2.card && !!menu && menu.topic >= 44 && menu.l >= 0 && menu.r <= menu.vw && menu.b <= menu.vh + 1 && !!rowH }
   out.phoneErrs = perrs
   await ctx.close()
 

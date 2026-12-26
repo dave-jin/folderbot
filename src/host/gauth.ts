@@ -15,6 +15,8 @@ import { createServer, type Server } from 'node:http'
 export class GcalError extends Error { constructor(public kind: 'auth' | 'gone' | 'net' | 'stale' | 'lock', msg: string) { super(msg) } }
 
 export const SCOPES = ['https://www.googleapis.com/auth/calendar.calendarlist.readonly', 'https://www.googleapis.com/auth/calendar.events']
+/** EV · 사람을 초대할 때 연락처에서 찾는다 — 허용하지 않아도 캘린더는 이어지고, 그때는 메일 주소로 초대한다 */
+export const PEOPLE_SCOPES = ['https://www.googleapis.com/auth/contacts.readonly', 'https://www.googleapis.com/auth/contacts.other.readonly']
 export const LOGIN_MS = 10 * 60_000
 const TIMEOUT = 25_000
 
@@ -100,7 +102,7 @@ export class GoogleAuth {
     const port = (srv.address() as { port: number }).port, back = `http://127.0.0.1:${port}`
     const timer = setTimeout(() => this.cancel(), LOGIN_MS); timer.unref()
     this.wait = { state, verifier, back, port, until: this.now() + LOGIN_MS, srv, timer, who, done }
-    const q = new URLSearchParams({ client_id: c.id, redirect_uri: back, response_type: 'code', scope: SCOPES.join(' '), code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', state, access_type: 'offline', prompt: hint ? 'consent' : 'consent select_account', ...(hint ? { login_hint: hint } : {}) })
+    const q = new URLSearchParams({ client_id: c.id, redirect_uri: back, response_type: 'code', scope: [...SCOPES, ...PEOPLE_SCOPES].join(' '), code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', state, access_type: 'offline', prompt: hint ? 'consent' : 'consent select_account', ...(hint ? { login_hint: hint } : {}) })
     return { url: `${this.base ? `${this.base}/auth` : 'https://accounts.google.com/o/oauth2/v2/auth'}?${q}`, port, state }
   }
   cancel(): void { const w = this.wait; this.wait = null; if (w) { clearTimeout(w.timer); w.srv.close() } }
@@ -125,9 +127,11 @@ export class GoogleAuth {
     if (this.wait !== w) throw new GcalError('net', '로그인을 그만뒀어요.')
     const n = ++this.turn; this.getting = null; await this.secrets.set('refresh', r.json.refresh_token)
     if (n !== this.turn) throw new GcalError('net', '로그인을 그만뒀어요.')
-    this.keep(access, r.json.expires_in); return who
+    this.keep(access, r.json.expires_in, r.json.scope); return who
   }
-  private keep(t: string, sec: unknown): string { this.at = t; this.exp = this.now() + (Number(sec) || 3600) * 1000; return t }
+  /** 받은 권한 — 짧은 열쇠를 받을 때마다 구글이 알려 준다. 파일에 적지 않는다 */
+  private got: string[] = []
+  private keep(t: string, sec: unknown, scope?: unknown): string { if (typeof scope === 'string') this.got = scope.split(' '); this.at = t; this.exp = this.now() + (Number(sec) || 3600) * 1000; return t }
   private async ask(p: Record<string, string>, path = 'token'): Promise<{ ok: boolean; status: number; json: Record<string, unknown> }> {
     const c = await this.app(); let r: Response
     try { r = await this.fetch(this.base ? `${this.base}/${path}` : `https://oauth2.googleapis.com/${path}`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: c.id, client_secret: c.secret, ...p }).toString(), signal: AbortSignal.timeout(TIMEOUT) }) } catch { throw new GcalError('net', '구글에 닿지 못했어요.') }
@@ -147,11 +151,13 @@ export class GoogleAuth {
     if (r.json.error === 'invalid_grant' || r.json.error === 'invalid_client') throw new GcalError('auth', '구글 로그인이 풀렸어요')
     if (!r.ok || typeof r.json.access_token !== 'string') throw new GcalError('net', `구글이 답하지 않아요(${r.status})`)
     if (typeof r.json.refresh_token === 'string') await this.secrets.set('refresh', r.json.refresh_token)
-    return this.keep(r.json.access_token, r.json.expires_in)
+    return this.keep(r.json.access_token, r.json.expires_in, r.json.scope)
   }
+  /** 이 권한을 받았는가 */
+  async has(scope: string): Promise<boolean> { await this.token(); return this.got.includes(scope) }
   /** 구글에서도 끊고 열쇠를 지운다. 구글에 못 닿아도 이 맥의 열쇠는 지운다 */
   async logout(): Promise<void> {
-    const w = this.wait; this.cancel(); this.turn++; this.getting = null; this.at = ''; this.exp = 0
+    const w = this.wait; this.cancel(); this.turn++; this.getting = null; this.at = ''; this.exp = 0; this.got = []
     const p = (async () => {
       await w?.busy?.catch(() => {}); const key = await this.secrets.get('refresh').catch(() => null)
       await this.secrets.del('refresh').catch(() => {}); if (key) await this.ask({ token: key }, 'revoke').catch(() => {})

@@ -65,6 +65,13 @@ export async function uxuiEight({ br, check, port = 7481, shots = '' }) {
     await wait(600)
     // PL(2026-12-26) — 폴더 현황 창은 폴더 찾기 옆 정렬 메뉴의 마지막 줄이 연다
     const foldersOf = async (p, q) => { await p.click(`${q} .sortb`); await p.waitForSelector('.menu.sortm .lf', { timeout: 3000 }); await wait(250); await p.click('.menu.sortm .lf') }
+    // PO(2026-12-26) — 세션 창은 플래너 «세션» 보기의 [세션 정리] 가 연다(맥 왼쪽 숫자 줄의 «세션» 칸은 없어졌다)
+    const cleanOf = async (p) => {
+      if (!(await p.$('[data-clean]'))) { if (await p.$('.mhome .t-sess')) await p.click('.mhome .t-sess'); else { await p.click('.side.left .td-nav'); await p.click('.pl-v button:has-text("세션")') } }
+      await p.waitForSelector('[data-clean]', { timeout: 6000 }); await wait(250); await p.click('[data-clean]')
+    }
+    // 세션 창은 플래너 위에서 열린다 — 쓰고 나면 보던 폴더의 세션으로 돌아온다(다음 검사가 폴더 화면에서 시작한다)
+    const backHome = async () => { await pg.evaluate((h) => { location.hash = h }, `bot=${bot.id}&s=${s1.id}`); await pg.waitForSelector('.panel .ptools .tb.rt', { timeout: 6000 }); await wait(300) }
     const blur = () => pg.evaluate(() => { const a = document.activeElement; if (a && a !== document.body) a.blur() })
     const gone = async (sel, ms = 1500) => { for (let t = 0; t < ms; t += 50) { if (!(await pg.$(sel))) return true; await wait(50) } return false }
     const esc = async () => { await pg.keyboard.press('Escape'); await wait(120) }
@@ -74,7 +81,7 @@ export async function uxuiEight({ br, check, port = 7481, shots = '' }) {
     await check('U1 창은 ⎋ 로 닫힌다 — 초점이 입력칸 밖이어도', async () => {
       const wins = [
         ['알림', () => pg.click('.side.left .numrow .t-note'), '.modal.nmodal'],
-        ['세션', () => pg.click('.side.left .numrow .t-sess'), '.modal.clean'],
+        ['세션', () => cleanOf(pg), '.modal.clean'],
         ['폴더봇', () => foldersOf(pg, '.side.left .lhead'), '.modal.fsheet'],
         ['설정', () => pg.keyboard.press('Meta+,'), '.modal.setw'],
         ['단축키', () => pg.keyboard.press('Meta+/'), '.modal.keys'],
@@ -90,6 +97,7 @@ export async function uxuiEight({ br, check, port = 7481, shots = '' }) {
         if (!(await gone(sel))) { stuck.push(name); await pg.mouse.click(5, 5); await gone(sel) }
         if (await pg.$('.backdrop')) stuck.push(name + '(어둠막 남음)')
       }
+      await backHome()
       must(!stuck.length, '⎋ 로 안 닫힌 창: ' + stuck.join(' · '))
     })
 
@@ -249,7 +257,7 @@ export async function uxuiEight({ br, check, port = 7481, shots = '' }) {
       ['찾기', () => pg.click('.nav.nsearch'), '.modal.pal.srch', 720, 'noX'],
       ['폴더 선택', () => pg.keyboard.press('Meta+Shift+N'), '.modal.pk', 720],
       ['루틴 편집', () => openRoutineEdit(), '.modal.rted', 720],
-      ['세션', () => pg.click('.side.left .numrow .t-sess'), '.modal.clean', 1080],
+      ['세션', () => cleanOf(pg), '.modal.clean', 1080],
       ['설정', () => pg.keyboard.press('Meta+,'), '.modal.setw', 1080],
       ['루틴', () => pg.click('.side.left .numrow .t-rt'), '.modal.rt', 1080],
       ['상황판', () => pg.click('.side.left .cx-line'), '.modal.cx', 1080]
@@ -273,6 +281,7 @@ export async function uxuiEight({ br, check, port = 7481, shots = '' }) {
         if (!(await gone(sel))) { bad.push(`${name}: ✕ 로 안 닫힌다`); await esc(); await gone(sel) }
         if (await pg.$('.backdrop')) bad.push(name + ': 어둠막이 남았다')
       }
+      await backHome()
       must(!bad.length, bad.join(' · '))
     })
 
@@ -328,7 +337,7 @@ export async function uxuiEight({ br, check, port = 7481, shots = '' }) {
       await segOf('알림', () => pg.click('.side.left .numrow .t-note'), '.modal.nmodal', '.modal-bar .seg', 2)
       await segOf('폴더선택', () => pg.keyboard.press('Meta+Shift+N'), '.modal.pk', '.fl .seg', 3)
       // 세션 창의 체크
-      await pg.click('.side.left .numrow .t-sess'); await pg.waitForSelector('.modal.clean', { timeout: 3000 }); await wait(300)
+      await cleanOf(pg); await pg.waitForSelector('.modal.clean', { timeout: 3000 }); await wait(300)
       const ck = await pg.evaluate(() => [...document.querySelectorAll('.modal.clean input[type=checkbox]')].slice(0, 3).map((c) => { const st = getComputedStyle(c); return { w: st.width, h: st.height, r: st.borderTopLeftRadius, ap: st.appearance || st.webkitAppearance, cls: c.className } }))
       if (!ck.length || ck.some((c) => c.w !== '16px' || c.h !== '16px' || c.r !== '4px' || c.ap !== 'none')) bad.push('세션 창의 체크가 네모 16 · 둥글기 4 가 아니다 ' + JSON.stringify(ck[0] ?? null))
       if (shots) await pg.screenshot({ path: join(shots, 'parts2-세션-desktop.png') })
@@ -350,6 +359,7 @@ export async function uxuiEight({ br, check, port = 7481, shots = '' }) {
       await pg.keyboard.press('Meta+,'); await pg.waitForSelector('.modal.setw', { timeout: 3000 }); await wait(300)
       if (shots) await pg.screenshot({ path: join(shots, 'parts2-설정-desktop.png') })
       await blur(); await esc(); await gone('.modal.setw')
+      await backHome()
       must(!bad.length, bad.join(' · '))
     })
 
@@ -420,8 +430,8 @@ export async function uxuiEight({ br, check, port = 7481, shots = '' }) {
         // 왼쪽 목록 A안(2026-11-14) — 폰 홈의 네 칸(`.mhome .mcards`)은 바닥 숫자 줄(`.mhome .numrow`)이 됐고, 폴더 현황 창은 정렬 메뉴가 연다
         await p2.goto(base + '/'); await p2.waitForSelector('.mhome .numrow .t-note', { timeout: 10000 }); await wait(400)
         // DY(2026-12-21) — 폰의 «할 일» 칸은 창이 아니라 «오늘» 화면이 됐다. 그 화면은 `test/today.mjs` 가 잰다
-        for (const [name, tile, sel] of [['알림', '.numrow .t-note', '.modal.nmodal'], ['세션', '.numrow .t-sess', '.modal.clean'], ['폴더봇', '.mfbar', '.modal.fsheet']]) {
-          if (tile === '.mfbar') await foldersOf(p2, '.mhome .mfbar'); else await p2.click('.mhome ' + tile)
+        for (const [name, tile, sel] of [['알림', '.numrow .t-note', '.modal.nmodal'], ['폴더봇', '.mfbar', '.modal.fsheet'], ['세션', '.numrow .t-sess', '.modal.clean']]) {
+          if (tile === '.mfbar') await foldersOf(p2, '.mhome .mfbar'); else if (tile === '.numrow .t-sess') await cleanOf(p2); else await p2.click('.mhome ' + tile)
           try { await p2.waitForSelector(sel, { timeout: 4000 }) } catch { badp.push(`${name}: 창이 안 열렸다`); continue }
           await wait(350)
           const g = await p2.evaluate((q) => {

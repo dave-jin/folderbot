@@ -58,7 +58,7 @@ export function fixLine(s: string): string {
   return `${m[0]}${a.text}${rest ? `${gap}${rest}` : ''}${metaTail(meta)}`
 }
 /** 밖으로 나가는 글 — 숨은 주석은 떼고 사람이 읽는 날짜는 남긴다 */
-export const stripTails = (md: string): string => md.split('\n').map((l) => (tailAt(l) || ID.test(l) ? l.replace(/\s*<!--\s*(?:t|at|gcal|ak|note|bot(?::proposed)?|someday)\b[^>]*-->/g, '') : l)).join('\n')
+export const stripTails = (md: string): string => md.split('\n').map((l) => (tailAt(l) || ID.test(l) ? l.replace(/\s*<!--\s*(?:t|at|gcal|ak|note|rep|bot(?::proposed)?|someday)\b[^>]*-->/g, '') : l)).join('\n')
 
 /** 이 문서의 할 일 — 번호가 붙고 글이 있는 줄. 코드 상자 안은 뺀다 */
 export function docItems(md: string): TodoItem[] {

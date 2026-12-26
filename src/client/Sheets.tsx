@@ -6,7 +6,7 @@ import { notePlain } from '../core/mdPlain'
 import { retryOn } from '../core/routineRetry'
 import { api, pushWhyText, setToken, subscribePush, type PushWhy } from './api'
 import { FolderBot, Icon, Mid } from './FolderBot'
-import { Modal, ModalX, Seg } from './Modal'
+import { Modal, ModalX, Seg, TopLayer } from './Modal'
 import { hitRange, rank } from '../core/search'
 import { WHEN_EXAMPLES, describeCron, formatNext, nextRunOf, onceAt, parseWhen } from '../core/when'
 import { candidatePaths } from '../core/paths'
@@ -638,7 +638,7 @@ export function AskHost() {
  */
 let confSet: ((c: Conf | null) => void) | null = null
 let confResolve: ((v: boolean) => void) | null = null
-interface Conf { title: string; body: string; ok: string; remember?: string; /** 지우는 일 — 빨간 테두리 단추 · ⏎ 를 묶지 않는다 */ danger?: boolean }
+interface Conf { title: string; body: string; ok: string; /** «취소» 대신 쓸 말 */ cancel?: string; remember?: string; /** 지우는 일 — 빨간 테두리 단추 · ⏎ 를 묶지 않는다 */ danger?: boolean }
 export function askConfirm(c: Conf): Promise<boolean> {
   if (c.remember) { try { if (localStorage.getItem(c.remember) === '0') return Promise.resolve(true) } catch { /* */ } }
   return new Promise((res) => { confResolve?.(false); confResolve = res; if (confSet) confSet(c); else { confResolve = null; res(window.confirm(`${c.title}\n\n${c.body}`)) } })
@@ -652,16 +652,16 @@ export function ConfirmHost() {
     if (v && skip && c.remember) { try { localStorage.setItem(c.remember, '0') } catch { /* */ } }
     setC(null); const r = confResolve; confResolve = null; r?.(v)
   }
-  return <>
+  return <TopLayer>
     <div className="backdrop" onClick={() => done(false)} />
     <div className="modal conf" style={{ width: 'min(520px,calc(100% - 24px))' }}>
       <div className="modal-h"><div className="t"><b>{c.title}</b></div><button className="ib" onClick={() => done(false)} aria-label="닫기" title="닫기 ⎋"><Icon n="x" size={13} /></button></div>
       <div className="modal-b" style={{ padding: '2px 22px 6px' }}><p className="cbody">{c.body}</p>
         {c.remember ? <label className="cskip"><input type="checkbox" className="chk" checked={skip} onChange={(e) => setSkip(e.target.checked)} /><span>다시 묻지 않기</span></label> : null}
       </div>
-      <div className="modal-f"><span className="sp" /><button className="btn" data-conf="cancel" autoFocus={!!c.danger} onClick={() => done(false)}>취소</button><button className={c.danger ? 'btn danger' : 'btn primary'} data-conf="ok" autoFocus={!c.danger} onClick={() => done(true)}>{c.ok}</button></div>
+      <div className="modal-f"><span className="sp" /><button className="btn" data-conf="cancel" autoFocus={!!c.danger} onClick={() => done(false)}>{c.cancel ?? '취소'}</button><button className={c.danger ? 'btn danger' : 'btn primary'} data-conf="ok" autoFocus={!c.danger} onClick={() => done(true)}>{c.ok}</button></div>
     </div>
-  </>
+  </TopLayer>
 }
 
 /**

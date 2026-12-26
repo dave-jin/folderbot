@@ -68,7 +68,7 @@ try {
   await pg.click('button.mac-sw'); await pg.waitForSelector('.macpop'); await wait(150)
   same('맥 바꾸기', await pg.$$eval('.macpop .mact', (l) => l.map((b) => b.textContent.trim())), ['맥 추가 · 관리…'])
   await pg.click('.macpop .mact'); same('맥 추가 · 관리 → 관리 창', await pg.evaluate(() => window.__managed), 1)
-  await pg.evaluate(() => { location.hash = 'bot=orch' }); await wait(900)
+  await pg.evaluate(() => { location.hash = 'bot=orch&full=1' }); await wait(900)
   same('오케스트레이터 ⋯ — 안 읽은 것이 없으면 없다', await pg.$$eval('.panel .ptools .tb.more', (l) => l.length), 0)
   await pg.click('.composer .cin'); await pg.click('.cbar button[title="첨부"]'); await pg.waitForSelector('.cpop.plus'); await wait(150)
   same('오케스트레이터 +', await plus(pg), ['파일 올리기', '볼트에서 고르기'])

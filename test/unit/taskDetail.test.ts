@@ -103,7 +103,7 @@ describe('상세 편집 — 폴더 옮기기', () => {
     const d = det('강의안', 'b'); expect(d).toMatchObject({ body: '하나\n둘', flag: true, tags: ['강의'], links: [{ url: 'https://a.kr' }] }); expect(d.files.map((f) => [f.rel.replace(/\/[a-z0-9]+-/, '/'), !!f.gone])).toEqual([['todo.assets/1.png', false], ['../../1. Projects/강의/계획.pdf', false]]); expect(readdirSync(join(root, A, 'todo.assets/notes'))).toEqual([]); expect(readdirSync(join(root, A, 'todo.assets')).filter((x) => x.endsWith('.png'))).toEqual([])
     day.assign(L('강의안'), '강의안', 'a', 'b', '준비'); expect(det('강의안', 'a')).toMatchObject({ section: '준비' }); expect(det('강의안', 'a').files[1].rel).toBe('계획.pdf')
   })
-  it('인박스로도 간다', () => { day.save('a', L('자료'), '자료', { body: '하나\n둘' }); day.assign(L('자료'), '자료', 'inbox', 'a'); expect(det('자료', 'inbox')).toMatchObject({ body: '하나\n둘', base: '0. Inbox' }) })
+  it('인박스로도 간다', () => { day.save('a', L('자료'), '자료', { body: '하나\n둘' }); day.assign(L('자료'), '자료', 'inbox', 'a'); expect(det('자료', 'inbox')).toMatchObject({ body: '하나\n둘', base: '' }) })
 })
 describe('섹션 고치기와 되돌리기', () => {
   it('할 일을 섹션으로 옮기고 통째로 되돌린다', () => { const was = md(A), k = day.toSection('a', L('강의안'), '강의안', '준비'); expect(one('강의안').section).toBe('준비'); day.restore(k); expect(md(A)).toBe(was) })

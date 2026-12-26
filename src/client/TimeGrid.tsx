@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from './FolderBot'
 import { Float, anchorOf, type Anchor } from './Float'
+import { TaskDot } from './TaskSess'
 import { useStore } from './store'
-import { Modal } from './Modal'
-import { Dot, EventCard, canEdit, editEvent, slotOf, tint, type EvTo } from './GCal'
+import { Dot, canEdit, editEvent, mustAsk, slotOf, tint, type EvTo } from './GCal'
+import type { EvCtl, Make } from './EventEdit'
 import { CAL_TEXT, Cs, SlotCtl, keyOf, minText, whenText, type Acts } from './dayParts'
 import { plainTitle } from '../core/docTodo'
 import { WHOLE, clashOf, hm, layoutCols, looseOf, snap, timedOf, type CalEvent, type DayTodo, type Span } from '../core/day'
@@ -15,7 +16,7 @@ import { WHOLE, clashOf, hm, layoutCols, looseOf, snap, timedOf, type CalEvent, 
  * - 늘 0시부터 24시. 제 스크롤 칸을 가져 창 아래까지 닿고, 간격을 아무리 줄여도 하루가 칸 높이보다 짧아지지 않는다(아래가 비지 않는다).
  * - 간격: [−][＋] · ⌘(또는 ctrl)+휠 · 트랙패드 벌리기. 기기마다 기억한다. 바꿀 때 보던 시각은 제자리에 있다.
  * - 칸: 왼쪽 네모로 끝내고, 끌어서 옮기고, 아래 가장자리를 끌어 길이를 바꾼다. 폰은 길게 눌러 옮긴다. 모두 칸을 누르면 나오는 단추로도 된다.
- * - 빈 자리를 두 번 누르면 그 시각에 바로 적는다.
+ * - 맥에서 빈 자리를 누르면 한 시간, 끌면 끈 만큼 새 칸이 서고 그 옆에 만드는 창이 뜬다(`EventEdit`). 폰은 ＋ 단추다.
  */
 const PAD = 12            // 0:00 과 24:00 글자가 안 잘리게 위아래로 두는 자리
 const STEP = 15
@@ -93,8 +94,8 @@ export interface TimeGridP {
   menu: boolean
   /** 이 폴더의 화면이면 그 폴더 — 다른 폴더의 일은 한 발 물러나 보인다 */
   mine?: string
-  /** 일정을 눌렀을 때 그 자리에 작은 설명 — «고른 일» 칸이 없는 화면 */
-  evPop?: boolean
+  /** EV · 일정을 만들고 고치는 창 — 누른 일정과 만들려는 칸을 넘긴다 */
+  ev: EvCtl
   /** 요일 머리 — 한 주일 때 */
   head?: boolean
   onDay?: (day: string) => void
@@ -102,8 +103,8 @@ export interface TimeGridP {
   onOpen?: (key: string) => void
   /** PL · 여러 개를 끌어 놓았다 — 그 시각부터 차례로 */
   onMany?: (l: DayTodo[], day: string, at: number) => void
-  /** 빈 자리에 적기 */
-  onAdd?: (text: string, day: string, at: number) => void
+  /** 맥 — 빈 자리를 누르거나 끌었다 */
+  onMake?: (a: Acts, m: Make) => void
 }
 export function TimeGrid(p: TimeGridP) {
   const { days, gap, phone, near } = p; const sc = useRef<HTMLDivElement>(null); const [h, setH] = useState(0)
@@ -138,10 +139,9 @@ export function TimeGrid(p: TimeGridP) {
   const show = (g: Ghost | null) => setGhost((o) => (o && g && o.col === g.col && o.at === g.at ? o : g))
   const put = (g: Ghost | null) => { const t = drag.cur?.t, v = drag.ev, a = g && days.find((d) => colOf(d) === g.col); drag.cur = null; drag.ev = null; setGhost(null); if (!a || !g) return; if (t && p.onMany && (drag.many?.length ?? 0) > 1) { p.onMany(drag.many!, g.day, g.at); return } if (t) { if (!(t.sched === g.day && t.at === g.at)) void a.place(t, g.at) } else if (v) void sendEv(a, v.e, v.day, { ...slotOf(v.e, v.day), day: g.day, at: g.at }) }
   // GC · 구글 일정 — 옮기거나 늘리면 보내는 동안 새 자리에 흐리게 서 있고, 거절되면 제자리로 돌아온다
-  const [going, setGoing] = useState<Going | null>(null), [card, setCard] = useState<{ at: Anchor; id: string; col: string; by: HTMLElement } | null>(null)
-  const sendEv = async (a: Acts, e: CalEvent, day: string, to: EvTo) => { const was = slotOf(e, day); if (to.day === was.day && to.at === was.at && to.min === was.min) return; setCard(null); const g = { ...to, id: e.id }; setGoing(g); await editEvent(a.c, e, was, to, a.today); setGoing((x) => (x === g ? null : x)) }
-  const ca = card ? days.find((a) => colOf(a) === card.col) : undefined, ce = ca?.d.cal.events.find((e) => e.id === card!.id)
-  const onEv = p.evPop ? (a: Acts, e: CalEvent, el: HTMLElement) => { const b = el.getBoundingClientRect(); setCard({ at: { x: b.right + 308 > window.innerWidth ? Math.max(8, b.left - 308) : b.right + 8, y: b.top }, id: e.id, col: colOf(a), by: el }) } : undefined
+  const [sent, setSent] = useState<Going | null>(null), going = sent ?? p.ev.going
+  const sendEv = async (a: Acts, e: CalEvent, day: string, to: EvTo) => { const was = slotOf(e, day); if (to.day === was.day && to.at === was.at && to.min === was.min) return; if (mustAsk(e)) { p.ev.show(a, { k: 'ev', e, day, to: { day: to.day, at: to.at, min: to.min } }); return } const g = { ...to, id: e.id }; setSent(g); await editEvent(a.c, e, was, to, a.today); setSent((x) => (x === g ? null : x)) }
+  const onEv: OnEv = (a, e, el) => p.ev.show(a, { k: 'ev', e, day: a.d.day }, el)
   const fg = useRef<Ghost | null>(null)
   useEffect(() => {
     if (!phone || near) return
@@ -159,12 +159,11 @@ export function TimeGrid(p: TimeGridP) {
     {ppm * 60 >= 72 ? hours.slice(0, -1).map((m) => <div key={`h${m}`} className="hf" style={{ top: y(m + 30) }} />) : null}
     {showNow ? <div className="nwt" style={{ top: y(now) }}>{hm(now)}</div> : null}
     <div className="tg-cols">{days.map((a) => <DayCol key={colOf(a)} a={a} p={p} win={win} ppm={ppm} ghost={ghost?.col === colOf(a) ? ghost : null} end={() => setGhost(null)} going={going} sendEv={sendEv} onEv={onEv} />)}</div>
-    {ca && ce ? phone ? <Modal size="s" cls="td-sheet" title="구글 일정" onClose={() => setCard(null)}><EventCard key={evKey(ce)} a={ca} e={ce} after={() => setCard(null)} /></Modal> : <Float at={card!.at} by={card!.by} onClose={() => setCard(null)} className="menu td-pop" width={300}><EventCard key={evKey(ce)} a={ca} e={ce} after={() => setCard(null)} /></Float> : null}
   </div>
   if (near) return inner
   return <div className="tg">
     {days[0]?.col ? <div className="tg-h cals"><span className="tg-g" />{days.map((a) => <span key={a.col!.id} className="c" title={a.col!.name}>{a.col!.info ? <Dot c={a.col!.info} /> : null}<span className="el">{a.col!.name}</span></span>)}</div> : p.head ? <div className="tg-h"><span className="tg-g" />{days.map((a) => { const [, , dd] = a.d.day.split('-'); const w = new Date(`${a.d.day}T12:00`).getDay(); return <button key={a.d.day} className={`${a.d.day === a.today ? 'now' : ''} ${w === 0 || w === 6 ? 'end' : ''}`} onClick={() => p.onDay?.(a.d.day)} title="이날만 보기">{'일월화수목금토'[w]}<b>{Number(dd)}</b></button> })}</div> : null}
-    <AllDay days={days} head={!!p.head} onOpen={p.onOpen} onEv={onEv} />
+    <AllDay days={days} head={!!p.head} onOpen={p.onOpen} onEv={onEv} draft={p.ev.draft} />
     <div ref={sc} className="tg-sc" onScroll={(e) => { if (was.current) mid.current = (e.currentTarget.scrollTop + h / 2 - PAD) / was.current }}>{inner}</div>
   </div>
 }
@@ -173,28 +172,30 @@ export function TimeGrid(p: TimeGridP) {
 type OnEv = (a: Acts, e: CalEvent, el: HTMLElement) => void
 /** 이 열에 서는 일정 — 캘린더별 보기면 그 캘린더의 것만. 어느 캘린더인지 모르는 것은 첫 열에 */
 const evsOf = (a: Acts): CalEvent[] => { const k = a.col; return k ? a.d.cal.events.filter((e) => (k.mine ? !e.cal || e.cal === k.id : e.cal === k.id)) : a.d.cal.events }
-const evKey = (e: CalEvent) => `${e.id}|${e.title}|${e.from}|${e.to}`
-function AllDay({ days, head, onOpen, onEv }: { days: Acts[]; head: boolean; onOpen?: (key: string) => void; onEv?: OnEv }) {
-  if (!head && !days.some((a) => evsOf(a).some((e) => e.allDay))) return null
-  return <div className="tg-ad"><span className="tg-g">종일</span>{days.map((a) => <AllCell key={colOf(a)} a={a} head={head} onOpen={onOpen} onEv={onEv} />)}</div>
+/** 만들려는 칸이 이 열에 서나 — 캘린더별 보기면 누른 캘린더의 열 */
+const drafts = (a: Acts, m: Make | null): m is Make => !!m && m.day === a.d.day && (!a.col || (m.cal ? a.col.id === m.cal : a.col.mine))
+function AllDay({ days, head, onOpen, onEv, draft }: { days: Acts[]; head: boolean; onOpen?: (key: string) => void; onEv: OnEv; draft: Make | null }) {
+  if (!head && !draft?.allDay && !days.some((a) => evsOf(a).some((e) => e.allDay))) return null
+  return <div className="tg-ad"><span className="tg-g">종일</span>{days.map((a) => <AllCell key={colOf(a)} a={a} head={head} onOpen={onOpen} onEv={onEv} draft={draft?.allDay && drafts(a, draft) ? draft : null} />)}</div>
 }
 const PEEK = 3
-function AllCell({ a, head, onOpen, onEv }: { a: Acts; head: boolean; onOpen?: (key: string) => void; onEv?: OnEv }) {
+function AllCell({ a, head, onOpen, onEv, draft }: { a: Acts; head: boolean; onOpen?: (key: string) => void; onEv: OnEv; draft: Make | null }) {
   const dr = useDrop((t) => { if (!(t.sched === a.d.day && t.at === undefined)) a.toDay(t) }, () => a.d.day >= a.today); const [all, setAll] = useState(false)
   const ev = evsOf(a).filter((e) => e.allDay), todo = head ? looseOf(a.d.todos).filter((t) => !t.done) : [], n = ev.length + todo.length, room = all || n <= PEEK ? n : PEEK - 1
   return <div className={`cell ${dr.over ? 'over' : ''}`} data-day={a.d.day} {...dr.props}>
-    {ev.slice(0, room).map((e) => <button key={e.id} className="ev el" style={tint(a.d.cal.cals?.find((c) => c.id === e.cal))} onClick={(x) => { a.c.setSel(`e:${e.id}`); onEv?.(a, e, x.currentTarget) }} title={e.title}>{e.title}</button>)}
+    {ev.slice(0, room).map((e) => <button key={e.id} className="ev el" style={tint(a.d.cal.cals?.find((c) => c.id === e.cal))} onClick={(x) => { a.c.setSel(`e:${e.id}`); onEv(a, e, x.currentTarget) }} title={e.title}>{e.title}</button>)}
     {todo.slice(0, Math.max(0, room - ev.length)).map((t) => <button key={keyOf(t)} className={`el ${a.c.sel === keyOf(t) ? 'on' : ''}`} onClick={() => { a.c.setSel(keyOf(t)); onOpen?.(keyOf(t)) }} title={`${t.title} · ${t.folder}`} {...dragProps(t)}>{plainTitle(t.title)}</button>)}
+    {draft ? <span className="draft el">{draft.title || '새 일정'}</span> : null}
     {n > PEEK ? <button className="mo" onClick={() => setAll(!all)}>{all ? '접기' : `+${n - room}`}</button> : null}
   </div>
 }
 
-function DayCol({ a, p, win, ppm, ghost, end, going, sendEv, onEv }: { a: Acts; p: TimeGridP; win: Span; ppm: number; ghost: Ghost | null; end: () => void; going: Going | null; sendEv: (a: Acts, e: CalEvent, day: string, to: EvTo) => Promise<void>; onEv?: OnEv }) {
+function DayCol({ a, p, win, ppm, ghost, end, going, sendEv, onEv }: { a: Acts; p: TimeGridP; win: Span; ppm: number; ghost: Ghost | null; end: () => void; going: Going | null; sendEv: (a: Acts, e: CalEvent, day: string, to: EvTo) => Promise<void>; onEv: OnEv }) {
   const { s } = useStore(), dye = (id: string) => tint(s.bots.find((b) => b.id === id)), calOf = (e: CalEvent) => d.cal.cals?.find((x) => x.id === e.cal)
-  const { d, c } = a; const { phone } = p, many = p.days.length > 1, minPx = phone ? 44 : 20
+  const { d, c } = a; const { phone } = p, many = p.days.length > 1, minPx = phone ? (many && !a.col ? 28 : 44) : 20
   const [pop, setPop] = useState<{ at: Anchor; items: Cell[] } | null>(null)
   const [menu, setMenu] = useState<{ at: Anchor; key: string; by: HTMLElement } | null>(null); const mt = menu ? d.todos.find((t) => keyOf(t) === menu.key && t.at !== undefined && !t.done) : undefined
-  const [draft, setDraft] = useState<number | null>(null)
+  const draft = p.ev.draft && !p.ev.draft.allDay && drafts(a, p.ev.draft) ? p.ev.draft : null, [pull, setPull] = useState<{ at: number; min: number } | null>(null)
   // 길이 끌기 — 놓을 때 한 번만 보낸다. 고친 자료가 오면 끌던 값을 버린다
   const [rz, setRz] = useState<{ key: string; min: number } | null>(null), rzOn = useRef(false); useEffect(() => { if (!rzOn.current) setRz(null) }, [d])
   const minOf = (t: DayTodo) => (rz?.key === keyOf(t) ? rz.min : t.min)
@@ -209,7 +210,7 @@ function DayCol({ a, p, win, ppm, ghost, end, going, sendEv, onEv }: { a: Acts; 
   const open = (x: Cell, el?: HTMLElement) => {
     c.setSel(x.k === 't' ? keyOf(x.t) : `e:${x.e.id}`); if (!el) return
     const b = el.getBoundingClientRect(), at = { x: b.right + 292 > window.innerWidth ? Math.max(8, b.left - 292) : b.right + 8, y: b.top }
-    if (x.k === 'e') onEv?.(a, x.e, el); else if (p.menu && !x.t.done) setMenu({ at, key: keyOf(x.t), by: el }); else p.onOpen?.(keyOf(x.t))
+    if (x.k === 'e') onEv(a, x.e, el); else if (p.menu && !x.t.done) setMenu({ at, key: keyOf(x.t), by: el }); else p.onOpen?.(keyOf(x.t))
   }
   const grip = (e: React.PointerEvent, t: { at?: number; min: number }, key: string, send: (min: number) => void, max = 600) => {
     if (e.button !== 0) return; e.preventDefault(); e.stopPropagation(); const el = e.currentTarget as HTMLElement, y0 = e.clientY, min0 = t.min; let min = min0, far = false; rzOn.current = true; el.setPointerCapture(e.pointerId)
@@ -218,17 +219,25 @@ function DayCol({ a, p, win, ppm, ghost, end, going, sendEv, onEv }: { a: Acts; 
     const up = (ev: PointerEvent) => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); rzOn.current = false; if (ev.type === 'pointerup' && min !== min0) send(min); else setRz(null) }
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up)   // 칸이 사라져도 놓은 것은 받는다
   }
-  const past = d.day < a.today
+  /** EV · 빈 자리 — 누르면 그 반 시간부터 한 시간, 끌면 끈 만큼. 떠 있는 창을 닫으려고 누른 것이면 만들지 않는다 */
+  const press = (e: React.PointerEvent) => {
+    if (e.target !== e.currentTarget || e.button !== 0 || phone || !p.onMake || document.querySelector('.menu, .ev-float, .tkd, .backdrop')) return
+    const top = e.currentTarget.getBoundingClientRect().top, m = (v: number) => Math.max(win.from, Math.min(win.to, (v - top - PAD) / ppm + win.from)), y0 = e.clientY; let got: { at: number; min: number } | null = null
+    const move = (v: PointerEvent) => { if (!got && Math.abs(v.clientY - y0) < 6) return; const p0 = m(y0), p1 = m(v.clientY), at = Math.floor(Math.min(p0, p1) / STEP) * STEP; got = { at, min: Math.max(STEP, Math.ceil(Math.max(p0, p1) / STEP) * STEP - at) }; setPull(got) }
+    const up = (v: PointerEvent) => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); setPull(null); if (v.type !== 'pointerup') return; const at = Math.min(DAY - 60, Math.floor(m(y0) / 30) * 30), x = got ?? { at, min: 60 }; p.onMake!(a, { day: d.day, ...x, ...(a.col && !a.col.mine ? { cal: a.col.id } : {}) }) }
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up)
+  }
+  const fresh = pull ?? draft
   return <div className={`tg-col ${d.day === a.today ? 'now' : ''}`} data-day={d.day} data-col={a.col?.id}
-    onDoubleClick={(e) => { if (e.target !== e.currentTarget || !p.onAdd || past || phone || (a.col && !a.col.mine)) return; setDraft(Math.max(win.from, Math.min(win.to - 30, Math.floor(((e.clientY - e.currentTarget.getBoundingClientRect().top - PAD) / ppm + win.from) / STEP) * STEP))) }}>
+    onPointerDown={press}>
     {placed.map((q) => {
       const x = q.item, key = x.k === 'e' ? `e:${x.e.id}` : keyOf(x.t), px = Math.max(minPx, (q.to - q.from) * ppm), size = `${px >= (phone ? 52 : 38) ? 'tall' : ''} ${px >= (phone ? 76 : 58) ? 'xl' : ''}`, style = pos(q.from, q.to, q.col, q.cols)
       if (x.k === 'e') {
         const v = x.e, cal = calOf(v), can = canEdit(v, d.cal), sent = going?.id === v.id, at = { at: v.from, min: v.to - v.from }
         return <div key={key} data-kind="e" className={`blk ev ${cal ? 'tint' : ''} ${c.sel === key ? 'on' : ''} ${sent ? 'sent' : ''} ${size}`} style={{ ...style, ...tint(cal) }} title={`${v.title} · ${hm(v.from)}–${hm(x.to)} · ${cal?.name ?? '구글'}${v.lock ? ` · ${v.lock}` : ''}`}
           draggable={can && !phone && !sent} onDragStart={(e) => { if (rzOn.current) { e.preventDefault(); return } drag.ev = { e: v, day: d.day, off: e.clientY - e.currentTarget.getBoundingClientRect().top }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', v.title) }} onDragEnd={() => { drag.ev = null; end() }}
-          onTouchStart={can && phone && !p.near && !sent ? (e) => hold(e, v, { e: v, day: d.day }) : undefined}>
-          <button className="bb" onClick={(e) => open(x, e.currentTarget.parentElement!)}><span className="el">{v.title}</span><span className="s el">{hm(v.from)}–{hm(x.to)}</span></button>
+          onTouchStart={can && phone && !p.near && !sent && !(many && !a.col) ? (e) => hold(e, v, { e: v, day: d.day }) : undefined}>
+          <button className="bb" onClick={(e) => open(x, e.currentTarget.parentElement!)}><span className="el">{v.title}{v.rep ? <Icon n="loop" size={12} /> : null}</span><span className="s el">{hm(v.from)}–{hm(x.to)}</span></button>
           {can && !phone && !sent ? <i className="rz" onPointerDown={(e) => grip(e, at, key, (min) => void sendEv(a, v, d.day, { ...slotOf(v, d.day), min }).then(() => setRz(null)), DAY)} title="끌어서 길이 바꾸기" /> : null}
         </div>
       }
@@ -236,15 +245,16 @@ function DayCol({ a, p, win, ppm, ghost, end, going, sendEv, onEv }: { a: Acts; 
       return <div key={key} data-kind="t" data-cal={t.cal} className={`blk ${c.sel === key ? 'on' : ''} ${t.done ? 'fin' : ''} ${p.mine && t.botId !== p.mine ? 'oth' : ''} ${size}`} style={{ ...style, ...dye(t.botId) }} title={`${t.title} · ${hm(t.at!)}–${hm(t.at! + min)} · ${t.folder}${t.cal ? ` · 캘린더 ${CAL_TEXT[t.cal]}` : ''}`}
         draggable={!phone && !t.done} onDragStart={(e) => { if (rzOn.current) { e.preventDefault(); return } drag.cur = { t, off: e.clientY - e.currentTarget.getBoundingClientRect().top }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', t.title) }} onDragEnd={() => { drag.cur = null; end() }}
         onTouchStart={phone && !p.near ? (e) => hold(e, t) : undefined}>
-        <label className="hit"><input type="checkbox" className="chk" checked={t.done} onChange={() => a.done(t)} aria-label={`«${t.title}» 끝냄`} /></label>
-        <button className="bb" onClick={(e) => open(x, e.currentTarget.parentElement!)} onDoubleClick={() => { if (!p.menu || !p.onOpen) return; setMenu(null); p.onOpen(key) }}><span className="el">{plainTitle(t.title)}</span><span className="s el">{hm(t.at!)} · {minText(min)}{many || p.mine === t.botId ? '' : ` · ${t.folder}`}</span></button>
+        {phone && many && !a.col ? null : <label className="hit"><input type="checkbox" className="chk" checked={t.done} onChange={() => a.done(t)} aria-label={`«${t.title}» 끝냄`} /></label>}
+        <button className="bb" onClick={(e) => open(x, e.currentTarget.parentElement!)} onDoubleClick={() => { if (!p.menu || !p.onOpen) return; setMenu(null); p.onOpen(key) }}><span className="el">{plainTitle(t.title)}{t.rep ? <Icon n="loop" size={12} /> : null}</span><span className="s el">{hm(t.at!)} · {minText(min)}{many || p.mine === t.botId ? '' : ` · ${t.folder}`}</span></button>
+        {t.done ? null : <TaskDot t={t} />}
         {t.cal ? many || q.cols > 1 || t.cal === 'ok' ? <span className={`cs i ${t.cal}`} aria-label={`캘린더 ${CAL_TEXT[t.cal]}`}>{t.cal === 'ok' ? <Icon n="check" size={12} /> : null}</span> : <Cs cal={t.cal} /> : null}
         {phone || t.done ? null : <i className="rz" onPointerDown={(e) => grip(e, t, keyOf(t), (n) => a.len(t, n))} title="끌어서 길이 바꾸기" />}
       </div>
     })}
     {more.map((m) => <button key={`m${m.from}`} className="blk ev more" style={pos(m.from, m.to, m.cols - 1, m.cols)} onClick={(e) => setPop({ at: anchorOf(e.currentTarget), items: m.items })} aria-label={`겹친 일 ${m.items.length}개 더 보기`}>+{m.items.length}</button>)}
     {ghost ? <div className={`gh ${ghost.over ? 'over' : ''}`} style={{ top: y(ghost.at), height: Math.max(minPx, ghost.min * ppm) }}>{hm(ghost.at)}{ghost.over ? ' · 겹쳐요' : ''}</div> : null}
-    {draft !== null ? <form className="blk new" style={{ top: y(draft) + 1, height: Math.max(30, 30 * ppm) }} onSubmit={(e) => { e.preventDefault(); const v = String(new FormData(e.currentTarget).get('t') ?? '').trim(); setDraft(null); if (v) p.onAdd!(v, d.day, draft) }}><input name="t" autoFocus placeholder={`${hm(draft)} 에 할 일`} aria-label={`${whenText(d.day, draft, a.today)} 에 할 일 적기`} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); setDraft(null) } }} onBlur={(e) => { if (!e.currentTarget.value.trim()) setDraft(null) }} /></form> : null}
+    {fresh ? <div className={`blk new draft ${fresh.min * ppm >= 38 ? 'tall' : ''}`} style={{ top: y(fresh.at) + 1, height: Math.max(minPx, Math.min(fresh.min, DAY - fresh.at) * ppm) - 2 }}><span className="bb"><span className="el">{(!pull && draft?.title) || (draft?.task ? '새 할 일' : '새 일정')}</span><span className="s el">{hm(fresh.at)}–{hm(Math.min(DAY, fresh.at + fresh.min))}</span></span></div> : null}
     {d.day === a.today && a.now >= win.from && a.now <= win.to ? <div className="nl" style={{ top: y(a.now) }} aria-label={`지금 ${hm(a.now)}`} /> : null}
     {menu && mt ? <Float at={menu.at} by={menu.by} onClose={() => setMenu(null)} className="menu td-pop" width={284}><div className="td-mh">{p.onOpen ? <button className="el" onClick={() => { setMenu(null); p.onOpen!(menu.key) }} title="자세히 보기 · 고치기">{plainTitle(mt.title)}</button> : <b className="el">{plainTitle(mt.title)}</b>}<span className="el">{whenText(d.day, mt.at, a.today)}–{hm(mt.at! + mt.min)} · {mt.folder}</span></div><SlotCtl key={menu.key} a={a} t={mt} after={() => setMenu(null)} /></Float> : null}
     {pop ? <Float at={pop.at} onClose={() => setPop(null)} width={240}>{pop.items.map((x, i) => <button key={i} onClick={(e) => { open(x, x.k === 'e' ? e.currentTarget : undefined); setPop(null) }}><span className="el">{nameOf(x)}</span><span className="k">{hm(x.from)}</span></button>)}</Float> : null}

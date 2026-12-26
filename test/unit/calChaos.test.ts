@@ -25,7 +25,7 @@ async function chaos(seed: number) {
   const root = mkdtempSync(join(tmpdir(), 'fb-cc-')), dataDir = mkdtempSync(join(tmpdir(), 'fb-ccd-')), log: string[] = []
   const d0 = new Date(); let clock = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate(), 6).getTime()
   const today = ymd(new Date(clock)), day = (n: number) => ymd(new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + n))
-  const DIRS: [string, string][] = [['inbox', '0. Inbox'], ['b1', '1. Projects/강의'], ['b2', '2. Area/제품']], abs = (id: string) => join(root, DIRS.find((x) => x[0] === id)![1])
+  const DIRS: [string, string][] = [['inbox', ''], ['b1', '1. Projects/강의'], ['b2', '2. Area/제품']], abs = (id: string) => join(root, DIRS.find((x) => x[0] === id)![1])
   for (const [id] of DIRS) { mkdirSync(abs(id), { recursive: true }); writeFileSync(join(abs(id), 'todo.md'), '# 할 일\n\n- [ ] 늘 있는 일\n') }
   const bot = (id: string, rel: string) => ({ id, rel, name: rel.split('/').pop() || 'root', abs: join(root, rel), orchestrator: !rel }) as unknown as Bot
   const g = new FakeGoogle(() => clock)

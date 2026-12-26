@@ -14,10 +14,13 @@ import { CAL_TEXT, DayPop, FolderPop, Long, Slots, dayShort, keyOf, lineOf, minT
 import { lostDone, lostDrop, lostMove, lostOf, lostPut, revive } from './lostText'
 import type { CiteApi, CiteItem } from './mdFormat'
 import type { Ctx } from './TaskKit'
+import { GiveSplit, SessRow, useGive, useSessOf } from './TaskSess'
 import type { EditorApi } from './jump'
 import { docName } from '../core/docTodo'
 import { INBOX_ID, addDays, hm } from '../core/day'
 import { dueText } from '../core/due'
+import { ruleText } from '../core/repeat'
+import { RepeatPop } from './EventEdit'
 import { cleanTag } from '../core/todo'
 import { isUrl } from '../core/todoNote'
 import { baseSection, namedSections, type TaskDetail, type TaskFile, type TaskPatch, type TaskRow } from '../core/tasks'
@@ -129,7 +132,7 @@ function Look({ src, name, close }: { src: string; name: string; close: () => vo
   return createPortal(<div className="tkd-look" role="dialog" aria-label={name} onClick={close} onMouseDown={(e) => e.stopPropagation()}><img src={src} alt={name} /></div>, document.body)
 }
 const dueWord = (k: string, today: string) => (k === today || k === addDays(today, 1) ? dayShort(k, today) : dueText(k).replace(/\(.\)$/, ''))
-type PopK = 'day' | 'time' | 'len' | 'due' | 'tag' | 'sec' | 'folder' | 'link' | 'clip' | 'cite' | 'more'
+type PopK = 'day' | 'rep' | 'time' | 'len' | 'due' | 'tag' | 'sec' | 'folder' | 'link' | 'clip' | 'cite' | 'more'
 interface Pop { k: PopK; at: Anchor; by: HTMLElement }
 type Texts = { name: string; body: string; first: string }
 /** 못 보낸 글을 다시 보내는 틈 — 세 번 해 보고, 그 뒤로는 인터넷이 돌아오거나 이 창을 다시 볼 때 */
@@ -138,12 +141,12 @@ const AGAIN = [4000, 15_000, 60_000]
 const flying = new Set<string>()
 
 // ───────── 창 ─────────
-export function TaskWindow({ x, t, by, onKey, close, onGive }: { x: Ctx; t: TaskRow; by: HTMLElement | null; /** 이름이나 폴더가 바뀌면 새 열쇠 */ onKey: (k: string) => void; close: () => void; onGive: (t: TaskRow) => void }) {
+export function TaskWindow({ x, t, by, onKey, close }: { x: Ctx; t: TaskRow; by: HTMLElement | null; /** 이름이나 폴더가 바뀌면 새 열쇠 */ onKey: (k: string) => void; close: () => void }) {
   const { c, d, say, phone } = x, { s } = useStore(), inbox = t.botId === INBOX_ID, bid = inbox ? 'orch' : t.botId
   const [at] = useState(() => beside(by)), [v, setV] = useState<TaskDetail | null>(null), [name, setName] = useState(t.title), [first, setFirst] = useState(t.first), [body, setBodyS] = useState('')
   const [pop, setPop] = useState<Pop | null>(null), [past, setPast] = useState(false), [ask, setAsk] = useState(false), [look, setLook] = useState<TaskFile | null>(null), [over, setOver] = useState(false), [busy, setBusy] = useState(0)
   const box = useRef<HTMLDivElement>(null), pic = useRef<HTMLInputElement>(null), file = useRef<HTMLInputElement>(null), ed = useRef<EditorApi | null>(null), edBox = useRef<HTMLDivElement>(null)
-  useEsc(close, !!phone)
+  useEsc(close, !!phone); const see = useGive(), sess = useSessOf(t)
 
   // ── 보내기 한 줄 ──
   const who = useRef<Who>(lineOf(t)), row = useRef(t); row.current = t
@@ -277,6 +280,7 @@ export function TaskWindow({ x, t, by, onKey, close, onGive }: { x: Ctx; t: Task
     {chip('day', 'cal', t.sched ? (t.sched < today ? dueText(t.sched) : whenText(t.sched, undefined, today)) : t.someday ? '언젠가' : '할 날', !!t.sched || !!t.someday, '할 날', t.sched && t.sched < today ? 'late' : '')}
     {chip('time', 'clock', t.sched && t.at !== undefined ? hm(t.at) : '시각', !!t.sched && t.at !== undefined, '시각')}
     {chip('len', 'sand', v && v.min !== null ? minText(v.min) : '걸리는 시간', !!v && v.min !== null, '걸리는 시간')}
+    {t.rel ? null : chip('rep', 'loop', t.rep ? ruleText(t.rep, true) : '반복', !!t.rep, '반복')}
     {chip('due', 'flag', t.due ? `마감 ${dueWord(t.due, today)}` : '마감', !!t.due, t.due ? `${dueText(t.due)} 마감` : '마감', late ? 'late' : '')}
   </>
   const place = t.rel ? <button className="tkd-c" data-godoc onClick={() => x.openDoc(t)} title={t.rel}><Icon n="doc" size={12} /><span className="el">{docName(t.rel)}</span></button> : <>
@@ -284,9 +288,12 @@ export function TaskWindow({ x, t, by, onKey, close, onGive }: { x: Ctx; t: Task
   const flag = <button className={`ib tkd-i ${v?.flag ? 'imp' : ''}`} aria-pressed={!!v?.flag} title={v?.flag ? '중요 표시 빼기' : '중요 표시'} aria-label="중요" disabled={!v} onClick={() => void prop({ flag: !v!.flag }, { flag: v!.flag }, v!.flag ? '중요 표시를 뺐어요' : '중요 표시를 했어요')}><Icon n="imp" size={phone ? 20 : 15} /></button>
   const more = <button className="ib tkd-i" title="더 보기" aria-label="더 보기" aria-expanded={pop?.k === 'more'} onClick={open('more', true)}><Icon n="more" size={phone ? 18 : 14} /></button>
   const adds = <><button className="ib tkd-i" title="링크 넣기" aria-label="링크 넣기" onClick={open('link')}><Icon n="link" size={phone ? 20 : 15} /></button><button className="ib tkd-i" title="파일 붙이기" aria-label="파일 붙이기" onClick={open('clip')}><Icon n="att" size={phone ? 20 : 15} /></button></>
-  const give = done ? null : <button className="btn sm pl-give" onClick={() => void (async () => { await flush(); while (waiting.current) await q.current; if (dirty.current.size) { say('적은 글이 아직 저장되지 않았어요. 잠시 뒤에 다시 맡겨 주세요'); return } onGive({ ...row.current, ...who.current }); close() })()}><Icon n="chat" size={phone ? 16 : 12} />{phone ? '맡기기' : inbox ? '오케스트레이터에게 맡기기' : '폴더 봇에게 맡기기'}</button>
+  /** 적던 글까지 저장한 뒤에 넘긴다 — 봇이 옛 글을 읽지 않게 */
+  const ready = async () => { await flush(); while (waiting.current) await q.current; if (dirty.current.size) { say('적은 글이 아직 저장되지 않았어요. 잠시 뒤에 다시 넘겨 주세요'); return null } return { ...row.current, ...who.current } }
+  const give = done ? null : <GiveSplit t={t} phone={phone} ready={ready} close={close} />
 
   const pops = !pop ? null : pop.k === 'day' ? <DayPop at={pop.at} day={today} cur={t.sched} none={t.sched || t.someday ? '날짜 없이' : false} someday={t.someday ? undefined : () => { shut(); void move(x.someday) }} onClose={shut} onPick={(k) => { shut(); void move((w) => x.toDay(w, k)) }} />
+    : pop.k === 'rep' ? <RepeatPop at={pop.at} phone={phone} day={t.sched && t.sched >= today ? t.sched : today} rule={t.rep} onClose={shut} onPick={(rule) => { shut(); if (rule === (t.rep ?? null)) return; void move((w) => x.repeat(w, rule)) }} />
     : pop.k === 'due' ? <DayPop at={pop.at} day={today} cur={t.due} past none={t.due ? '마감 빼기' : false} onClose={shut} onPick={(k) => { shut(); void prop({ due: k }, { due: t.due ?? null }, k ? `마감을 ${dueText(k)}로 적었어요` : '마감을 뺐어요') }} />
     : pop.k === 'time' ? <Float at={pop.at} onClose={shut} className="menu td-pop" width={268}><Slots a={x.acts(on)} t={t} after={shut} /></Float>
     : pop.k === 'len' ? <Float at={pop.at} onClose={shut} className="menu tkd-len" width={200}><div className="td-slot"><Long min={v?.min ?? t.min} onLen={(n) => void prop({ min: n }, { min: v?.min ?? null }, '')} /></div>{v && v.min !== null ? <button onClick={() => { shut(); void prop({ min: null }, { min: v.min }, '걸리는 시간을 뺐어요') }}>시간 빼기</button> : null}</Float>
@@ -312,6 +319,7 @@ export function TaskWindow({ x, t, by, onKey, close, onGive }: { x: Ctx; t: Task
     {v && !t.rel && !inbox && (v.prompt || ask) ? <Prompt key={bid} bid={bid} who={who} text={v.prompt} say={say} load={load} auto={ask} /> : null}
     {v?.links.length ? <section className="tkd-s"><h4>링크</h4>{v.links.map((l) => <div key={l.url} className="tkd-l"><a href={l.url} target="_blank" rel="noreferrer" title={l.url}><Fav url={l.url} /><span className="n el">{l.title || hostOf(l.url)}</span><span className="h el">{l.title ? hostOf(l.url) : l.url.replace(/^https?:\/\/(www\.)?/, '')}</span></a><button className="ib" title="링크 빼기" aria-label={`«${l.title || hostOf(l.url)}» 링크 빼기`} onClick={() => void prop({ links: v.links.filter((k) => k !== l) }, { links: v.links }, '링크를 뺐어요')}><Icon n="x" size={12} /></button></div>)}</section> : null}
     {v?.files.length ? <section className="tkd-s"><h4>첨부</h4><div className="tkd-fs">{v.files.map((f) => <div key={f.rel} className={`tkd-a ${f.image && !f.gone ? 'im' : ''} ${f.gone ? 'gone' : ''}`}><button className="o" onClick={() => openFile(f)} title={f.rel}>{f.image && !f.gone ? <img src={rawUrl(v.base, f.rel)} alt={f.name} loading="lazy" /> : <><Icon n={f.dir ? 'folder' : 'doc'} size={16} /><span className="b"><span className="n el">{f.name}</span><span className="h el">{f.gone ? '파일이 없어졌어요' : f.own ? sizeOf(f.size) : '볼트 문서'}</span></span></>}</button><button className="ib rm" title={f.own ? '첨부 빼기' : '가리키기 그만하기'} aria-label={`«${f.name}» 빼기`} onClick={() => void prop({ files: v.files.filter((k) => k !== f).map((k) => k.rel) }, { files: v.files.map((k) => k.rel) }, '첨부를 뺐어요')}><Icon n="x" size={12} /></button></div>)}</div></section> : null}
+    {sess.length ? <section className="tkd-s tkd-ses"><h4>이 할 일의 세션 {sess.length}</h4>{sess.map((w) => <SessRow key={w.id} x={w} bot={s.bots.find((k) => k.id === w.botId)} phone={phone} pick={() => { close(); see?.see(w) }} />)}</section> : null}
     {busy ? <div className="tkd-busy" role="status"><span className="spin" />넣는 중이에요</div> : null}
   </>
   const drop = {

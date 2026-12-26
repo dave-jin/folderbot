@@ -12,8 +12,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 const PW_CHROMIUM = process.env.PW_CHROMIUM || (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined)
 const tmp = (n) => mkdtempSync(join(tmpdir(), n)), root = tmp('fb-vault-')
-const A = '2. Projects/사업_자문', B = '3. Area/사업_뉴스레터', I = '1. Inbox'
-for (const d of [I, A, B, '4. Resources', '5. Archive']) mkdirSync(join(root, d), { recursive: true })
+const A = '2. Projects/사업_자문', B = '3. Area/사업_뉴스레터', I = ''   // PO · 폴더 없는 일은 볼트 맨 위 todo.md 에 산다
+for (const d of ['1. Inbox', A, B, '4. Resources', '5. Archive']) mkdirSync(join(root, d), { recursive: true })
 const p2 = (n) => String(n).padStart(2, '0'), ymd = (d) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`, T = new Date(), day = (n) => ymd(new Date(T.getFullYear(), T.getMonth(), T.getDate() + n))
 for (const d of [A, B]) writeFileSync(join(root, d, 'CLAUDE.md'), '# x\n')
 writeFileSync(join(root, A, '계약서-초안.md'), '# 계약서 초안\n')
@@ -48,7 +48,7 @@ const chip = (k) => mac.click(`.tkd .tkd-c[data-k=${k}]`), pick = (t) => mac.loc
 await step('열기', async () => {
   await mac.waitForSelector('.planner .td-grid', { timeout: 15000 }); await mac.click('.pl-v button:has-text("계획")'); await row('계약서 읽기').waitFor()
   await row('계약서 읽기').locator('.b').click(); await wait(350); const one = await win().count()
-  await row('계약서 읽기').locator('.b').dblclick(); await mac.waitForSelector('.tkd .cm-content'); await until(async () => /조항을/.test(await mac.locator('.tkd .cm-content').innerText()))
+  await row('계약서 읽기').locator('.b').dblclick({ position: { x: 16, y: 8 } }); await mac.waitForSelector('.tkd .cm-content'); await until(async () => /조항을/.test(await mac.locator('.tkd .cm-content').innerText()))
   const w = await box(win()), r = await box(row('계약서 읽기').locator('.b')); await shot(mac, '01_맥-상세')
   const seen = { nm: await mac.inputValue('.tkd .nm'), first: await mac.inputValue('.tkd-1 textarea'), body: (await mac.locator('.tkd .cm-content').innerText()).trim(), len: await mac.locator('.tkd-c[data-k=len]').innerText() }
   await mac.click('.tkd-f1'); const past = await mac.locator('.tkd-past li').count(), top = await mac.locator('.tkd-past li').first().innerText(); await shot(mac, '02_맥-경위')
@@ -58,7 +58,7 @@ await step('열기', async () => {
   check('열기', { one, seen, past, top, shut, same, enter, clear, ok: one === 0 && seen.nm === '계약서 읽기' && seen.first === '메일 열기' && seen.body === '조항을 하나씩 본다' && seen.len === '30분' && past === 2 && /고칠 곳/.test(top) && shut === 0 && same && enter === 1 && w.y >= 0 && w.y + w.height <= 900 })
 })
 await step('글 고치기', async () => {
-  await row('계약서 읽기').locator('.b').dblclick(); await mac.waitForSelector('.tkd .cm-content')
+  await row('계약서 읽기').locator('.b').dblclick({ position: { x: 16, y: 8 } }); await mac.waitForSelector('.tkd .cm-content')
   await mac.fill('.tkd .nm', '계약서 다시 읽기'); await mac.press('.tkd .nm', 'Enter'); const name = await until(() => /- \[ \] 계약서 다시 읽기/.test(md(A))); await wait(1500); const kept = await win().count()
   await mac.click('.tkd .cm-content'); await mac.keyboard.press('Meta+End'); await mac.keyboard.press('End'); await mac.keyboard.type('\n## 정할 것\n- [ ] 금액\n날짜'); await wait(200); await blur()
   const body = await until(async () => /## 정할 것\n- \[ \] 금액\n- \[ \] 날짜/.test((await det(A, '계약서 다시 읽기'))?.body ?? '')); await wait(300); await shot(mac, '03_맥-내용')
@@ -71,7 +71,7 @@ await step('글 고치기', async () => {
   check('글 고치기', { name, kept, body, plain, sub, kept2, w0, undo, ok: !!name && kept === 1 && !!body && plain && !!sub && !!kept2 && w0 === 0 && !!undo })
 })
 await step('속성', async () => {
-  const t = '견적서 고치기'; await row('회의록 보내기').locator('.b').dblclick(); await mac.waitForSelector('.tkd .cm-content'); await wait(300)
+  const t = '견적서 고치기'; await row('회의록 보내기').locator('.b').dblclick({ position: { x: 16, y: 8 } }); await mac.waitForSelector('.tkd .cm-content'); await wait(300)
   await chip('due'); await shot(mac, '04_맥-마감'); await pick('내일'); const due = await until(() => line(A, '회의록').includes(`📅 ${day(1)}`)); await wait(300)
   await chip('len'); await mac.locator('.menu.tkd-len .stp button').last().click(); const len = await until(async () => (await det(A, '회의록 보내기')).min > 0); await mac.keyboard.press('Escape'); const still = await win().count()
   await mac.click('.tkd [aria-label="중요"]'); const flag = await until(async () => (await det(A, '회의록 보내기')).flag)
@@ -86,7 +86,7 @@ await step('속성', async () => {
 })
 await step('링크와 첨부', async () => {
   await row('자료 모으기').locator('.b').click(); await wait(200); await paste(mac, { text: 'https://example.com/plan' }); const link = await until(async () => (await det(A, '자료 모으기')).links[0]?.title === '계약 일정표', 30)
-  await row('자료 모으기').locator('.b').dblclick(); await mac.waitForSelector('.tkd-l'); await blur(); await paste(mac, { png: PNG }); const pic = await until(async () => (await det(A, '자료 모으기')).files[0]?.image); await mac.waitForSelector('.tkd-a img')
+  await row('자료 모으기').locator('.b').dblclick({ position: { x: 16, y: 8 } }); await mac.waitForSelector('.tkd-l'); await blur(); await paste(mac, { png: PNG }); const pic = await until(async () => (await det(A, '자료 모으기')).files[0]?.image); await mac.waitForSelector('.tkd-a img')
   await mac.click('.tkd .cm-content'); await paste(mac, { text: 'https://example.com/b' }); await wait(300); const inBody = (await det(A, '자료 모으기')).links.length === 1   // 글 칸에 붙인 주소는 글이다
   await mac.click('.tkd [aria-label="파일 붙이기"]'); await pick('볼트 문서'); await mac.fill('.tkd-cite input', '계약서'); await mac.locator('.tkd-cite button', { hasText: '계약서-초안' }).first().click()
   const cite = await until(async () => { const f = (await det(A, '자료 모으기')).files; return f.length === 2 && !f[1].own && f[1].rel === '계약서-초안.md' }); await wait(300); await shot(mac, '08_맥-링크-첨부')
@@ -97,17 +97,17 @@ await step('링크와 첨부', async () => {
   check('링크와 첨부', { link, pic, inBody, cite, imgOk, look, still, gone, back, files, mark, ok: !!link && !!pic && inBody && !!cite && imgOk && !!look && still === 1 && !!gone && !!back && files === 1 && /링크 1 · 첨부 2/.test(mark) })
 })
 await step('끝냄과 지우기', async () => {
-  await row('첫 문단 쓰기').locator('.b').dblclick(); await mac.waitForSelector('.tkd'); await mac.click('.tkd-n .hit'); const done = await until(() => /- \[x\] 첫 문단 쓰기/.test(md(B))); const shut = await until(async () => (await win().count()) === 0)
-  await row('겨울 코트').locator('.b').dblclick(); await mac.waitForSelector('.tkd'); await mac.click('.tkd [aria-label="더 보기"]'); await pick('지우기'); const del = await until(() => !md(I).includes('겨울 코트')); await until(async () => (await win().count()) === 0); await mac.click('.toast button:has-text("되돌리기")'); const back = await until(() => md(I).includes('겨울 코트'))
+  await row('첫 문단 쓰기').locator('.b').dblclick({ position: { x: 16, y: 8 } }); await mac.waitForSelector('.tkd'); await mac.click('.tkd-n .hit'); const done = await until(() => /- \[x\] 첫 문단 쓰기/.test(md(B))); const shut = await until(async () => (await win().count()) === 0)
+  await row('겨울 코트').locator('.b').dblclick({ position: { x: 16, y: 8 } }); await mac.waitForSelector('.tkd'); await mac.click('.tkd [aria-label="더 보기"]'); await pick('지우기'); const del = await until(() => !md(I).includes('겨울 코트')); await until(async () => (await win().count()) === 0); await mac.click('.toast button:has-text("되돌리기")'); const back = await until(() => md(I).includes('겨울 코트'))
   check('끝냄과 지우기', { done, shut, del, back, ok: !!done && !!shut && !!del && !!back })
 })
 await step('적다가 닫기', async () => {
-  await row('자료 모으기').locator('.b').dblclick(); await mac.waitForSelector('.tkd .cm-content'); await wait(300); await mac.click('.tkd .cm-content'); await mac.keyboard.press('Meta+End'); await mac.keyboard.type('\n마지막 줄'); await mac.keyboard.press('Escape'); await wait(150); const shut = await win().count()
+  await row('자료 모으기').locator('.b').dblclick({ position: { x: 16, y: 8 } }); await mac.waitForSelector('.tkd .cm-content'); await wait(300); await mac.click('.tkd .cm-content'); await mac.keyboard.press('Meta+End'); await mac.keyboard.type('\n마지막 줄'); await mac.keyboard.press('Escape'); await wait(150); const shut = await win().count()
   const kept = await until(async () => /마지막 줄/.test((await det(A, '자료 모으기')).body)); check('적다가 닫기', { kept, shut, ok: !!kept && shut === 0 })
 })
 await step('적던 글 지키기', async () => {
   writeFileSync(join(root, I, 'todo.md'), md(I).replace('## 할 일\n', '## 할 일\n- [ ] 글 지키기: 처음 글\n- [ ] 같은 일: 약 30분 · 첫 행동: 하나 열기\n- [ ] 같은 일: 약 30분 · 첫 행동: 둘 열기\n')); await row('글 지키기').waitFor()
-  const ed = mac.locator('.tkd .cm-content'), show = async (t) => { await row(t).locator('.b').dblclick(); await ed.waitFor(); await wait(300) }, type = async (t) => { await ed.click(); await mac.keyboard.press('Meta+End'); await mac.keyboard.type(t) }
+  const ed = mac.locator('.tkd .cm-content'), show = async (t) => { await row(t).locator('.b').dblclick({ position: { x: 16, y: 8 } }); await ed.waitFor(); await wait(300) }, type = async (t) => { await ed.click(); await mac.keyboard.press('Meta+End'); await mac.keyboard.type(t) }
   // 저장이 막힌 채 닫아도, 다시 열면 적던 글이 살아난다
   await show('글 지키기'); await mac.route('**/api/today', (r) => r.abort()); await type('\n끊긴 사이 적은 글'); await mac.keyboard.press('Escape'); await wait(500); const gone = await win().count(), none = !/끊긴 사이/.test((await det(I, '글 지키기')).body), held = await mac.evaluate(() => /끊긴 사이/.test(localStorage.getItem('fb:td-lost') ?? ''))
   await mac.unroute('**/api/today'); await show('글 지키기'); const alive = await until(async () => /끊긴 사이 적은 글/.test(await ed.innerText())), sent = await until(async () => /처음 글\n끊긴 사이 적은 글/.test((await det(I, '글 지키기')).body)), clean = await until(() => mac.evaluate(() => !localStorage.getItem('fb:td-lost')))
@@ -117,7 +117,7 @@ await step('적던 글 지키기', async () => {
   // 봇이 이름을 바꿔도 창이 남고 새 이름을 보인다
   writeFileSync(join(root, I, 'todo.md'), md(I).replace('- [ ] 글 지키기', '- [ ] 봇이 고친 이름')); const nm = await until(async () => (await mac.inputValue('.tkd .nm')) === '봇이 고친 이름'); await wait(1300); const still = await win().count(); await mac.keyboard.press('Escape'); await wait(200)
   // 제목이 같은 둘째를 열면 둘째가 열린다
-  await mac.locator('.pl-all .pl-row', { hasText: '같은 일' }).nth(1).locator('.b').dblclick(); await ed.waitFor(); await wait(300); const twin = await mac.inputValue('.tkd-1 textarea'); await mac.fill('.tkd-1 textarea', '셋 열기'); await mac.keyboard.press('Escape'); const twinSaved = await until(() => /하나 열기[\s\S]*셋 열기/.test(md(I)) && !/둘 열기/.test(md(I)))
+  await mac.locator('.pl-all .pl-row', { hasText: '같은 일' }).nth(1).locator('.b').dblclick({ position: { x: 16, y: 8 } }); await ed.waitFor(); await wait(300); const twin = await mac.inputValue('.tkd-1 textarea'); await mac.fill('.tkd-1 textarea', '셋 열기'); await mac.keyboard.press('Escape'); const twinSaved = await until(() => /하나 열기[\s\S]*셋 열기/.test(md(I)) && !/둘 열기/.test(md(I)))
   check('적던 글 지키기', { gone, none, held, alive, sent, clean, slow, stay, saved, nm, still, twin, twinSaved, ok: gone === 0 && none && held && !!alive && !!sent && !!clean && stay && !!saved && !!nm && still === 1 && twin === '둘 열기' && !!twinSaved })
 })
 await step('섹션 — 계획', async () => {

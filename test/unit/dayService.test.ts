@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -31,7 +31,7 @@ describe('DY · 오늘 모으기와 고치기', () => {
     const d = day.data()
     expect(d.todos.map((t) => [t.botId, t.title])).toEqual([['inbox', '우유 사기'], ['b1', '강의안']])
     expect(d.proposals.map((p) => p.title)).toEqual(['제안한 일']); expect(d.near).toEqual([]); expect(d.cal.state).toBe('off')
-    expect(md('0. Inbox')).toContain(`- [ ] 우유 사기 ⏳ ${today}`)
+    expect(md('')).toContain(`- [ ] 우유 사기 ⏳ ${today}`)
   })
   it('같은 표로 두 번 보내면 한 번만 적힌다', () => { day.add('가', undefined, 'q1'); day.add('가', undefined, 'q1'); expect(day.data().todos.filter((t) => t.title === '가')).toHaveLength(1) })
   it('줄이 바뀌었으면 409 로 돌려보내고 파일을 안 건드린다', () => {
@@ -43,9 +43,19 @@ describe('DY · 오늘 모으기와 고치기', () => {
     expect(md('1. Projects/강의')).toContain(`- [ ] 제안한 일: 설명 ⏳ ${today}`)
     expect(() => day.drop('b1', lineOf('제안한 일'), '제안한 일')).toThrow()
   })
+  it('인박스는 볼트 맨 위 todo.md 하나다 — 오케스트레이터와 같은 파일이라 두 번 서지 않는다', () => {
+    day.add('우유 사기', undefined, '', { day: null }); day.add('볼트 정리', 'orch', '', { day: null }); day.add('언젠가 볼 책', undefined, '', { someday: true, day: null })
+    const d = day.tasks(today, 1, today); expect(d.todos.filter((t) => t.botId === 'inbox').map((t) => t.title).sort()).toEqual(['볼트 정리', '언젠가 볼 책', '우유 사기'])
+    expect(d.todos.some((t) => t.botId === 'orch')).toBe(false); expect(d.folders.map((f) => f.id)).toEqual(['b1']); expect(existsSync(join(root, '0. Inbox/todo.md'))).toBe(false)
+  })
+  it('옛 인박스 파일에 적힌 줄은 내용까지 볼트 맨 위로 옮겨 온다', () => {
+    writeFileSync(join(root, '0. Inbox/todo.md'), `# todo\n\n- [ ] 옛 줄: 메모 ⏳ ${today} <!-- t:abcd1234 -->\n- [ ] 둘째\n- [x] 끝낸 것\n`)
+    day.tend(); expect(md('')).toContain(`옛 줄: 메모 ⏳ ${today}`); expect(md('')).toContain('t:abcd1234'); expect(md('')).toContain('- [x] 끝낸 것'); expect(md('0. Inbox')).not.toContain('- [')
+    const was = md(''); day.tend(); expect(md('')).toBe(was)
+  })
   it('Inbox 에서 폴더로 옮기면 할 날이 따라가고 Inbox 에서는 빠진다', () => {
     day.add('자료 찾기'); day.assign(lineOf('자료 찾기'), '자료 찾기', 'b1')
-    expect(md('1. Projects/강의')).toContain(`자료 찾기 ⏳ ${today}`); expect(md('0. Inbox')).not.toContain('자료 찾기')
+    expect(md('1. Projects/강의')).toContain(`자료 찾기 ⏳ ${today}`); expect(md('')).not.toContain('자료 찾기')
   })
 })
 
@@ -73,6 +83,7 @@ describe('DY · 구글 캘린더에 시간 칸', () => {
     expect(e({ start: { dateTime: rfc3339('2026-12-20', 1400) }, end: { dateTime: rfc3339('2026-12-21', 30) } })).toMatchObject({ from: 0, to: 30 })
     expect(e({ start: { date: '2026-12-21' }, end: { date: '2026-12-22' } })).toMatchObject({ allDay: true })
     expect(e({ start: { date: '2026-12-20' }, end: { date: '2026-12-21' } })).toBeNull()
+    expect(e({ description: 'Created by <a href="https://akiflow.com">Akiflow</a>' })).toBeNull(); expect(e({ description: '메모' })).not.toBeNull()
   })
 })
 
@@ -100,7 +111,7 @@ describe('TS · 할 일 화면', () => {
     expect(one('그냥')!.sched).toBeUndefined(); expect(one('나중')).toMatchObject({ someday: true }); expect(one('회의 준비')).toMatchObject({ sched: tom, at: 0, botId: 'inbox' }); expect(one('말이 이긴다')!.sched).toBe(today)
   })
   it('#폴더 는 그 폴더로, 없는 폴더면 글에 남긴다', () => {
-    expect(day.add('자료 #강의', undefined, '', { day: null })).toMatchObject({ botId: 'b1', title: '자료' }); expect(day.add('자료 #없는곳', undefined, '', { day: null })).toMatchObject({ botId: 'inbox', title: '자료' }); expect(md('0. Inbox')).toContain('자료 #없는곳')
+    expect(day.add('자료 #강의', undefined, '', { day: null })).toMatchObject({ botId: 'b1', title: '자료' }); expect(day.add('자료 #없는곳', undefined, '', { day: null })).toMatchObject({ botId: 'inbox', title: '자료' }); expect(md('')).toContain('자료 #없는곳')
   })
   it('날짜 없는 인박스 줄은 오늘에 안 서고 수만 센다', () => { day.add('언젠가 볼 것', undefined, '', { day: null }); expect(day.data().todos.some((t) => t.title === '언젠가 볼 것')).toBe(false); expect(day.data().inbox).toBe(1) })
   it('미루면 할 날과 시각이 빠지고, 날을 정하면 미룬 표식이 빠진다', () => {
@@ -117,7 +128,7 @@ describe('TS · 할 일 화면', () => {
     const key = day.remove('b1', l, '강의안'); expect(one('강의안')).toBeUndefined(); await settle()
     day.restore(key); expect(one('강의안')).toMatchObject({ at: 600, sched: today, due: today, min: 40 }); await settle(); expect(one('강의안')!.cal).toBe('ok'); expect(() => day.restore(key)).toThrow()
   })
-  it('폴더에서 인박스로도 옮긴다', () => { day.assign(lineOf('강의안'), '강의안', 'inbox', 'b1'); expect(md('0. Inbox')).toContain('강의안: 다듬기 — 약 40분'); expect(md('1. Projects/강의')).not.toContain('강의안') })
+  it('폴더에서 인박스로도 옮긴다', () => { day.assign(lineOf('강의안'), '강의안', 'inbox', 'b1'); expect(md('')).toContain('강의안: 다듬기 — 약 40분'); expect(md('1. Projects/강의')).not.toContain('강의안') })
   it('제안을 날짜 없이 넣을 수 있다', () => { day.accept('b1', T().proposals[0].line, '제안한 일', null); expect(one('제안한 일')!.sched).toBeUndefined() })
   it('며칠의 일정을 읽고, 내가 만든 칸은 일정으로 또 서지 않는다', async () => {
     day.gcal.connect('me@example.com'); day.plan('b1', lineOf('강의안'), '강의안', tom, 600); await settle(); await day.gcal.refreshSpan(today, 7)

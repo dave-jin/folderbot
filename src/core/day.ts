@@ -1,6 +1,8 @@
 import { AT_RE } from './todo'
 import type { CalMark, Slot } from './calSync'
+import type { ReplanView } from './replan'
 import { parseDueWord, ymd } from './due'
+import { REP_WORD, firstDayOf, formatRule, parseRule, readRepeat } from './repeat'
 import type { TodoItem } from './types'
 import type { HabitView } from './habit'
 
@@ -26,6 +28,8 @@ export interface DayTodo {
   folder: string
   line: number
   title: string
+  /** 할 일 번호 — 시각을 정했거나 폴더로 넘긴 줄에만 있다. 세션이 이 번호로 이어진다 */
+  id?: string
   /** 같은 파일에 제목이 같은 줄이 앞에 몇 개 있나 — 없으면 안 온다 */
   nth?: number
   desc: string
@@ -45,9 +49,11 @@ export interface DayTodo {
   /** 참석자나 반복이 있는 일정이라 시각을 빼도 구글에는 남는다 */
   calKeep?: boolean
   calUrl?: string
+  /** RP · 반복 규칙 */
+  rep?: string
 }
 export interface DayProposal { botId: string; folder: string; line: number; title: string; desc: string }
-export interface CalEvent { id: string; title: string; from: number; to: number; allDay?: boolean; /** «한가함» 으로 표시한 일정 — 빈 시간을 셀 때 막지 않는다 */ free?: boolean; /** GC · 어느 캘린더의 것 — 직접 이은 때만 */ cal?: string; /** 보기만 하는 까닭 — 없으면 여기서 고칠 수 있다 */ lock?: string; url?: string }
+export interface CalEvent { id: string; title: string; from: number; to: number; allDay?: boolean; /** «한가함» 으로 표시한 일정 — 빈 시간을 셀 때 막지 않는다 */ free?: boolean; /** GC · 어느 캘린더의 것 — 직접 이은 때만 */ cal?: string; /** 보기만 하는 까닭 — 없으면 여기서 고칠 수 있다 */ lock?: string; url?: string; /** RP · 반복 일정의 하나 — 고칠 때 어디까지인지 묻는다 */ rep?: boolean; /** 초대한 사람이 있다 — 고칠 때 메일을 보낼지 묻는다 */ guests?: boolean; /** 남이 나를 초대했다 — 내 답만 바꾼다 */ asked?: boolean; /** RL · 가서 하는 일정(장소가 있다) — 밀린 일을 넣을 때 앞뒤를 비운다 */ site?: boolean; /** 자정을 넘거나 길이가 없다 — 끌지 못하고 상세에서 고친다 */ odd?: boolean }
 /** GC · 내 캘린더 하나 */
 export interface CalInfo { id: string; name: string; color: string; on: boolean; write: boolean; primary?: boolean; /** 이번에 못 읽었다 */ bad?: boolean }
 /** off 안 켬 · none 읽을 도구가 없음 · wait 첫 읽기 중 · ok · err 마지막 읽기·쓰기가 실패 */
@@ -58,6 +64,8 @@ export interface TodayData {
   /** 오늘 할 일이 하나도 없을 때 고르기 쉽게 — 마감이 이레 안인 열린 일 */
   near: DayTodo[]
   proposals: DayProposal[]
+  /** RL · 밀린 일을 다시 잡은 결과 — 띠로 보인다 */
+  replan?: ReplanView
   /** TS · 날짜도 폴더도 안 정한 인박스의 일 수 */
   inbox?: number
   habits: HabitView[]
@@ -107,7 +115,7 @@ export function onDay(t: Pick<TodoItem, 'done' | 'proposed' | 'sched' | 'due' | 
 export function toDayTodo(t: TodoItem, botId: string, folder: string, day: string): DayTodo {
   const d = readDesc(t.desc)
   const at = t.sched === day ? toMin(t.at) : undefined, wasAt = at === undefined && t.sched ? toMin(t.at) : undefined
-  return { botId, folder, line: t.line, title: t.title, ...(t.nth ? { nth: t.nth } : {}), desc: t.desc, memo: d.memo, min: d.min, first: d.first, done: t.done, ...(t.due ? { due: t.due } : {}), ...(t.sched ? { sched: t.sched } : {}), ...(at !== undefined ? { at } : {}), ...(wasAt !== undefined ? { wasAt } : {}) }
+  return { botId, folder, line: t.line, title: t.title, ...(t.id ? { id: t.id } : {}), ...(t.nth ? { nth: t.nth } : {}), desc: t.desc, memo: d.memo, min: d.min, first: d.first, done: t.done, ...(t.due ? { due: t.due } : {}), ...(t.sched ? { sched: t.sched } : {}), ...(at !== undefined ? { at } : {}), ...(wasAt !== undefined ? { wasAt } : {}), ...(t.rep ? { rep: t.rep } : {}) }
 }
 
 /** 시간을 안 정한 일의 차례 — 끝난 것은 아래로, 마감이 이른 것부터, 나머지는 읽은 차례 그대로 */
@@ -211,6 +219,8 @@ export interface ReadTask {
   due?: string
   /** `#폴더` 의 글자 — 어느 폴더인지는 부르는 쪽이 찾는다 */
   tag?: string
+  /** RP · «매주 토» */
+  rep?: string
 }
 const DAY_NEAR = '오늘|내일|모레|(?:이번|다음|담)\\s?주\\s?[일월화수목금토](?:요일)?|[일월화수목금토]요일'
 const DAY_ANY = `${DAY_NEAR}|\\d{4}-\\d{1,2}-\\d{1,2}|\\d{1,2}\\s?\\/\\s?\\d{1,2}|\\d{1,2}월\\s?\\d{1,2}일|\\d{1,2}일`
@@ -237,6 +247,7 @@ export function readTask(input: string, today = new Date()): ReadTask {
     const was = s
     for (const front of [false, true]) {
       const on = front ? head : tail; let m: RegExpExecArray | null
+      if (!out.rep && (m = on(`(${REP_WORD})(?:마다)?`).exec(s)) && !(front && m[1] === '매일' && /^\d+\s?(?:분|시간)/.test(s.slice(m[0].length).trim()))) { const r = readRepeat(m[1]); if (r && cut(m, front)) { out.rep = formatRule(r); continue } }
       if (!out.tag && (m = on('#([^\\s#]+)').exec(s)) && cut(m, front)) { out.tag = m[1]; continue }
       if (out.at === undefined && (m = on(TIME).exec(s))) { const at = clockOf(m, 1); if (at !== undefined && cut(m, front)) { out.at = at; continue } }
       if (!out.min && (m = on(LONG).exec(s))) { const n = m[3] ? Number(m[3]) : Number(m[1]) * 60 + (m[2] === '반' ? 30 : Number((m[2] ?? '0').replace('분', ''))); if (n >= 1 && n <= 600 && cut(m, front)) { out.min = n; continue } }
@@ -244,11 +255,13 @@ export function readTask(input: string, today = new Date()): ReadTask {
     }
     if (s === was) break
   }
+  // 반복이면 처음 서는 날도 정해진다 — 오늘이 그날이어도 적은 시각이 이미 지났으면 다음 것부터
+  if (out.rep && !out.day) { const r = parseRule(out.rep)!, now = today.getHours() * 60 + today.getMinutes(), t = ymd(today); const d = firstDayOf(r, out.at !== undefined && out.at <= now ? addDays(t, 1) : t); if (d) out.day = d }
   return { ...out, text: s }
 }
 
 /** «오늘» 화면의 적기 — 할 날 말이 없으면 오늘이고, 지난 날은 오늘로 읽는다 */
-export function readAdd(input: string, today = new Date()): { text: string; sched: string; at?: number; due?: string; min?: number; tag?: string } {
+export function readAdd(input: string, today = new Date()): { text: string; sched: string; at?: number; due?: string; min?: number; tag?: string; rep?: string } {
   const r = readTask(input, today), day = ymd(today)
-  return { text: r.text, sched: r.day && r.day > day ? r.day : day, ...(r.at !== undefined ? { at: r.at } : {}), ...(r.due ? { due: r.due } : {}), ...(r.min ? { min: r.min } : {}), ...(r.tag ? { tag: r.tag } : {}) }
+  return { text: r.text, sched: r.day && r.day > day ? r.day : day, ...(r.at !== undefined ? { at: r.at } : {}), ...(r.due ? { due: r.due } : {}), ...(r.min ? { min: r.min } : {}), ...(r.tag ? { tag: r.tag } : {}), ...(r.rep ? { rep: r.rep } : {}) }
 }

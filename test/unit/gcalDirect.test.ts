@@ -23,6 +23,15 @@ const ev = (cal: string, id: string, from: number, min: number, more: object = {
 const seen = async () => { await g.refresh(day); return g.view(day, clock) }
 const one = async (id: string) => (await seen()).events.find((e) => e.id === id)!
 
+describe('GC · Akiflow 가 넣은 복사본', () => {
+  const AK = 'Created by <a href="https://akiflow.com/?utm_source=calendar">Akiflow</a>'
+  it('일정에서 빼고, 제목의 🤖 로는 고르지 않는다 · 설명은 들이지 않는다', async () => {
+    await login(); ev('me@example.com', 'copy', 600, 30, { description: AK }); ev('me@example.com', '🤖 CCAF 응시 블록', 660, 30, { description: '비밀 메모' }); ev('me@example.com', 'talk', 720, 30, { description: `회의 — ${AK} 얘기` })
+    const v = await seen(); expect(v.events.map((e) => e.id)).toEqual(expect.arrayContaining(['🤖 CCAF 응시 블록', 'talk'])); expect(v.events.some((e) => e.id === 'copy')).toBe(false); expect(JSON.stringify(v)).not.toContain('비밀 메모')
+    await g.refreshSpan(day, 7); expect(JSON.stringify(g.span(day, 7))).not.toMatch(/copy|비밀 메모/)
+  })
+})
+
 describe('GC · 로그인', () => {
   it('브라우저에서 허용하면 이어지고, 열쇠는 파일 · 로그 · 화면 어디에도 없다', async () => {
     expect(g.view(day).state).toBe('off')
@@ -94,14 +103,22 @@ describe('GC · 일정 고치기', () => {
   })
   it('읽고 보내는 사이에 바뀌어도 덮지 않는다', async () => { ev('work@group', '강의', 600, 90); const e = await one('강의'), f = api.handle.bind(api); api.handle = (m: string, ...r: [string, Record<string, string>, string]) => { if (m === 'PATCH') { api.handle = f; ev('work@group', '강의', 630, 90) } return f(m, ...r) }; await expect(g.edit(e.cal!, e.id, to(e), to(e, { at: 700 }))).rejects.toMatchObject({ kind: 'stale' }); expect(at('work@group', '강의')[1]).toBe(rfc3339(day, 630)) })
   it.each([
-    ['참석자', { attendees: [{ email: 'a@b.c' }] }], ['반복', { recurringEventId: 'r' }], ['다른 사람', { organizer: { self: false } }], ['구글이 만든', { eventType: 'fromGmail' }], ['잠근', { locked: true }]
+    ['다른 사람', { organizer: { self: false } }], ['구글이 만든', { eventType: 'fromGmail' }], ['잠근', { locked: true }]
   ])('%s 일정은 까닭을 말하고 손대지 않는다', async (why, more) => {
     ev('me@example.com', 'x', 600, 60, more); const e = await one('x'), was = JSON.stringify(api.evs.get('me@example.com')!.get('x')); expect(e.lock).toContain(why)
     await expect(g.edit(e.cal!, e.id, to(e), to(e, { at: 700 }))).rejects.toMatchObject({ kind: 'lock' }); await expect(g.drop(e.cal!, e.id, to(e))).rejects.toMatchObject({ kind: 'lock' }); expect(JSON.stringify(api.evs.get('me@example.com')!.get('x'))).toBe(was)
   })
-  it('종일 · 자정을 넘는 것 · 읽기만 되는 캘린더도 보기만 한다', async () => {
-    api.put('me@example.com', { id: 'd', summary: 'd', start: { date: day }, end: { date: addDays(day, 1) } }); ev('me@example.com', 'n', 1400, 120); ev('kr@holiday', 'h', 600, 60)
-    for (const [id, why] of [['d', '종일'], ['n', '자정'], ['h', '읽기만']] as const) expect((await one(id)).lock).toContain(why)
+  it('EV · 참석자 · 반복 · 종일 · 자정을 넘는 것은 상세에서 고친다 — 끌어서 바로 고치기만 막는다', async () => {
+    ev('me@example.com', 'g', 600, 60, { attendees: [{ email: 'a@b.c' }] }); ev('me@example.com', 'r', 700, 60, { recurringEventId: 'zz' }); api.put('me@example.com', { id: 'd', summary: 'd', start: { date: day }, end: { date: addDays(day, 1) } }); ev('me@example.com', 'n', 1400, 120)
+    for (const [id, flag, why] of [['g', 'guests', '참석자'], ['r', 'rep', '반복'], ['d', 'allDay', '종일'], ['n', 'odd', '자정']] as const) {
+      const e = await one(id); expect(e.lock).toBeUndefined(); expect(e[flag]).toBe(true)
+      const err = await g.edit(e.cal!, e.id, to(e), to(e, { title: '바꿈', at: 600, min: 60 })).catch((x) => x); expect([err.kind, err.message]).toEqual(['lock', expect.stringContaining(why)]); await expect(g.drop(e.cal!, e.id, to(e))).rejects.toMatchObject({ kind: 'lock' })
+    }
+    expect(api.reqs.filter((r: { method: string; path: string }) => r.method !== 'GET' && r.path.startsWith('/calendar'))).toEqual([])
+  })
+  it('읽기만 되는 캘린더는 보기만 한다', async () => {
+    ev('kr@holiday', 'h', 600, 60)
+    for (const [id, why] of [['h', '읽기만']] as const) expect((await one(id)).lock).toContain(why)
     expect(api.reqs.filter((r: { method: string; path: string }) => r.method !== 'GET' && r.path.startsWith('/calendar'))).toEqual([])
   })
   it('지우고 되살린다 — 내가 지운 것만', async () => {
@@ -152,7 +169,7 @@ describe('GC · 남의 것 · 안 고친 칸 · 겹친 로그인', () => {
     await login(); api.put('work@group', { id: 's', summary: 's', start: { dateTime: rfc3339(day, 600).replace(':00+', ':40+') }, end: { dateTime: rfc3339(day, 660) } }); ev('work@group', '짧은 것', 700, 3); ev('work@group', '점', 720, 0)
     const a = await one('s'); await g.edit(a.cal!, 's', to(a), to(a, { at: 630 })); expect(raw('work@group', 's').start.dateTime).toBe(rfc3339(day, 630))
     const b = await one('짧은 것'); await g.edit(b.cal!, b.id, to(b), to(b, { at: 750 })); expect(raw('work@group', '짧은 것').end.dateTime).toBe(rfc3339(day, 753)); await expect(g.edit(b.cal!, b.id, to(b, { at: 750 }), to(b, { at: 750, min: 2 }))).rejects.toMatchObject({ kind: 'lock' })
-    expect((await one('점')).lock).toContain('길이가 없는')
+    expect((await one('점')).odd).toBe(true)
   })
   it('서머타임이 바뀌는 날에도 벽시계의 시각으로 보이고 옮겨진다', async () => {
     const tz = process.env.TZ; process.env.TZ = 'America/New_York'

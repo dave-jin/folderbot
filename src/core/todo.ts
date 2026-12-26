@@ -1,5 +1,6 @@
 import { ymd } from './due'
 import { codeLines } from './fence'
+import { okRule, rollOf } from './repeat'
 import type { ChatItem, TodoItem } from './types'
 
 const LINE = /^(\s*)- \[( |x|X)\] (.*)$/
@@ -9,7 +10,7 @@ export const isDoneSection = (s: string): boolean => /^(완료|done|completed)/i
 const BOT_MARK = /\s*<!--\s*bot\s*-->\s*$/
 /**
  * 줄 끝 표식 — 보이는 마감(`📅 날짜` · CK-1)과 보이지 않는 주석들(`<!-- ak:ID -->` 짝 · `<!-- bot -->`/`<!-- bot:proposed -->` 주인).
- * 쓰는 차례는 늘 `본문 #태그 ⏫ 📅 마감 ⏳ 할 날 ✅ 끝낸 날 <!-- someday --> <!-- at --> <!-- gcal --> <!-- t:ID --> <!-- ak:ID --> <!-- bot -->` 이고, 읽을 때는 주석 차례를 따지지 않는다(사람이 옵시디언에서 옮겨 적어도 읽힌다).
+ * 쓰는 차례는 늘 `본문 #태그 <!-- rep:… --> ⏫ 📅 마감 ⏳ 할 날 ✅ 끝낸 날 <!-- someday --> <!-- at --> <!-- gcal --> <!-- t:ID --> <!-- ak:ID --> <!-- bot -->` 이고, 읽을 때는 주석 차례를 따지지 않는다(사람이 옵시디언에서 옮겨 적어도 읽힌다).
  */
 export interface LineMeta {
   by: TodoItem['by']; due?: string; ak?: string; proposed?: boolean; /** 제안한 날(`<!-- bot:proposed YYYY-MM-DD -->`) — 7일 지난 제안을 접는다 */ proposedAt?: string
@@ -29,6 +30,8 @@ export interface LineMeta {
   flag?: boolean
   /** TD · 태그 — 본문 끝의 `#태그`. 표식이 아니라 글의 일부라 `splitMeta` 는 건드리지 않고(문서에서 늘 보인다) `splitTags` 가 읽는다 */
   tags?: string[]
+  /** RP · 반복 `<!-- rep:FREQ=WEEKLY;BYDAY=SA -->`(`core/repeat`). 본문 바로 뒤에 적는다 — 이 표식을 모르는 옛 판도 뒤의 표식들은 그대로 읽게 */
+  rep?: string
 }
 /** TD · 본문 끝에 이어진 `#태그` 들. 숫자뿐인 것(`#123`)과 본문이 통째로 태그인 것은 태그가 아니다 */
 export function splitTags(text: string): { text: string; tags: string[] } {
@@ -52,7 +55,7 @@ export const AT_RE = /^([01]\d|2[0-3]):[0-5]\d$/
 export function splitMeta(body: string): { text: string; meta: LineMeta } {
   const meta: LineMeta = { by: 'me' }
   let t = body
-  // ⚠ 📅 가 표식 뒤에 와도 읽는다 — 옵시디언 Tasks 는 줄 맨 끝에 📅 를 붙인다(리뷰 10/16: 그때 짝 표식을 잃고 Akiflow 에 두 벌이 생겼다)
+  // ⚠ 📅 가 표식 뒤에 와도 읽는다 — 옵시디언 Tasks 는 줄 맨 끝에 📅 를 붙인다(리뷰 10/16: 그때 짝 표식을 잃어 두 벌이 생겼다)
   for (let i = 0; i < 16; i++) {
     const d = !meta.due ? TAIL_DUE.exec(t) : null
     if (d) { meta.due = d[1]; t = t.slice(0, d.index); continue }
@@ -72,6 +75,7 @@ export function splitMeta(body: string): { text: string; meta: LineMeta } {
     else if (/^gcal:[A-Za-z0-9_-]+$/.test(v)) meta.gcal = v.slice(5)
     else if (/^t:[a-z0-9]{8}$/.test(v)) meta.id = v.slice(2)
     else if (v === 'someday') meta.someday = true
+    else if (v.startsWith('rep:') && okRule(v.slice(4))) meta.rep = v.slice(4)
     else break                                   // 모르는 주석은 본문으로 둔다
     t = t.slice(0, m.index)
   }
@@ -98,7 +102,7 @@ function stampProposed<T extends Partial<LineMeta>>(m: T, was?: boolean): T {
   return m.proposedAt || was ? m : { ...m, proposedAt: ymd(new Date()) }
 }
 export function metaTail(meta: Partial<LineMeta>): string {
-  return `${meta.flag ? ' ⏫' : ''}${meta.due ? ` 📅 ${meta.due}` : ''}${meta.sched ? ` ⏳ ${meta.sched}` : ''}${meta.doneAt ? ` ✅ ${meta.doneAt}` : ''}${meta.someday ? ' <!-- someday -->' : ''}${meta.at ? ` <!-- at:${meta.at} -->` : ''}${meta.gcal ? ` <!-- gcal:${meta.gcal} -->` : ''}${meta.id ? ` <!-- t:${meta.id} -->` : ''}${meta.ak ? ` <!-- ak:${meta.ak} -->` : ''}${meta.note ? ` <!-- note:${meta.note} -->` : ''}${meta.by === 'bot' ? (meta.proposed ? ` <!-- bot:proposed${meta.proposedAt ? ` ${meta.proposedAt}` : ''} -->` : ' <!-- bot -->') : ''}`
+  return `${meta.rep ? ` <!-- rep:${meta.rep} -->` : ''}${meta.flag ? ' ⏫' : ''}${meta.due ? ` 📅 ${meta.due}` : ''}${meta.sched ? ` ⏳ ${meta.sched}` : ''}${meta.doneAt ? ` ✅ ${meta.doneAt}` : ''}${meta.someday ? ' <!-- someday -->' : ''}${meta.at ? ` <!-- at:${meta.at} -->` : ''}${meta.gcal ? ` <!-- gcal:${meta.gcal} -->` : ''}${meta.id ? ` <!-- t:${meta.id} -->` : ''}${meta.ak ? ` <!-- ak:${meta.ak} -->` : ''}${meta.note ? ` <!-- note:${meta.note} -->` : ''}${meta.by === 'bot' ? (meta.proposed ? ` <!-- bot:proposed${meta.proposedAt ? ` ${meta.proposedAt}` : ''} -->` : ' <!-- bot -->') : ''}`
 }
 
 /** `- [ ] 제목: 설명 <!-- bot -->` 줄들을 읽는다. 중첩은 평평하게. 각 줄에 위쪽 `## 제목`(절)을 붙인다. */
@@ -112,11 +116,11 @@ export function parseTodo(md: string): TodoItem[] {
     const m = LINE.exec(raw)
     if (!m) return
     const { text: raw0, meta } = splitMeta(m[3]), { text: body, tags } = splitTags(raw0)
-    const c = body.indexOf(':')
+    const c = body.search(/(?<!\d):|:(?!\d)/)   // «17:26» · «1:1» 의 쌍점은 제목과 설명을 가르지 않는다
     const title = c > 0 ? body.slice(0, c).trim() : body
     const desc = c > 0 ? body.slice(c + 1).trim() : ''
     const nth = seen.get(title) ?? 0; seen.set(title, nth + 1)
-    out.push({ line: i, done: m[2] !== ' ', title, desc, by: meta.by, section, ...(nth ? { nth } : {}), ...(meta.due ? { due: meta.due } : {}), ...(meta.ak ? { ak: meta.ak } : {}), ...(meta.proposed ? { proposed: true, ...(meta.proposedAt ? { proposedAt: meta.proposedAt } : {}) } : {}), ...(meta.note ? { note: meta.note } : {}), ...(meta.doneAt ? { doneAt: meta.doneAt } : {}), ...(meta.sched ? { sched: meta.sched } : {}), ...(meta.at ? { at: meta.at } : {}), ...(meta.gcal ? { gcal: meta.gcal } : {}), ...(meta.id ? { id: meta.id } : {}), ...(meta.someday ? { someday: true } : {}), ...(meta.flag ? { flag: true } : {}), ...(tags.length ? { tags } : {}) })
+    out.push({ line: i, done: m[2] !== ' ', title, desc, by: meta.by, section, ...(nth ? { nth } : {}), ...(meta.due ? { due: meta.due } : {}), ...(meta.ak ? { ak: meta.ak } : {}), ...(meta.proposed ? { proposed: true, ...(meta.proposedAt ? { proposedAt: meta.proposedAt } : {}) } : {}), ...(meta.note ? { note: meta.note } : {}), ...(meta.doneAt ? { doneAt: meta.doneAt } : {}), ...(meta.sched ? { sched: meta.sched } : {}), ...(meta.at ? { at: meta.at } : {}), ...(meta.gcal ? { gcal: meta.gcal } : {}), ...(meta.id ? { id: meta.id } : {}), ...(meta.someday ? { someday: true } : {}), ...(meta.flag ? { flag: true } : {}), ...(tags.length ? { tags } : {}), ...(meta.rep ? { rep: meta.rep } : {}) })
   })
   return out
 }
@@ -141,6 +145,22 @@ export function toggleLine(md: string, line: number, done: boolean, stamp?: stri
   const body = want !== sm.meta.doneAt ? `${sm.text}${metaTail({ ...sm.meta, doneAt: want })}` : m[3]
   lines[line] = `${m[1]}- [${done ? 'x' : ' '}] ${body}`
   return lines.join(nl)
+}
+
+/**
+ * RP · 반복하는 일을 끝낸다 — 다음 날짜의 새 줄을 바로 위에 세우고, 끝낸 줄에서는 반복을 뗀다(그래서 같은 줄이 다음 것을 두 번 만들지 않는다).
+ * 마감이 있으면 같은 만큼 뒤로 간다. 끝난 반복이면 새 줄 없이 반복만 뗀다. `line` 은 끝낼 줄이 지금 선 자리다.
+ */
+export interface Rolled { md: string; line: number; rep: string; /** 새 줄 */ next?: { id: string; day: string; note?: string } }
+export function rollLine(md: string, line: number, today: string, fresh: { id: string; note: string }): Rolled | null {
+  const { nl, lines } = split(md), m = LINE.exec(lines[line] ?? ''); if (!m) return null
+  const { text, meta } = splitMeta(m[3]); if (!meta.rep || meta.proposed) return null
+  const base = meta.sched ?? meta.due, r = rollOf(meta.rep, base, today), { rep, ...rest } = meta
+  lines[line] = `${m[1]}- [${m[2]}] ${text}${metaTail(rest)}`; if (!r) return { md: lines.join(nl), line, rep }
+  const move = (d: string) => { const gap = Math.round((Date.parse(r.day) - Date.parse(base!)) / 86_400_000); return new Date(Date.parse(d) + gap * 86_400_000).toISOString().slice(0, 10) }, late = meta.due && base ? move(meta.due) : undefined
+  const next: LineMeta = { by: meta.by, rep: r.rule, ...(meta.flag ? { flag: true } : {}), ...(late ? { due: late } : {}), ...(meta.sched || !meta.due ? { sched: r.day } : {}), ...(meta.at ? { at: meta.at } : {}), id: fresh.id, ...(meta.note ? { note: fresh.note } : {}) }
+  lines.splice(line, 0, `${m[1]}- [ ] ${text}${metaTail(next)}`)
+  return { md: lines.join(nl), line: line + 1, rep, next: { id: fresh.id, day: r.day, ...(meta.note ? { note: meta.note } : {}) } }
 }
 
 /**
@@ -344,7 +364,7 @@ export function moveToSection(md: string, line: number, name: string, before?: n
  */
 export const TODO_RULES_PROMPT = `이 폴더의 todo.md 는 사람과 봇이 같이 쓰는 할 일 목록이다. 규약:
 1. 할 일 한 줄 = 누군가 해야 할 행동 하나. 기다리는 일·확인 필요는 체크박스가 아니라 일반 불릿("- ")으로 쓴다.
-2. 봇은 줄을 직접 쓰지 않고 todo_propose 로 제안한다. 사람이 [넣기] 한 것만 정식 할 일이 되고 Akiflow 로 간다. 예외: 사람이 대화에서 «할 일로 적어 줘» 라고 한 것은 todo_add 로 바로 쓴다.
+2. 봇은 줄을 직접 쓰지 않고 todo_propose 로 제안한다. 사람이 [넣기] 한 것만 정식 할 일이 된다. 예외: 사람이 대화에서 «할 일로 적어 줘» 라고 한 것은 todo_add 로 바로 쓴다.
 3. 봇 자신이 다음 세션에 할 일은 todo.md 가 아니라 state.md «다음 작업» 에 쓴다.
 4. 줄 모양은 "- [ ] 제목(한글 15자 이내): 설명 — 약 N분 · 첫 행동: …" 이다. 마감은 바깥에서 정해진 날(제출일·행사일·약속일)만 due 로 준다 — 줄 끝에 "📅 YYYY-MM-DD" 로 붙는다. 지어내지 않는다.
 5. 같은 일이 이미 있으면 새로 만들지 않는다 — 그 줄 설명에 덧붙이자고 대화에서 말한다.

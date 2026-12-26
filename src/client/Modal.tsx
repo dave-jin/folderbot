@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { useEsc } from './esc'
 import { Icon } from './FolderBot'
 
@@ -60,6 +61,14 @@ export function Modal({ title, sub, size, cls = '', label, onClose, onEsc, head,
       {foot ? <div className="modal-f">{foot}</div> : null}
     </div>
   </>
+}
+
+/**
+ * 맨 위 층 — 떠 있는 창(`Float` · 할 일 상세 · 일정 창)은 `body` 의 메뉴 층이라, 앱 틀 안의 창은 z 를 아무리 올려도 그 밑에 깔린다.
+ * 그 위에서 물어야 하는 창(확인 · 에이전트 고르기 · 시킬 말)은 이 층에 세운다. 안에서 누른 것은 밖으로 안 새어 밑의 창이 닫히지 않는다 (PO · 2026-12-26 캡처로 찾음).
+ */
+export function TopLayer({ children }: { children: ReactNode }) {
+  return createPortal(<div className="topw" onMouseDown={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>{children}</div>, document.body)
 }
 
 /** 오른쪽 위 ✕ — 틀 밖의 창(설정)도 같은 단추를 쓴다 */

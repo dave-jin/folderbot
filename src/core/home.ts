@@ -15,7 +15,7 @@ export function folderDue(b: Pick<DueBot, 'due' | 'todoDue'>): string | null {
 }
 
 /** 폴더 할 일 한 줄 — `/api/todos?items=1` 이 준다(«오늘» 의 찾기가 쓴다) */
-export interface BoardItem { line: number; title: string; desc: string; by: 'me' | 'bot'; due?: string; /** DY · 할 날 */ sched?: string; ak?: string }
+export interface BoardItem { line: number; title: string; desc: string; by: 'me' | 'bot'; due?: string; /** DY · 할 날 */ sched?: string }
 /**
  * 폰 알약 «폴더 찾기» (결정 ③ A안) — 표시 이름 · 폴더 경로 · 칸(Projects/Area)에서 찾는다.
  * 조합 중인 한글(«디ㅋ»)도 걸린다(CD 의 자모 비교). 빈 질의면 아무것도 안 걸린다 — 목록은 원래 홈이 보여 준다.

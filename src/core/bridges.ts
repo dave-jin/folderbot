@@ -62,6 +62,8 @@ export interface PeerDef {
    * 비면 받는 봇(`deliver_to`) 하나만. 폴더 봇마다 «<icon> <name> 채널» 이 따로 생긴다(2026-10-24 Dave «폴더 봇 직접 · 시키기까지»)
    */
   mayAsk: string[]
+  /** BT · `folderbot todo` 로 할 일을 바로 읽고 고칠 수 있나 — yml `may_todo: true` (2026-12-26 Dave «할일이는 근거 있으면 바로») */
+  mayTodo?: true
   /** BQ-8 · 이 시간 안에 상대의 신호(커서 갱신·편지)가 없으면 «상대 끊김» */
   expectEveryMs?: number
   /** 끊겼을 때 따로 울릴 명령 — 메시지가 마지막 인자로 붙는다 */
@@ -119,6 +121,7 @@ export function parseBridges(text: string): BridgesConfig {
     const wakeOn = onRaw === null ? [...WAKE_ON_DEFAULT] : onRaw.filter((x, k, a) => WAKE_ON.includes(x) && x !== 'urgent' && a.indexOf(x) === k)
     const askRaw = Array.isArray(r.may_ask) ? (r.may_ask as unknown[]).map((x) => String(x).normalize('NFC').trim()).filter(Boolean) : r.may_ask === undefined ? [] : null
     if (askRaw === null) errors.push(`연결 «${id}»: may_ask 는 목록이에요(예: [orch, "2. Area/*"])`)
+    if (r.may_todo !== undefined && typeof r.may_todo !== 'boolean') errors.push(`연결 «${id}»: may_todo 는 true 나 false 예요`)
     let inbound: { env: string } | undefined
     if (r.inbound === true) inbound = { env: `~/.config/secrets/folderbot-bridge-${id}-in.env` }
     else if (r.inbound && typeof r.inbound === 'object' && (r.inbound as Record<string, unknown>).env) inbound = { env: String((r.inbound as Record<string, unknown>).env) }
@@ -135,6 +138,7 @@ export function parseBridges(text: string): BridgesConfig {
       deliver: { bot: String(d.bot ?? 'orch').trim() || 'orch', session: String(d.session ?? `${icon} ${name} 채널`).trim() },
       maySend: Array.isArray(r.may_send) ? (r.may_send as unknown[]).map(String) : ['orch'],
       mayAsk: askRaw ?? [],
+      ...(r.may_todo === true ? { mayTodo: true as const } : {}),
       wakeOn,
       trust,
       daveMay,
@@ -254,7 +258,7 @@ export function channelSpawn(trust: Trust, daveMay: readonly string[] = []): { p
   if (trust === 'act') return { permissionMode: 'bypassPermissions', strictMcp: false, disallowed: [], allowed: [] }
   // CN · dave_may 는 목록에 남겨 두고(세션은 하나라 턴마다 못 바꾼다) 턴 출처로 MCP 가 거른다(core/turnGuard · «Dave 말» 턴만)
   const open = fb(daveMay.filter((x) => DAVE_MAY.includes(x)))
-  const always = fb(['folder_move', 'folder_create', 'bot_retire', 'routine_add', 'routine_update', 'routine_remove', 'routine_run', 'orch_ask']).filter((x) => !open.includes(x))
+  const always = fb(['folder_move', 'folder_create', 'bot_retire', 'routine_add', 'routine_update', 'routine_remove', 'routine_run', 'orch_ask', 'todo_update', 'todo_replan']).filter((x) => !open.includes(x))
   if (trust === 'propose') return { permissionMode: 'default', strictMcp: true, disallowed: [...WRITE_BUILTINS, ...always], allowed: [...CHANNEL_ALLOW.propose, ...open] }
   return { permissionMode: 'default', strictMcp: true, disallowed: [...WRITE_BUILTINS, ...always, ...fb(['bot_send', 'todo_add', 'todo_propose', 'bot_start', 'bot_stop', 'bots_reorder']).filter((x) => !open.includes(x))], allowed: [...CHANNEL_ALLOW.read, ...open] }
 }
@@ -271,7 +275,7 @@ export function channelSpawn(trust: Trust, daveMay: readonly string[] = []): { p
  * propose — read + 봇에게 나눠 주기(`bot_send`) · 할 일 남기기(`todo_add`). 봇 켜고 끄기·순서는 «제안» 이 아니라 뺀다
  */
 const READ_BUILTINS = ['Read', 'Grep', 'Glob', 'LS', 'NotebookRead', 'TodoWrite']
-const FB_READ = fb(['bots_list', 'bot_status', 'bot_sessions', 'vault_tree', 'vault_search', 'rules_get', 'routine_list', 'inbox_list', 'bots_candidates', 'bridge_send', 'orch_report'])
+const FB_READ = fb(['bots_list', 'bot_status', 'bot_sessions', 'vault_tree', 'vault_search', 'rules_get', 'routine_list', 'inbox_list', 'bots_candidates', 'todo_list', 'bridge_send', 'orch_report'])
 export const CHANNEL_ALLOW: Record<'read' | 'propose', readonly string[]> = {
   read: [...READ_BUILTINS, ...FB_READ],
   propose: [...READ_BUILTINS, ...FB_READ, ...fb(['bot_send', 'todo_add', 'todo_propose'])],   // CK-3 · 바깥 상대의 턴에서 todo_add 는 제안으로 내려간다

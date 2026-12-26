@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { tellDone } from './TaskSess'
 import { useStore } from './store'
 import { ApiError, api } from './api'
 import { Icon } from './FolderBot'
@@ -7,7 +8,8 @@ import { errText } from './errText'
 import { focusAct, reopenPick, useNow } from './Focus'
 import type { Say } from './Sheets'
 import { Asks, CalLine, Due, Sec, calOn, goOf, keyOf, lineOf, minText, useUndo, fixLine, type Acts, type Ctl, type Go } from './dayParts'
-import { EventCard, useLogin } from './GCal'
+import { useLogin } from './GCal'
+import { useEvent } from './EventEdit'
 import { TimeGrid, useGap } from './TimeGrid'
 import { hm, leftCount, nowTodo, timedOf, type DayProposal, type DayTodo, type TodayData } from '../core/day'
 import { FOCUS_MS, REST_MS, clock, leftMs } from '../core/focus'
@@ -65,7 +67,7 @@ export function useToday(say: Say): TodayCtl {
   const act: TodayCtl['act'] = async (body, quiet) => {
     try {
       const h = share.current, r = await api<{ today: TodayData; tasks?: TasksData; note: string; key?: string }>('/today', { body: { ...fixLine(h?.todos ?? cur.current?.todos, body), ...(h ? { view: h.view } : {}) } })
-      gen.current++; setD(r.today); setErr(''); if (r.tasks) share.current?.take(r.tasks)
+      tellDone(body, h?.todos ?? cur.current?.todos); gen.current++; setD(r.today); setErr(''); if (r.tasks) share.current?.take(r.tasks)
       return { note: r.note, key: r.key }
     } catch (e) {
       const x = e instanceof ApiError ? (e.data as { today?: TodayData; tasks?: TasksData } | undefined) : undefined
@@ -107,10 +109,10 @@ export function useToday(say: Say): TodayCtl {
 
 // ───────── 작은 부품 ─────────
 /** 레일 맨 위 줄 — 남은 일 수. 집중 중이면 주황 시계 */
-export function TodayRail({ on, open, left }: { on: boolean; open: () => void; left: number }) {
+export function TodayRail({ on, open, left, wait = 0 }: { on: boolean; open: () => void; left: number; /** PO · 내 답을 기다리는 세션 수 — 볼트 전체 */ wait?: number }) {
   const { s } = useStore(); const f = s.focus ?? null; const now = useNow(f?.phase === 'focus')
   return <button className={`nav td-nav ${on ? 'on' : ''}`} onClick={open} aria-current={on ? 'page' : undefined}><Icon n="plan" size={14} /><span>플래너</span>
-    {f?.phase === 'focus' ? <span className="bd fc">{clock(leftMs(f, now))}</span> : left ? <span className="bd">{left}</span> : null}</button>
+    {wait ? <span className="wt" data-wait={wait}>내 답 {wait}</span> : null}{f?.phase === 'focus' ? <span className="bd fc">{clock(leftMs(f, now))}</span> : left ? <span className="bd">{left}</span> : null}</button>
 }
 
 // ───────── 지금 할 일 ─────────
@@ -153,14 +155,14 @@ export function NowCard({ a, phone, go, onPlan, onOpen }: { a: Acts; phone?: boo
 /** 폰의 «오늘» — 지금부터 세 시간. 하루 전체는 «할 일» 의 시간표가 보여 준다 */
 export function Near({ a, say, onWhole, onOpen }: { a: Acts; say: Say; onWhole: () => void; onOpen: (key: string) => void }) {
   const { d } = a, gap = useGap(true), login = useLogin(d.cal, say); const from = Math.min(Math.floor(a.now / 60) * 60, 24 * 60 - 180), later = [...timedOf(d.todos).map((t) => t.at!), ...d.cal.events.filter((e) => !e.allDay).map((e) => e.from)].filter((m) => m >= from + 180).length
-  const days = d.cal.events.filter((e) => e.allDay), [ev, setEv] = useState(''), seen = days.find((e) => e.id === ev)
+  const days = d.cal.events.filter((e) => e.allDay), ev = useEvent(true)
   return <>
     <Sec title="시간표"><button className="btn ghost" onClick={onWhole}>하루 전체{later ? ` · 뒤에 ${later}개` : ''}</button></Sec>
     <CalLine a={a} say={say} login={login} />
     <Asks a={a} login={login} />{login.ui}
-    {days.length ? <div className="td-days">{days.map((e) => <button key={e.id} className="el" onClick={() => setEv(e.id)} title={e.title}>{e.title}</button>)}</div> : null}
-    {seen ? <Modal size="s" cls="td-sheet" title="구글 일정" onClose={() => setEv('')}><EventCard a={a} e={seen} after={() => setEv('')} /></Modal> : null}
-    <TimeGrid days={[a]} gap={gap} phone near={{ from, to: from + 180 }} menu={false} evPop onOpen={onOpen} />
+    {days.length ? <div className="td-days">{days.map((e) => <button key={e.id} className="el" onClick={(x) => ev.show(a, { k: 'ev', e, day: d.day }, x.currentTarget)} title={e.title}>{e.title}</button>)}</div> : null}
+    {ev.ui}
+    <TimeGrid days={[a]} gap={gap} phone near={{ from, to: from + 180 }} menu={false} ev={ev} onOpen={onOpen} />
   </>
 }
 

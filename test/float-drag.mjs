@@ -35,8 +35,9 @@ const dragAt = (pg) => pg.evaluate(() => {
 })
 /** 새 주제 메뉴에서 하나를 골라 그 에이전트의 세션이 열리는지 */
 const pick = async (pg, opener, label, vendor, tap) => {
-  await pg.evaluate((s) => { location.hash = `bot=orch&s=${s}` }, topic.id); await wait(500)
+  await pg.evaluate(([s, full]) => { location.hash = `bot=orch&s=${s}${full}` }, [topic.id, tap ? '' : '&full=1']); await wait(500)
   const hit = (loc) => (tap ? loc.tap() : loc.click())
+  if (tap) { await pg.locator('[data-orch-more]').tap(); await pg.waitForSelector('.orch-m') }   // PO · 폰의 «새 주제» 는 오케스트레이터 ⋯ 안에 있다
   await hit(pg.locator(opener)); await hit(pg.locator('.menu button', { hasText: label }))
   const sid = async () => /s=(s_[a-z0-9]+)/.exec(await pg.evaluate(() => location.hash))?.[1]
   const moved = await until(async () => { const s = await sid(); return !!s && s !== topic.id })
@@ -48,7 +49,7 @@ try {
   // ── 데스크톱 (맥 앱 모양) ──
   const pg = await br.newPage({ viewport: { width: 1500, height: 850 } }); const errs = []; pg.on('pageerror', (e) => errs.push(e.message))
   await pg.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); window.folderbotDesktop = {} })
-  await pg.goto(base + `/#bot=orch&s=${topic.id}`); await pg.waitForSelector('.app.desktop [data-new-topic]', { timeout: 15000 }); await wait(600)
+  await pg.goto(base + `/#bot=orch&full=1&s=${topic.id}`); await pg.waitForSelector('.app.desktop [data-new-topic]', { timeout: 15000 }); await wait(600)
   // 메뉴 뒤에 끌기 영역을 깐다 — Dave 맥북에서 항목 자리까지 끌기로 잡힌 상태
   await pg.evaluate(() => { const d = document.createElement('div'); d.id = 'fd-band'; d.style.cssText = 'position:fixed;left:0;right:0;top:0;height:200px;pointer-events:none;-webkit-app-region:drag'; document.body.prepend(d) })
   await pg.click('[data-new-topic]'); await pg.waitForSelector('.menu'); await wait(200)
@@ -63,8 +64,8 @@ try {
   // ── 폰 (390) ──
   const ctx = await br.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true })
   const ph = await ctx.newPage(); await ph.addInitScript(() => localStorage.setItem('folderbot:token', 'x'))
-  await ph.goto(base + `/#bot=orch&s=${topic.id}`); await ph.waitForSelector('[data-phone-new]', { timeout: 15000 }); await wait(600)
-  out.phone = [await pick(ph, '[data-phone-new]', 'Claude Code', 'claude', true), await pick(ph, '[data-phone-new]', 'Codex', 'codex', true)]
+  await ph.goto(base + `/#bot=orch&s=${topic.id}`); await ph.waitForSelector('[data-orch-more]', { timeout: 15000 }); await wait(600)
+  out.phone = [await pick(ph, '[data-new-topic]', 'Claude Code', 'claude', true), await pick(ph, '[data-new-topic]', 'Codex', 'codex', true)]
   await ctx.close()
   ok = out.drag.ok && out.desk.every(good) && out.phone.every(good) && !errs.length
   console.log(JSON.stringify({ ok, ...out }, null, 1))

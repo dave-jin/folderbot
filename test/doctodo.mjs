@@ -72,7 +72,7 @@ try {
   // ── 플래너 ── 그 줄로
   await pg.click('.side.left .td-nav'); await pg.locator('.pl-v button', { hasText: '계획' }).click(); await pg.waitForSelector('.pl-row')
   await wait(500); const tp = (await pg.$$eval('.pl-row', (l) => l.map((e) => e.innerText))).join('\n'); ok('플래너에도 선다', /대관 확인/.test(tp) && /강의안/.test(tp), tp.slice(0, 500)); await sh('할-일-화면')
-  await pg.locator('.pl-row', { hasText: '대관 확인' }).first().locator('.b').dblclick(); await pg.waitForSelector('.tkd'); await wait(400); await sh('할-일-자세히'); ok('상세 창에 적은 문서', /강의안/.test(await pg.locator('.tkd [data-godoc]').innerText()))
+  await pg.locator('.pl-row', { hasText: '대관 확인' }).first().locator('.b').dblclick({ position: { x: 16, y: 8 } }); await pg.waitForSelector('.tkd'); await wait(400); await sh('할-일-자세히'); ok('상세 창에 적은 문서', /강의안/.test(await pg.locator('.tkd [data-godoc]').innerText()))
   // 밖(봇 · 다른 편집기)에서 고쳐도 목록이 따라온다
   await pg.goto(`${base}/#bot=${bot.id}`); await pg.reload(); await pg.waitForSelector('.composer .cin'); await pg.waitForSelector('.dtodo'); writeFileSync(join(root, R, DOC), file().replace('대관 확인', '대관 다시 확인')); ok('밖에서 고치면 따라온다', !!(await until(() => pg.evaluate(() => [...document.querySelectorAll('.dtodo .tt')].some((e) => e.textContent === '대관 다시 확인')), 50)))
   await wait(1200); await pg.locator('.dtodo .tdb', { hasText: '대관 다시 확인' }).click(); await pg.waitForSelector('.docwrap .cm-content'); await wait(900); ok('누르면 문서의 그 줄로', await pg.evaluate(() => document.querySelector('.lp-hit')?.closest('.cm-line')?.textContent.includes('대관 다시 확인')), await pg.evaluate(() => ({ hit: document.querySelectorAll('.lp-hit').length, doc: window.__fbEditor?.state.doc.toString() })))

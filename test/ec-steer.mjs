@@ -143,6 +143,11 @@ export async function ecSteer({ base, data, botId, br, check, shots }) {
       return { pg, errs }
     }
     /** 폰 홈(봇 목록) — 대화 머리의 ☰ 로 연다 */
+    // PO(2026-12-26) — 세션 창은 플래너 «세션» 보기의 [세션 정리] 가 연다
+    const cleanOf = async (pg) => {
+      if (!(await pg.$('[data-clean]'))) { if (await pg.$('.mhome .t-sess')) await pg.tap('.mhome .t-sess'); else { await pg.click('.side.left .td-nav'); await pg.click('.pl-v button:has-text("세션")') } }
+      await pg.waitForSelector('[data-clean]', { timeout: 6000 }); await wait(250); await pg.click('[data-clean]')
+    }
     const phoneHome = async (pg, sid) => { await goto(pg, sid); await pg.evaluate(() => document.activeElement?.blur?.()); await wait(300); await pg.tap('.chat-hdr .hb-menu'); await pg.waitForSelector('.mhome', { timeout: 6000 }); await wait(400) }
     const goto = async (pg, sid, bot = botId) => { await pg.goto(`${base}/#bot=${bot}&s=${sid}`); await pg.waitForSelector('.composer .cin', { timeout: 15000 }); await wait(500) }
     const sidOf = (pg) => pg.evaluate(() => new URLSearchParams(location.hash.slice(1)).get('s'))
@@ -291,7 +296,7 @@ export async function ecSteer({ base, data, botId, br, check, shots }) {
       const r = await newSession('EC 탭 일하는중'); await say(r.id, '느린일 길게 EC-U8'); await running(r.id)
       const un = await newSession('EC 탭 안읽음'); await say(un.id, '되읊어: 안 읽은 답 EC-U8'); await stateIs(un.id, 'done')
       const home = await newSession('EC 탭 쉼'); await goto(pg, home.id)
-      await pg.click('.side.left .numrow .t-sess'); await pg.waitForSelector('.modal.clean.manage .stabs', { timeout: 4000 })
+      await cleanOf(pg); await pg.waitForSelector('.modal.clean.manage .stabs', { timeout: 4000 })
       const tabs = () => pg.$$eval('.modal.clean .stabs .stab', (bs) => bs.map((b) => ({ k: b.dataset.tab, t: b.querySelector('span')?.textContent ?? '', c: Number(b.querySelector('.c')?.textContent), on: b.classList.contains('on'), sel: b.getAttribute('aria-selected') })))
       const rowIds = () => pg.$$eval('.modal.clean tbody tr[data-id]', (r) => r.map((x) => x.dataset.id))
       const t0 = await tabs()
@@ -319,7 +324,7 @@ export async function ecSteer({ base, data, botId, br, check, shots }) {
       if (await pg.$$eval('.modal.clean tbody input:checked', (x) => x.length)) await pg.click('.modal.clean thead th.ck input')
       // 다시 열면 «전체»
       await pg.click('.modal.clean .stab[data-tab="work"]'); await pg.click('.modal.clean .modal-h .ib'); await wait(250)
-      await pg.click('.side.left .numrow .t-sess'); await pg.waitForSelector('.modal.clean.manage .stabs', { timeout: 4000 })
+      await cleanOf(pg); await pg.waitForSelector('.modal.clean.manage .stabs', { timeout: 4000 })
       must((await tabs()).find((x) => x.on)?.k === 'all', '고른 탭을 기억했다(늘 «전체» 로 연다)')
       await pg.click('.modal.clean .modal-h .ib'); await wait(200)
       K.tabWait = w.id; K.tabRun = r.id
@@ -363,7 +368,7 @@ export async function ecSteer({ base, data, botId, br, check, shots }) {
     await check('P3 폰 — 세션 창의 탭 다섯이 한 줄(안 접힘) · 넘치면 옆으로 밀린다 · 화면은 옆으로 안 샌다 · 눌러서 거른다', async () => {
       const pg = P.pg
       const home = await newSession('EC 폰 홈 2'); await phoneHome(pg, home.id)
-      await pg.tap('.mhome .numrow .t-sess'); await pg.waitForSelector('.modal.clean.manage .stabs', { timeout: 4000 }); await wait(300)
+      await cleanOf(pg); await pg.waitForSelector('.modal.clean.manage .stabs', { timeout: 4000 }); await wait(300)
       const m = await pg.evaluate(() => { const st = document.querySelector('.modal.clean .stabs'); const r = st.getBoundingClientRect(); const bs = [...st.querySelectorAll('.stab')].map((b) => b.getBoundingClientRect()); return { n: bs.length, tops: [...new Set(bs.map((b) => Math.round(b.top)))].length, minH: Math.min(...bs.map((b) => Math.round(b.height))), right: Math.round(r.right), left: Math.round(r.left), scrollW: st.scrollWidth, clientW: st.clientWidth, ov: getComputedStyle(st).overflowX, sw: document.documentElement.scrollWidth, modalSW: document.querySelector('.modal.clean').scrollWidth, modalW: Math.round(document.querySelector('.modal.clean').getBoundingClientRect().width), lastR: Math.round(bs[bs.length - 1].right) } })
       must(m.n === 5 && m.tops === 1 && m.minH >= 34 && m.left >= 0 && m.right <= 390 && m.sw <= 390 && m.modalSW <= m.modalW + 1 && (m.ov === 'auto' || m.ov === 'scroll'), '폰 탭 치수 ' + JSON.stringify(m))
       await shot(pg, 'p3-폰-세션창-탭')

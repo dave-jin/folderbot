@@ -134,8 +134,8 @@ describe('CS · 파일이 밖에서 바뀔 때', () => {
     write(md().replace('at:13:00', 'at:15:00')); await go(1000); expect(times()[0][1]).toBe(rfc3339(day(), 900))
   })
   it('Inbox 에서 폴더로 옮겨도 같은 칸이다', async () => {
-    S.add('자료 찾기'); const l = readTodo(join(root, '0. Inbox'))[0]; S.plan('inbox', l.line, '자료 찾기', day(), 600); await go()
-    S.assign(readTodo(join(root, '0. Inbox'))[0].line, '자료 찾기', 'b1'); await go(20_000); expect(g.count('create')).toBe(1); expect(g.live()).toHaveLength(1); expect(row('자료 찾기').gcal).toBe('ev1')
+    S.add('자료 찾기'); const l = readTodo(root)[0]; S.plan('inbox', l.line, '자료 찾기', day(), 600); await go()
+    S.assign(readTodo(root)[0].line, '자료 찾기', 'b1'); await go(20_000); expect(g.count('create')).toBe(1); expect(g.live()).toHaveLength(1); expect(row('자료 찾기').gcal).toBe('ev1')
   })
   it('여섯 줄이 한꺼번에 사라지면 묻고, 빼라고 해야 뺀다', async () => {
     write(Array.from({ length: 6 }, (_, i) => `- [ ] 일${i} ⏳ ${day()} <!-- at:1${i}:00 -->`).join('\n') + '\n- [ ] 남는 일\n'); await go(); expect(g.live()).toHaveLength(6)

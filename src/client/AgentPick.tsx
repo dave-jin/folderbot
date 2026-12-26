@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useEsc } from './esc'
+import { TopLayer } from './Modal'
 import type { HarnessDetail } from '../core/types'
 import { PROVIDER_LABEL, type Provider, type ProviderId } from '../core/agents'
 import { api } from './api'
@@ -56,7 +57,7 @@ export function AgentPickHost() {
     ['모델', `${model} · 생각 ${s.defaults.effort || 'high'}`, false, () => { done(null); window.dispatchEvent(new CustomEvent('fb:settings', { detail: sel === 'codex' ? 'codex' : 'claude' })) }],
     ['권한', '물어봄 — 쓰기 전에 확인', false, null]
   ]
-  return <>
+  return <TopLayer>
     <div className="backdrop" onClick={() => done(null)} />
     <div className="modal apick">
       <div className="ap-h">
@@ -82,5 +83,5 @@ export function AgentPickHost() {
         <button className="btn primary" onClick={() => done(sel)}><Mark id={sel} size={14} />{PROVIDER_LABEL[sel]} 로 시작</button>
       </div>
     </div>
-  </>
+  </TopLayer>
 }

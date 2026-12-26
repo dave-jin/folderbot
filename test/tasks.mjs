@@ -12,8 +12,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 const PW_CHROMIUM = process.env.PW_CHROMIUM || (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined)
 const tmp = (n) => mkdtempSync(join(tmpdir(), n)); const root = tmp('fb-vault-'), gog = tmp('fb-gog-')
-const L = '2. Projects/강의_겨울특강', J = '2. Projects/사업_자문', N = '3. Area/사업_뉴스레터', B = '3. Area/모임_독서', Z = '3. Area/개인_정비', I = '1. Inbox'
-for (const d of [I, L, J, N, B, Z, '4. Resources', '5. Archive']) mkdirSync(join(root, d), { recursive: true })
+const L = '2. Projects/강의_겨울특강', J = '2. Projects/사업_자문', N = '3. Area/사업_뉴스레터', B = '3. Area/모임_독서', Z = '3. Area/개인_정비', I = ''   // PO · 폴더 없는 일은 볼트 맨 위 todo.md 에 산다
+for (const d of ['1. Inbox', L, J, N, B, Z, '4. Resources', '5. Archive']) mkdirSync(join(root, d), { recursive: true })
 const p2 = (n) => String(n).padStart(2, '0'); const ymd = (d) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`
 const T = new Date(), at0 = (n) => ymd(new Date(T.getFullYear(), T.getMonth(), T.getDate() + n)), today = at0(0), tom = at0(1), sun = -T.getDay()
 /** 오늘 아닌 날 — 끌어 놓을 자리. 지난 날에는 못 놓으므로(일부러) 토요일이면 다음 주로 넘겨 일요일에 놓는다 */
@@ -86,8 +86,8 @@ await step('길이 끌기', async () => {
 await step('오늘 — 밀린 일 · 노트 칸', async () => {
   const late = () => mac.locator('.pl-late .t'), n = () => mac.locator('.pl-today [data-g=t-late] .pl-row').count(); const shut = await n(); await late().click(); const open1 = await until(async () => (await n()) === 2); await mac.reload(); await mac.waitForSelector('.pl-late'); await wait(300); const kept = await n()
   const heads = await mac.evaluate(() => [...document.querySelectorAll('.pl-t h2')].map((h) => [h.textContent, Math.round(h.getBoundingClientRect().top)])); const out0 = await late().evaluate((e) => { e.focus(); return 0 }) // eslint-disable-line no-unused-vars
-  await mac.click('.pl-note .ib[aria-label="오늘 노트 접기"]'); const row1 = await until(() => mac.$('.pl-today .nt-row')); const gone = !(await mac.$('.pl-note')); await mac.click('.pl-today .nt-row'); const back = await until(() => mac.$('.pl-note')); await late().click(); await until(async () => (await n()) === 0)
-  check('오늘 — 밀린 일 · 노트 칸', { shut, open1, kept, heads, row1: !!row1, gone, back: !!back, ok: shut === 0 && !!open1 && kept === 2 && heads.map((h) => h[0]).join() === '오늘,시간표,오늘 노트' && new Set(heads.map((h) => h[1])).size === 1 && !!row1 && gone && !!back })
+  await mac.click('.pl-sd button:has-text("노트")'); await mac.click('.pl-note .ib[aria-label="오늘 노트 접기"]'); const row1 = await until(() => mac.$('.pl-today .nt-row')); const gone = !(await mac.$('.pl-note')); await mac.click('.pl-today .nt-row'); const back = await until(() => mac.$('.pl-note')); await late().click(); await until(async () => (await n()) === 0)
+  check('오늘 — 밀린 일 · 노트 칸', { shut, open1, kept, heads, row1: !!row1, gone, back: !!back, ok: shut === 0 && !!open1 && kept === 2 && heads.map((h) => h[0]).join() === '오늘,시간표' && new Set(heads.map((h) => h[1])).size === 1 && !!row1 && gone && !!back })
 })
 await step('계획', async () => {
   const rail = () => mac.evaluate(() => ({ cur: document.querySelector('.curf .brow')?.dataset.id, ids: [...document.querySelectorAll('.side.left .sb-list .brow')].map((b) => b.dataset.id).join(), find: Math.round(document.querySelector('.side.left .lhead').getBoundingClientRect().top) }))
@@ -105,7 +105,7 @@ await step('접힘 기억 · 옛 주소', async () => {
   check('접힘 기억 · 옛 주소', { kept, all, open1, old, ok: kept.join() === '0,1' && !!all && !!open1 && Object.values(old).every(Boolean) })
 })
 await step('오늘로 · 여러 개', async () => {
-  await row('실습 파일').hover(); await row('실습 파일').locator('.pl-q').click(); const one = await until(() => line(L, '실습 파일').includes(`⏳ ${today}`)); const here = await until(async () => (await trow('실습 파일').count()) === 1 && !(await row('실습 파일').count())); await mac.click('.toast button:has-text("되돌리기")'); const back = await until(() => !/⏳/.test(line(L, '실습 파일')))
+  await row('실습 파일').hover(); await row('실습 파일').locator('.pl-q .btn:has-text("오늘로")').click(); const one = await until(() => line(L, '실습 파일').includes(`⏳ ${today}`)); const here = await until(async () => (await trow('실습 파일').count()) === 1 && !(await row('실습 파일').count())); await mac.click('.toast button:has-text("되돌리기")'); const back = await until(() => !/⏳/.test(line(L, '실습 파일')))
   await row('실습 파일').waitFor(); await row('겨울 코트').locator('.b').click(); await row('실습 파일').locator('.b').click({ modifiers: ['Meta'] }); await row('뉴스레터 첫').locator('.b').click({ modifiers: ['Meta'] }); const n = (await txt(mac, '.pl-bar .c')).join(); await shot(mac, '06_맥-여러-개')
   const all = (re) => [line(I, '겨울 코트'), line(L, '실습 파일'), line(N, '뉴스레터 첫')].every((l) => re.test(l)); await mac.click('.pl-bar .btn.primary'); const t3 = await until(() => all(new RegExp(`⏳ ${today}`))); const shut = await until(async () => !(await mac.$('.pl-bar')))
   await mac.click('.toast button:has-text("되돌리기")'); const back3 = await until(() => all(/^(?!.*⏳)/), 40); await row('실습 파일').waitFor()
@@ -139,7 +139,7 @@ await step('끌어 옮기기', async () => {
   check('끌어 옮기기', { day, gh, put, g, lit, off, gone, undated, fold, some, both, both0, ok: !!day && /16:00/.test(gh) && !!put && !!g && lit && !!off && !!gone && !!undated && !!fold && !!some && !!both && !!both0 })
 })
 await step('다른 날 · 한 주', async () => {
-  await mac.click('.pl-s button:has-text("한 주")'); const seven = await until(async () => (await mac.locator('.tg-col').count()) === 7); if (sat) { await mac.click('.tk-th .ib[aria-label="다음 주"]'); await until(() => mac.$(`.tg-col[data-day="${other}"] .blk`)); await wait(300) }   // 그 주의 일이 와야 «종일» 줄 높이가 굳는다
+  await mac.click('.pl-s button:has-text("한 주")'); const seven = await until(async () => (await mac.locator('.tg-col').count()) === 7); if (sat) await mac.click('.tk-th .ib[aria-label="다음 주"]'); await until(() => mac.$(`.tg-col[data-day="${other}"] .blk`)); await wait(300)   // 그 주의 일이 와야 «종일» 줄 높이가 굳고, 열리자마자 «지금» 자리로 한 번 맞추는 것도 끝난다(자정 직후에 갈렸다)
   await drag(await mid(trow('참가자 명단').locator('.b')), await spot(new Date(`${other}T12:00`).getDay(), 16)); const put = await until(() => line(L, '참가자 명단').includes(`⏳ ${other} <!-- at:16:00 -->`)); const g = await until(() => evOf('참가자 명단 확인')?.start.dateTime === iso(other, 960), 40); await shot(mac, '09_맥-한-주')
   const col = () => txt(mac, '.tg-h button b'); if (sat) { await mac.click('.tk-th .btn:has-text("오늘")'); await until(() => mac.$(`.tg-col[data-day="${today}"]`)) } const a = await col(); await mac.click('.tk-th .ib[aria-label="다음 주"]'); const b = await until(async () => { const x = await col(); return x.join() !== a.join() ? x : null }); await mac.click('.tk-th .btn:has-text("오늘")'); await until(async () => (await col()).join() === a.join())
   await mac.click('.pl-s button:has-text("하루")'); const one = await until(async () => (await mac.locator('.tg-col').count()) === 1)
@@ -190,7 +190,7 @@ await step('폰 시간표', async () => {
   await T1('touchStart', a.x, a.y); await wait(550); for (let i = 1; i <= 8; i++) { await T1('touchMove', a.x + (z.x - a.x) * i / 8, a.y + (z.y - a.y) * i / 8); await wait(20) } await wait(150); await shot(ph, '26_폰-끄는-중'); const chip = !!(await ph.$('.tg-chip')), gh = ((await txt(ph, '.td-grid .gh')).join().match(/\d\d:\d\d/) ?? ['없음'])[0]; await T1('touchEnd')   // 가장자리에서는 시간표가 저절로 굴러가므로 «보인 자리에 놓이나» 로 잰다
   const put = await until(() => line(I, '읽을 글').includes(`at:${gh}`)); const g = await until(() => evOf('읽을 글 — 시간 쓰는 법')?.start.dateTime === iso(today, Number(gh.slice(0, 2)) * 60 + Number(gh.slice(3))), 40); await wait(300); await shot(ph, '27_폰-놓음')
   await blk('읽을 글', ph).locator('.chk').tap(); const done = await until(() => /- \[x\] 읽을 글/.test(md(I)))
-  await ph.tap('.tk-back'); const home = await until(() => ph.$('.pl-today'));
+  await ph.tap('.pl-v button:has-text("오늘")'); const home = await until(() => ph.$('.pl-today'));
   check('폰 시간표', { s, o, ...v, chip, gh, put, g, done, home: !!home, errs, ok: !!home && !s.length && !o && v.last === '24:00' && v.seen && v.wk === 7 && v.tray >= -1 && chip && !!put && !!g && !!done && !errs.length })
 })
 console.log(JSON.stringify(out, null, 1)); console.log(ok ? 'PASS · 플래너' : 'FAIL · 플래너'); await br.close(); host.kill(); process.exit(ok ? 0 : 1)

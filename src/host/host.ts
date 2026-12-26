@@ -1,5 +1,4 @@
 import { COL_DEFAULT, readCols } from '../core/columns'
-import { AK_ROUTINE, AkiflowSync } from './akiflow'
 import { invalidateUsage } from './usage'
 import { planNow, refreshPlan } from './planUsage'
 import { DEVICE_RULES_MD, type ClientCtx } from '../core/clientCtx'
@@ -21,6 +20,13 @@ import { type HostConfig, absRoot, atomicWrite, dataDir, saveConfig } from './pa
 import { DraftStore } from './drafts'
 import { FocusStore } from './focusStore'
 import { DayService } from './day'
+import { TaskTools } from './taskTools'
+import { giveTask, type GiveIn, type GiveOut } from './give'
+import { live } from '../core/taskSess'
+import { INBOX_ID } from '../core/day'
+import { plainTitle } from '../core/docTodo'
+import { headSum, turnReply } from '../core/oneThread'
+import { llmTodoPrompt } from './todoPromptLLM'
 import { NoteService } from './note'
 import { McpAuth } from './mcpAuth'
 import { BridgeHub, type Incoming } from './bridge'
@@ -73,6 +79,8 @@ export class Host {
   readonly focus: FocusStore
   /** DY · «오늘» — 할 날 · 시각 · 습관 · 구글 캘린더(`host/day.ts`) */
   readonly day: DayService
+  /** BT · 봇과 할일이가 쓰는 할 일 도구 */
+  readonly tasks: TaskTools
   readonly note: NoteService
   readonly notifier: Notifier
   readonly routines: Routines
@@ -86,8 +94,6 @@ export class Host {
   readonly delegs = new DelegationDesk(join(dataDir(), 'delegations.json'))
   /** BR-1 · 루틴 실행 기록 */
   readonly runs: RunLog
-  /** CK-2 · Akiflow 동기화(짝 장부 · 계획 · 결과) */
-  readonly akiflow: AkiflowSync
   /** BZ · 호스트 운영 감시(`.claude/ops.yml` 의 명령을 주기마다) */
   readonly ops: OpsWatch
   /** 파일 이름 색인 — `/exists` 가 이름만 적힌 것을 볼트 전체에서 찾을 때 (host/nameIndex 머리말) */
@@ -131,6 +137,7 @@ export class Host {
     this.notifier.onEvent = (n) => this.broadcast({ ev: 'notify', n })
     this.day = new DayService({ root: this.registry.root, dataDir: dataDir(), host: () => hostname(), bots: () => this.registry.bots(), inboxRel: () => this.registry.rules.roles.inbox[0],
       broadcast: (f) => this.broadcast(f), noteTitle: (id, t) => this.noteTodoTitle(id, t), log: (m) => this.log(m), calOwner: () => (this.ownsRoutines() ? undefined : this.routineOwner()) })
+    this.tasks = new TaskTools({ day: this.day, folders: () => this.registry.bots().filter((b) => !b.orchestrator).map((b) => ({ id: b.id, name: b.name, rel: b.rel })), said: (id, t) => this.noteTodoTitle(id, t) })
     this.note = new NoteService({ root: this.registry.root, orchId: ORCH_ID, bots: () => this.registry.bots(), events: () => this.runs.events(), hasSession: (id) => !!this.sessions.get(id), book: this.clashes, broadcast: (f) => this.broadcast(f) })
     this.focus = new FocusStore({ dataDir: dataDir(), host: () => hostname(), botAbs: (id) => this.day.recordAbs(id), log: (m) => this.log(m),
       onChange: (t, why) => {
@@ -156,8 +163,6 @@ export class Host {
     this.routines = new Routines({ run: (b, r, why) => { if (why?.catchup) this.queueRun(why.catchup, b, r, why); else this.runRoutine(b, r, why ?? {}) }, log: this.log })   // RB-2 · 보충은 시작 줄(동시 2개)로
     this.routines.owner = () => this.ownsRoutines()
     this.routineNotes = new RoutineNotes({ root: this.registry.root, log: (m) => this.log(m), owner: () => this.ownsRoutines() })
-    this.akiflow = new AkiflowSync(this.registry.root, () => this.registry.bots(), (botId) => { const b = this.registry.bot(botId); if (b) this.todoSent(botId, readTodo(b.abs)) }, (botId, title) => { if (title) this.noteTodoTitle(botId, title) })
-    this.akiflow.routineOn = () => !!this.registry.bot('orch')?.routines.some((x) => x.name === AK_ROUTINE && x.enabled !== false)
     this.bridges = new BridgeHub({ root: this.registry.root, dataDir: dataDir(), hostNames: () => [hostname(), this.hostName(), this.cfg.hostName ?? ''], log: (m) => this.log(m), deliver: (peer, items) => this.deliverLetters(peer, items),
       wake: (peer, payload) => this.wakePeer(peer, payload),
       askState: (peerId, re) => this.askDesk.state(peerId, re),
@@ -212,7 +217,7 @@ export class Host {
     setInterval(() => void this.refreshAuth(), 30 * 60 * 1000).unref()
     setInterval(() => this.watchInbox(), 60 * 1000).unref()
     // CS · 켜질 때 장부에 남은 일을 잇고, 그 뒤로 1분마다 — Inbox 는 봇이 없어 감시 대상이 아니다
-    void this.day.docs.all().then(() => this.day.sync.kick()); setInterval(() => this.day.sync.kick(), 60_000).unref()
+    void this.day.docs.all().then(() => this.day.sync.kick()); setInterval(() => { this.day.tend(); this.day.sync.kick() }, 60_000).unref()
     this.sweepClashes(); setInterval(() => this.sweepClashes(), 60 * 60 * 1000).unref()
     // BW · 지운 지 7일 지난 세션 파일 → 앱 데이터 trash(6시간마다)
     const sweepS = () => { try { const n = this.sessions.sweepDeleted(); if (n.length) this.log(`지운 세션 ${n.length}개를 휴지통(앱 데이터 trash/sessions)으로 옮겼어요`) } catch (e) { this.log(`지운 세션 정리 실패: ${(e as Error).message}`) } }
@@ -351,6 +356,36 @@ export class Host {
     return { how: this.sessions.steer(t, bot, text, client), sessionId: t.id }
   }
 
+  /** PO · 할 일을 폴더의 새 세션으로 넘긴다(`host/give`) */
+  give(x: GiveIn, client?: ClientCtx): GiveOut {
+    return giveTask({
+      day: this.day, orchId: ORCH_ID, bot: (id) => this.registry.bot(id), sessions: (t) => this.sessions.ofTask(t), room: (id) => this.noRoom(id),
+      open: (id, name, task) => this.sessions.create(this.registry.bot(id)!, name, { task }).id,
+      send: (id, sid, text) => { this.sendToBot(this.registry.bot(id)!, text, sid, undefined, undefined, { client }) },
+      fail: (sid, why) => { this.log(`넘긴 할 일을 시작하지 못했어요 · ${sid} · ${why}`); this.sessions.failStart(sid, why) },
+      write: (t) => llmTodoPrompt(t)
+    }, x)
+  }
+  /** BE · 봇당 4개 — 쉬는 워커가 있으면 재우고 자리를 낸다. 전부 일하는 중이면 까닭을 돌려준다 */
+  private noRoom(botId: string): string | null {
+    return this.sessions.liveCountFor(botId) >= 4 && !this.sessions.sleepLru(undefined, botId) ? `${this.registry.bot(botId)?.name ?? botId} 은 세션 4개가 모두 일하는 중이에요. 하나 끝나면 이어서 하세요.` : null
+  }
+  /** 세션 지우기 — 할 일을 맡았던 세션이면 마지막 답 한 줄을 그 할 일의 «지난 경위» 에 남긴다 */
+  dropSession(id: string): void {
+    const r = this.sessions.get(id)
+    if (r?.task) try { const said = headSum(turnReply(r.items).answer, 1)[0]; if (said) this.day.trace(r.task, `세션 «${r.name}» — ${said}`) } catch (e) { this.log(`할 일에 세션 자취를 못 남겼어요: ${(e as Error).message}`) }
+    this.sessions.remove(id)
+  }
+  /** PO · 오케스트레이터가 할 일을 넘긴다 — 사람이 누른 것과 같은 규칙(새 세션 · 도는 것이 있으면 그 세션) */
+  sendTask(fromSid: string, to: Bot, key: string, text: string, re?: string): { sid: string; note: string } {
+    const t = this.tasks.claim(key), inbox = t.botId === INBOX_ID
+    if (!inbox && t.botId !== to.id) throw new Error('그 할 일은 다른 폴더에 있어요 — 할 일이 있는 폴더의 봇에게 넘겨 주세요')
+    const on = this.sessions.ofTask(t.id).find((s) => s.botId === to.id && live(s))
+    if (!on && inbox && !to.orchestrator) { const full = this.noRoom(to.id); if (full) throw new Error(full); this.day.assign(t.line, t.title, to.id, t.who) }
+    const d = this.sendDelegated(ORCH_ID, fromSid, to, text, on ? { session: on.id, re } : { name: plainTitle(t.title), re })
+    this.sessions.setTask(d.sid, t.id); return d
+  }
+
   /** 세션에 지시 — 없으면 만든다 */
   sendToBot(bot: Bot, text: string, sessionId?: string, name?: string, from?: string, opts: { model?: string; effort?: string; permissionMode?: PermissionMode; vendor?: 'claude' | 'codex'; client?: ClientCtx; grant?: string[] } = {}): string {
     let r = sessionId ? this.sessions.get(sessionId) : undefined
@@ -364,7 +399,7 @@ export class Host {
       if (!r) {
         // BE · 봇당 4개도 같은 규칙 — 넘치면 그 봇의 가장 오래 안 쓴 쉬는 워커를 재운다. 전부 일하는 중일 때만 거절한다.
         //    호스트 전체 상한(15)은 워커를 띄우는 자리(`sessions.ensureWorker`)가 지킨다 — 새로 만들 때도, 잠든 세션을 깨울 때도
-        if (this.sessions.liveCountFor(bot.id) >= 4 && !this.sessions.sleepLru(undefined, bot.id)) throw new Error(`${bot.name} 은 세션 4개가 모두 일하는 중이에요. 하나 끝나면 이어서 하세요.`)
+        const full = this.noRoom(bot.id); if (full) throw new Error(full)
         // BH · 위임으로 새로 연 세션은 출처를 남긴다 — `orch_ask` 가 이것으로 «되묻기 고리» 를 막는다
         r = this.sessions.create(bot, name ?? (from ? `위임 · ${clock(Date.now())}` : '메인'), { ...opts, ...(from ? { delegatedFrom: from } : {}) })
       }
@@ -724,25 +759,16 @@ export class Host {
       asks: recs.filter((r) => r.state === 'awaiting_input').map((r) => ({ id: r.id, name: r.name })), chips, root: bot.abs, links: around.links, past: around.past, now: Date.now() })
   }
   /**
-   * CK-2 · 미리보기 ↔ 켜기. 🔴 켜기(live)는 사람이 설정에서 누를 때만 — 그때 오케스트레이터에 15분 루틴 «Akiflow 동기화» 가 생긴다.
-   * 끄면(미리보기·off) 루틴을 지운다. 짝 장부는 그대로 둔다.
-   */
-  akiflowMode(mode: 'off' | 'preview' | 'live'): void {
-    this.akiflow.setMode(mode)
-    const orch = this.registry.bot('orch'); if (!orch) return
-    const rest = orch.routines.filter((x) => x.name !== AK_ROUTINE).map(stripRuntime)
-    this.registry.saveRoutines(orch, mode === 'live' ? [...rest, this.akiflow.routineDef()] : rest)
-    this.afterBotsChanged()
-  }
-  /**
    * 🔴 **CK-3 · 지키게 하는 장치** — 사람이 시키지 않은 턴(봇·루틴·바깥 상대)이 `Edit` 로 todo.md 에 바로 쓴 `- [ ]` 줄은 «제안» 으로 돌린다.
-   *    규칙만 적으면 도구를 안 거치는 길이 남는다(기획안 §4). 줄은 지우지 않고 `<!-- bot:proposed -->` 로 바꿔 Akiflow 로 안 가게 한다.
+   *    규칙만 적으면 도구를 안 거치는 길이 남는다(기획안 §4). 줄은 지우지 않고 `<!-- bot:proposed -->` 로 바꿔 사람이 [넣기] 할 때까지 기다린다.
    * ⚠ 호스트가 쓴 줄(화면의 + · todo_add/todo_propose)은 건드리지 않는다 — 턴 동안 그 줄들을 따로 적어 둔다(`hostWrote`).
    * ⚠ 사람이 «할 일로 적어 줘» 한 턴(`asksTodo`)은 거르지 않는다 — 그 대화가 곧 상의다(규칙 2의 예외). 사람이 시킨 턴이라도 할 일 이야기가 없으면 거른다.
    */
-  private todoSnap = new Map<string, { titles: Set<string>; descs: Set<string>; n: number; human: boolean; at: number }>()
+  private todoSnap = new Map<string, { titles: Set<string>; descs: Set<string>; n: number; human: boolean; add: boolean; at: number }>()
+  /** 지금 턴이 `todo: add` 를 켠 루틴의 턴인가 — 그 루틴이 찾은 할 일은 제안을 거치지 않는다 */
+  routineAdds(r: Pick<SessionRec, 'botId' | 'routine' | 'turnFrom'> | undefined): boolean { return r?.turnFrom === 'routine' && !!r.routine && this.registry.bot(r.botId)?.routines.find((x) => x.name === r.routine)?.todo === 'add' }
   private hostWrote = new Map<string, Set<string>>()
-  /** CK-3 · 호스트가 쓴 줄(화면의 + · 고치기 · 도구 · Akiflow)은 지키는 장치가 건드리지 않는다 — 최근 200개만 기억한다 */
+  /** CK-3 · 호스트가 쓴 줄(화면의 + · 고치기 · 도구)은 지키는 장치가 건드리지 않는다 — 최근 200개만 기억한다 */
   noteTodoTitle(botId: string, title: string): void {
     const w = this.hostWrote.get(botId) ?? new Set<string>(); w.add(title.trim().replace(/\s*:\s*$/, '')); if (w.size > 200) w.delete(w.values().next().value as string); this.hostWrote.set(botId, w)
   }
@@ -754,14 +780,14 @@ export class Host {
     if (r.state === 'running' && prev !== 'running') {
       if (r.turnFrom && (r.turnFrom !== 'human' || !asksTodo(lastHumanText(r.items)))) {
         const xs = all()
-        this.todoSnap.set(r.id, { titles: new Set(xs.map((t) => t.title)), descs: new Set(xs.map((t) => t.desc).filter(Boolean)), n: xs.length, human: r.turnFrom === 'human', at: Date.now() })
+        this.todoSnap.set(r.id, { titles: new Set(xs.map((t) => t.title)), descs: new Set(xs.map((t) => t.desc).filter(Boolean)), n: xs.length, human: r.turnFrom === 'human', add: this.routineAdds(r), at: Date.now() })
       }
       return
     }
     if (prev !== 'running' || r.state === 'running') return
     const snap = this.todoSnap.get(r.id); this.todoSnap.delete(r.id)
     if (!snap) return
-    // 🔴 이 턴이 도구(Edit·Write)로 **이 todo.md 를 썼을 때만** 본다 — 그사이 사람이 패널·옵시디언에서 고친 줄이나 Akiflow 에서 내려온 줄을 봇 줄로 바꾸면 안 된다(리뷰 10/16)
+    // 🔴 이 턴이 도구(Edit·Write)로 **이 todo.md 를 썼을 때만** 본다 — 그사이 사람이 패널·옵시디언에서 고친 줄을 봇 줄로 바꾸면 안 된다(리뷰 10/16)
     const same = (v: unknown) => { if (typeof v !== 'string') return false; try { return realpathSync(v).normalize('NFC') === realpathSync(p).normalize('NFC') } catch { return v.normalize('NFC') === p.normalize('NFC') } }
     const wrote = r.items.some((it) => it.kind === 'tool' && it.t >= snap.at - 1000 && ((/^(Edit|Write|MultiEdit)$/.test(it.name) && [it.input?.file_path, it.input?.path].some(same)) || (it.name === 'Bash' && /todo\.md/.test(String(it.input?.command ?? '')))))
     if (!wrote) return
@@ -773,15 +799,15 @@ export class Host {
     const vanished = [...snap.titles].some((x) => !items.some((t) => t.title === x))
     let changed = 0
     for (const t of items) {
-      if (t.done || t.proposed || t.ak) continue   // 짝 있는 줄(Akiflow)은 사람 몫이다
+      if (t.done || t.proposed || t.ak) continue   // 옛 짝 표식(`ak:`)이 있는 줄은 사람 몫이다
       if (snap.titles.has(t.title) || mine.has(t.title)) continue
       if (vanished && t.desc && snap.descs.has(t.desc)) continue   // 제목만 바뀐 있던 줄(설명이 같다) — 새 줄이 아니다
-      md = setMetaLine(md, t.line, { by: 'bot', proposed: true }); changed++
+      md = setMetaLine(md, t.line, snap.add ? { by: 'bot' } : { by: 'bot', proposed: true }); changed++   // `todo: add` 루틴이 쓴 줄은 봇 줄 표시만 붙인다
     }
     if (!changed) return
     atomicWrite(p, md)
     this.todoSent(bot.id, readTodo(bot.abs))
-    console.log(`[folderbot] CK-3 · ${bot.name} — 사람이 시키지 않은 턴이 todo.md 에 바로 쓴 ${changed}줄을 제안으로 돌렸어요`)
+    console.log(`[folderbot] CK-3 · ${bot.name} — 사람이 시키지 않은 턴이 todo.md 에 바로 쓴 ${changed}줄${snap.add ? '에 봇 표시를 붙였어요' : '을 제안으로 돌렸어요'}`)
   }
 
   tree(dir: string, depth: number) {

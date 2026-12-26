@@ -239,7 +239,7 @@ export async function overviewPage({ br, check, port = 7489, shots = '' }) {
       const og = await br.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 })
       try {
         await og.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
-        await og.goto(`${base}/#bot=orch`); await og.waitForSelector('.panel', { timeout: 10000 }); await wait(500)
+        await og.goto(`${base}/#bot=orch&full=1`); await og.waitForSelector('.panel', { timeout: 10000 }); await wait(500)
         must(!(await og.$('.panel .ovw')) && !(await og.$('.opage')), '오케스트레이터 패널에 개요 칸이나 «한 장» 이 있다')
       } finally { await og.close() }
     })

@@ -1,3 +1,4 @@
+import { readForm } from '../core/event'
 import { readCols } from '../core/columns'
 import { citeText, rankCites } from '../core/cite'
 import type { StemOp } from '../core/linkMap'
@@ -40,6 +41,7 @@ import { contextConfigBody } from '../core/contextConfig'
 import { bearer, mcpGate } from './mcpAuth'
 import { readTokenEnv } from './wake'
 import { ASK_MAX_OPEN } from './ask'
+import { readOps } from '../core/todoCli'
 import { DayError } from './day'
 import { findText } from './find'
 import { askTimeoutSec } from '../core/askCli'
@@ -233,6 +235,9 @@ export class Gateway {
     // DA · `folderbot ask` — 같은 토큰·같은 망·같은 상한. 답이 날 때까지 연결을 붙잡는다
     const mAsk = /^\/api\/bridges\/([a-z0-9-]+)\/ask$/.exec(p)
     if (mAsk && req.method === 'POST') return this.bridgeAsk(mAsk[1], req, res, json, body)
+    // BT · `folderbot todo` — 같은 울타리에 `may_todo` 를 더한다. 한 번에 여러 일(ops)을 받는다
+    const mTodo = /^\/api\/bridges\/([a-z0-9-]+)\/todo$/.exec(p)
+    if (mTodo && req.method === 'POST') return this.bridgeTodo(mTodo[1], req, json, body)
     // ③ 승인을 기다리는 연결 채널 세션 수와 가장 오래 선 시간 — 이름은 안 낸다(인증 없는 창구다). 감시기가 이것을 본다
     if (p === '/api/health') return json(200, { ok: true, name: 'folderbot', version: this.host.version, macSwitcher: process.env.FOLDERBOT_QA_OLD_HEALTH !== '1' /* 여러 맥 — 맥 앱이 «옛 판» 을 가른다. 끄는 변수는 QA 전용 */, hostId: this.hostId() /* 같은 맥을 다른 주소로 두 번 붙이지 않게 — VAPID 공개 키 지문(비밀 아님) */, stallMs: this.stall.maxMs, channelWaits: this.host.sessions.channelWaits(), pushSubs: this.host.notifier.subsView().length, lastPush: this.host.notifier.lastPush })
     if (p === '/api/pair' && req.method === 'POST') {
@@ -271,6 +276,17 @@ export class Gateway {
     if (log.length >= 60) { json(429, { error: 'too many letters — 60 per hour' }); return false }
     log.push(now); this.inboundLog.set(peerId, log)
     return true
+  }
+  /** BT · 할일이가 할 일을 바로 읽고 고친다 — `.claude/bridges.yml` 에 `may_todo: true` 인 상대만. 구글 일정·초대 메일 길은 없다 */
+  private async bridgeTodo(peerId: string, req: IncomingMessage, json: (c: number, b: unknown) => void, body: () => Promise<Record<string, unknown>>): Promise<void> {
+    if (!(await this.peerGate(peerId, req, json))) return
+    const peer = this.host.bridges.peer(peerId)
+    if (!peer?.mayTodo) return json(403, { error: `«${peer?.name ?? peerId}» 은 할 일을 바로 고칠 수 없어요(.claude/bridges.yml 의 may_todo)` })
+    let ops: ReturnType<typeof readOps>
+    try { ops = readOps((await body()).ops) } catch (e) { return json(400, { error: (e as Error).message }) }
+    const results = this.host.tasks.run(ops), wrote = ops.filter((o, i) => o.op !== 'list' && results[i].ok).length
+    if (wrote) this.host.log(`할 일 · «${peer.name}» 이 ${wrote}개를 고쳤어요`)
+    return json(200, { results })
   }
   private async bridgeInbound(peerId: string, req: IncomingMessage, json: (c: number, b: unknown) => void, body: () => Promise<Record<string, unknown>>): Promise<void> {
     if (!(await this.peerGate(peerId, req, json))) return
@@ -562,9 +578,14 @@ export class Gateway {
       } catch (e) { return json(400, { error: (e as Error).message }) }
     }
     /** TS · «할 일» 화면 — 모든 폴더의 할 일과 `from` 부터 `n` 일의 일정. 고치기는 아래 `/api/today` 하나를 같이 쓴다(`view` 를 주면 답에 이 자료도 온다) */
-    const spanOf = (from: unknown, n: unknown): [string, number] => { const k = Number(n) || 7; return [typeof from === 'string' && DUE_RE.test(from) ? from : ymd(new Date()), Math.min(14, Math.max(1, Math.trunc(k)))] }
+    const spanOf = (from: unknown, n: unknown): [string, number] => { const k = Number(n) || 7; return [typeof from === 'string' && DUE_RE.test(from) ? from : ymd(new Date()), Math.min(42, Math.max(1, Math.trunc(k)))] }
     const slotIn = (x: unknown) => { const o = (x ?? {}) as Record<string, unknown>; return { title: typeof o.title === 'string' ? o.title.slice(0, 1000) : '', day: typeof o.day === 'string' ? o.day : '', at: Number(o.at), min: Number(o.min) } }
     if (p === '/api/tasks' && m === 'GET') return json(200, h.day.tasks(...spanOf(url.searchParams.get('from'), url.searchParams.get('n'))))
+    /** EV · 구글 일정 상세 읽기 · 초대할 사람 찾기. 고치기는 아래 `/api/today` 의 `ev-*`. 초대 메일(`mail`)은 화면에서 온 이 길에만 있다 — 봇 도구에는 없다 */
+    if ((p === '/api/today/event' || p === '/api/today/people') && m === 'GET') {
+      const q = (k: string) => url.searchParams.get(k) ?? ''
+      try { return json(200, p.endsWith('people') ? await h.day.eventRead((e) => e.people(q('q'))) : await h.day.eventRead((e) => e.detail(q('cal'), q('id')))) } catch (e) { if (e instanceof DayError) return json(e.status, { error: e.message }); throw e }
+    }
     /** TD · 상세 편집 — 할 일 하나를 다 읽기 · 첨부 더하기(그림과 바깥 파일은 `data` 로 사본, 볼트 안 파일은 `path` 로 가리킴). 고치기는 `/api/today` 의 `save` */
     if (p === '/api/todo/side' && m === 'GET') { try { return json(200, h.day.side(url.searchParams.get('botId') ?? '')) } catch (e) { if (e instanceof DayError) return json(e.status, { error: e.message }); throw e } }
     if (p === '/api/todo/detail' && m === 'GET') {
@@ -582,6 +603,12 @@ export class Gateway {
         return json(200, h.day.detail(who, line, s('title')))
       } catch (e) { if (e instanceof DayError) return json(e.status, { error: e.message }); throw e }
     }
+    /** PO · 폴더로 넘기기 — 그 폴더의 새 세션에서 바로 시작한다. 세션을 만들자마자 답하고, 시킬 말은 뒤에서 짓는다 */
+    if (p === '/api/tasks/give' && m === 'POST') {
+      const b = await body(), s = (k: string) => (typeof b[k] === 'string' ? (b[k] as string) : '')
+      try { return json(200, h.give({ who: s('rel') ? `${s('botId')}|${s('rel')}` : s('botId'), line: Number(b.line), title: s('title'), ...(s('to') ? { to: s('to') } : {}), ...(s('prompt') ? { prompt: s('prompt') } : {}), again: b.again === true }, clientOf(who, b.client))) }
+      catch (e) { if (e instanceof DayError) return json(e.status, { error: e.message }); throw e }
+    }
     if (p === '/api/today' && m === 'POST') {
       const b = await body(); const D = h.day; let note = '', key = ''
       const v = b.view as { from?: unknown; n?: unknown } | undefined, seen = () => ({ today: D.data(), ...(v ? { tasks: D.tasks(...spanOf(v.from, v.n)) } : {}) })
@@ -594,6 +621,12 @@ export class Gateway {
             const r = D.add(s('text'), s('to') || undefined, s('qid').slice(0, 64), { day, ...(Number.isInteger(at) && at >= 0 && at < 1440 ? { at } : {}), someday: b.someday === true })
             note = v || b.list === true ? `${r.folder} · ${r.sched ? (r.sched === today ? '오늘' : dueText(r.sched)) : b.someday === true ? '언젠가' : '날짜 없이'} 적었어요` : r.sched === today || !r.sched ? '' : `${dueText(r.sched)} 할 일로 적었어요`; break
           }
+          // EV · 시간표의 빈 곳이나 ＋ 에서 창으로 만든 할 일. key 는 되돌릴 때(지우기) 쓸 줄이다
+          case 'new': {
+            const o = (b.to && typeof b.to === 'object' ? b.to : {}) as Record<string, unknown>, day = (k: string) => { const x = o[k]; if (typeof x !== 'string' || !x) return {}; if (!DUE_RE.test(x)) throw new DayError(400, '날짜를 못 읽었어요'); return { [k]: x } }
+            const r = D.make(s('botId'), { title: String(o.title ?? '').slice(0, 1000), ...day('day'), ...day('due'), ...(Number.isInteger(o.at) && (o.at as number) >= 0 && (o.at as number) < 1440 ? { at: o.at as number } : {}), ...(typeof o.min === 'number' ? { min: o.min } : {}), ...(typeof o.rule === 'string' ? { rule: o.rule } : {}), ...(typeof o.body === 'string' ? { body: o.body.slice(0, 200_000) } : {}) })
+            key = `${r.botId}\n${r.line}\n${r.title}`; break
+          }
           case 'plan': {
             const day = b.day === null ? null : s('day'); const at = b.at === null || b.at === undefined ? null : Number(b.at)
             if (day !== null && !DUE_RE.test(day)) return json(400, { error: '날짜를 못 읽었어요' })
@@ -601,7 +634,12 @@ export class Gateway {
             D.plan(who, line, s('title'), day, at); break
           }
           case 'len': D.len(who, line, s('title'), Number(b.min)); break
-          case 'done': D.done(who, line, s('title'), b.on !== false); break
+          case 'done': { const next = D.done(who, line, s('title'), b.on !== false); if (next) note = `끝냈어요 · 다음은 ${dueText(next)}`; break }
+          // RL · 밀린 일을 다시 잡은 결과 — 모두 되돌리기 · 띠 닫기 · 세 번 넘게 밀린 일 정하기
+          case 'replan-undo': { const r = D.replan.undo(s('key')); note = r.kept ? `${r.back}개를 원래 날짜로 돌려놓았어요 · ${r.kept}개는 그사이 바뀌어서 그대로 뒀어요` : '원래 날짜로 돌려놓았어요'; break }
+          case 'replan-seen': D.replan.seen(s('key')); break
+          case 'replan-answer': { const how = s('how'); if (how !== 'week' && how !== 'someday' && how !== 'drop') return json(400, { error: 'how 를 모르겠어요' }); const r = D.replan.answer(s('id'), how); key = r.key ?? ''; note = r.day ? `${dueText(r.day)}로 옮겼어요` : how === 'someday' ? '나중에로 옮겼어요' : '지웠어요'; break }
+          case 'repeat': D.repeat(who, line, s('title'), b.rule === null ? null : s('rule')); break
           case 'accept': D.accept(who, line, s('title'), b.day === null ? null : today); break
           case 'drop': D.drop(who, line, s('title')); break
           case 'assign': note = `${D.assign(line, s('title'), s('to'), who || undefined, s('section'))} 로 옮겼어요`; break
@@ -634,6 +672,13 @@ export class Gateway {
           case 'ev-edit': await D.eventEdit(s('cal'), s('id'), slotIn(b.was), slotIn(b.to)); break
           case 'ev-drop': await D.eventDrop(s('cal'), s('id'), slotIn(b.was)); break
           case 'ev-revive': await D.eventRevive(s('cal'), s('id')); break
+          case 'ev-new': case 'ev-save': case 'ev-del': case 'ev-undo': case 'ev-answer': {
+            let to; try { to = readForm(b.to) } catch (e) { return json(400, { error: (e as Error).message }) }
+            const mail = b.mail === true, scope = b.scope === 'all' || b.scope === 'after' ? b.scope : 'one', st = s('state')
+            if (b.act === 'ev-answer' && st !== 'yes' && st !== 'maybe' && st !== 'no') return json(400, { error: 'state 를 모르겠어요' })
+            const r: { key?: string } = b.act === 'ev-undo' ? await D.event((e) => e.undo(s('key'))).then(() => ({})) : await D.event((e) => (b.act === 'ev-new' ? e.add(s('cal'), to, mail) : b.act === 'ev-save' ? e.save(s('cal'), s('id'), s('etag'), to, scope, mail) : b.act === 'ev-del' ? e.drop(s('cal'), s('id'), s('etag'), scope, mail) : e.answer(s('cal'), s('id'), st as 'yes', scope === 'all')))
+            key = r.key ?? ''; await D.gcal.settle(today, v ? spanOf(v.from, v.n) : undefined); break
+          }
           case 'cal-retry': D.sync.retry(); break
           case 'cal-held': D.sync.release(b.remove === true); break
           case 'cal-undo': D.undo(s('id')); break
@@ -733,7 +778,7 @@ export class Gateway {
       for (const id of ids) {
         const r = h.sessions.get(id); if (!r) { skipped.push({ id, why: '없음' }); continue }
         const why = sessLocked(h.sessions.info(r)); if (why) { skipped.push({ id, why }); continue }
-        h.sessions.remove(id); removed.push(id)
+        h.dropSession(id); removed.push(id)
       }
       return json(200, { removed, skipped })
     }
@@ -743,20 +788,17 @@ export class Gateway {
     }
     /**
      * 볼트 할 일 — 폴더마다 열린 수와 첫 줄. 🔴 CJ · 제안(`<!-- bot:proposed -->`)은 정식 할 일이 아니라 `open` 에서 빼고 `proposed` 로 따로 센다(10/16 규칙 2).
-     * `?items=1` 이면 열린 줄 전체와 폴더별 Akiflow 상태(켜졌을 때만)까지 — «오늘» 의 찾기가 쓴다(읽기 전용 · 60초 주기 읽기와 같은 양).
+     * `?items=1` 이면 열린 줄 전체까지 — «오늘» 의 찾기가 쓴다(읽기 전용 · 60초 주기 읽기와 같은 양).
      */
     if (p === '/api/todos' && m === 'GET') {
       const full = url.searchParams.get('items') === '1'
-      // 동기화 상태를 못 읽어도 보드는 선다 — 머리 «Akiflow …» 만 빠진다
-      let ak: ReturnType<typeof h.akiflow.folderState> = null
-      if (full) try { ak = h.akiflow.folderState() } catch { ak = null }
       const rows = reg.bots().filter((b) => !b.orchestrator).map((b) => {
         const all = readTodo(b.abs).filter((t) => !t.done)
         const open = all.filter((t) => !t.proposed)
         return { botId: b.id, name: b.name, open: open.length, proposed: all.length - open.length, next: open[0] ? { line: open[0].line, title: open[0].title } : null,
-          ...(full ? { items: open.map((t) => ({ line: t.line, title: t.title, desc: t.desc, by: t.by, ...(t.due ? { due: t.due } : {}), ...(t.sched ? { sched: t.sched } : {}), ...(t.ak ? { ak: t.ak } : {}) })), ak: ak?.[b.rel] ?? null } : {}) }
+          ...(full ? { items: open.map((t) => ({ line: t.line, title: t.title, desc: t.desc, by: t.by, ...(t.due ? { due: t.due } : {}), ...(t.sched ? { sched: t.sched } : {}) })) } : {}) }
       }).filter((r) => r.open > 0 || r.proposed > 0)
-      return json(200, { open: rows.reduce((n, r) => n + r.open, 0), rows, ...(full ? { items: true, akLive: !!ak } : {}) })
+      return json(200, { open: rows.reduce((n, r) => n + r.open, 0), rows, ...(full ? { items: true } : {}) })
     }
     if (p === '/api/bots' && m === 'GET') return json(200, reg.bots())
     if (p === '/api/candidates') return json(200, reg.candidates())
@@ -868,12 +910,6 @@ export class Gateway {
       h.setApprovalTimeout(n); return json(200, { minutes: approvalTimeoutMin(h.cfg.approvalTimeoutMinutes) })
     }
     if (p === '/api/bots/pin' && m === 'POST') { const b = await body(); try { reg.pin(String(b.id), !!b.on) } catch (e) { return json(400, { error: (e as Error).message }) } h.afterBotsChanged(); return json(200, { ok: true }) }
-    // CK-2 · Akiflow 동기화 — 미리보기·켜기·카드 고르기(설정 «Akiflow 동기화»)
-    if (p === '/api/akiflow' && m === 'GET') return json(200, h.akiflow.status())
-    if (p === '/api/akiflow/mode' && m === 'POST') { const b = await body(); const mode = String(b.mode); if (!['off', 'preview', 'live'].includes(mode)) return json(400, { error: 'mode 는 off · preview · live 중 하나' }); h.akiflowMode(mode as 'off' | 'preview' | 'live'); return json(200, h.akiflow.status()) }
-    if (p === '/api/akiflow/legacy' && m === 'POST') { const n = h.akiflow.legacyToProposed(); return json(200, { moved: n, ...h.akiflow.status() }) }
-    if (p === '/api/akiflow/due' && m === 'POST') { const b = await body(); const date = b.date == null ? null : String(b.date); if (date !== null && !/^\d{4}-\d{2}-\d{2}$/.test(date)) return json(400, { error: 'date 는 YYYY-MM-DD' }); if (!h.akiflow.dueCand(String(b.rel), Number(b.line), String(b.title), date)) return json(409, { error: '그 줄이 바뀌었어요 — 다시 읽어 주세요' }); return json(200, h.akiflow.status()) }
-    if (p === '/api/akiflow/resolve' && m === 'POST') { const b = await body(); const kind = String(b.kind); if (!['gone', 'conflict', 'pair'].includes(kind)) return json(400, { error: 'kind' }); h.akiflow.resolve(kind as 'gone' | 'conflict' | 'pair', String(b.id), String(b.choice)); return json(200, h.akiflow.status()) }
     if (p === '/api/bots/reorder' && m === 'POST') { const b = await body(); reg.reorder((Array.isArray(b.ids) ? b.ids : []).map((x: unknown) => String(x)), b.moved ? String(b.moved) : undefined); h.afterBotsChanged(); return json(200, { ok: true }) }
     if (p === '/api/bots/unfix' && m === 'POST') { const b = await body(); try { reg.unfix(String(b.id)) } catch (e) { return json(400, { error: (e as Error).message }) } h.afterBotsChanged(); return json(200, { ok: true }) }
     if (seg[1] === 'bots' && seg[2]) {
@@ -940,11 +976,11 @@ export class Gateway {
       const moved = (line: unknown, was: unknown) => typeof was === 'string' && readTodo(bot.abs).find((t) => t.line === Number(line))?.title !== was
       const stale = () => json(409, { error: '할 일 목록이 그사이 바뀌었어요 — 다시 읽었어요' })
       if (sub === 'todo' && seg[4] === 'toggle' && m === 'POST') { const b = await body()
-        // CJ 보드 · 줄 번호는 다른 손(봇·Akiflow·다른 기기)이 파일을 고치면 밀린다 — 제목을 같이 보내면 맞을 때만 고친다(엉뚱한 줄을 끝내지 않는다)
+        // CJ 보드 · 줄 번호는 다른 손(봇·다른 기기)이 파일을 고치면 밀린다 — 제목을 같이 보내면 맞을 때만 고친다(엉뚱한 줄을 끝내지 않는다)
         if (moved(b.line, b.was ?? b.title)) return stale()
         const items = todoToggle(bot.abs, Number(b.line), !!b.done); h.todoSent(bot.id, items); return json(200, items) }
       if (sub === 'todo' && seg[4] === 'edit' && m === 'POST') { const b = await body(); if (moved(b.line, b.was)) return stale(); const due = b.due === undefined ? undefined : b.due === null || b.due === '' ? null : String(b.due); if (due && !/^\d{4}-\d{2}-\d{2}$/.test(due)) return json(400, { error: '마감은 YYYY-MM-DD 로 주세요' }); h.noteTodoTitle(bot.id, String(b.title ?? '')); const items = todoEdit(bot.abs, Number(b.line), String(b.title ?? ''), String(b.desc ?? ''), due); h.todoSent(bot.id, items); return json(200, items) }
-      // CK-3 · 봇 제안 [넣기] — `<!-- bot:proposed -->` → `<!-- bot -->`(정식 줄 · Akiflow 대상)
+      // CK-3 · 봇 제안 [넣기] — `<!-- bot:proposed -->` → `<!-- bot -->`(정식 줄)
       if (sub === 'todo' && seg[4] === 'accept' && m === 'POST') { const b = await body(); if (moved(b.line, b.was)) return stale(); const items = todoMeta(bot.abs, Number(b.line), { proposed: false }); h.todoSent(bot.id, items); return json(200, items) }
       // CK-1 · 마감만 바꾸기 — 날짜 또는 null(지우기)
       if (sub === 'todo' && seg[4] === 'due' && m === 'POST') { const b = await body(); if (moved(b.line, b.was)) return stale(); const due = b.due ? String(b.due) : null; if (due && !/^\d{4}-\d{2}-\d{2}$/.test(due)) return json(400, { error: '마감은 YYYY-MM-DD 로 주세요' }); const items = todoDue(bot.abs, Number(b.line), due); h.todoSent(bot.id, items); return json(200, items) }
@@ -1383,7 +1419,7 @@ export class Gateway {
     if (seg[1] === 'sessions' && seg[2]) {
       const r = h.sessions.get(seg[2]); if (!r) return json(404, { error: '그런 세션이 없어요' })
       const bot = botOf(r.botId); const sub = seg[3]
-      if (!sub && m === 'DELETE') { h.sessions.remove(r.id); return json(200, { ok: true }) }
+      if (!sub && m === 'DELETE') { h.dropSession(r.id); return json(200, { ok: true }) }
       if (sub === 'chat') {
         const info = h.sessions.info(r); const items = r.items.slice(-800)
         // CF-1 · 화면이 든 판과 같으면 «그대로» 만 — 다시 붙을 때 안 바뀐 대화를 다시 보내지 않는다
