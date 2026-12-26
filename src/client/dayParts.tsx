@@ -6,11 +6,12 @@ import { Float, anchorOf, type Anchor } from './Float'
 import { errText } from './errText'
 import { startFocus } from './Focus'
 import type { Say } from './Sheets'
-import { INBOX_ID, addDays, busyOf, clashOf, freeSlots, hm, nearFree, nextDay, toMin, type DayTodo, type TodayData } from '../core/day'
+import { INBOX_ID, addDays, busyOf, clashOf, freeSlots, hm, nearFree, nextDay, toMin, type CalInfo, type DayTodo, type TodayData } from '../core/day'
 import { dueChipOf, dueText, ymd } from '../core/due'
 import type { CalMark } from '../core/calSync'
 import { findFolders } from '../core/home'
 import type { Bot } from '../core/types'
+import { CalPop, type Login } from './GCal'
 
 /**
  * «오늘» 과 «할 일» 두 화면이 같이 쓰는 부품 (TS · 2026-12-25)
@@ -99,6 +100,8 @@ export interface Ctl extends UndoCtl { act: (body: Record<string, unknown>) => P
 type Todo = DayTodo & { someday?: boolean }
 /** 어느 하루에서 할 일 하나로 할 수 있는 것. `d` 는 그 하루, `today` 는 진짜 오늘 */
 export interface Acts {
+  /** GC · 캘린더별 보기의 열 — 그 캘린더의 것만 선다. 첫 열(`mine`)에는 할 일도 선다 */
+  col?: { id: string; name: string; info?: CalInfo; mine: boolean }
   c: Ctl
   d: TodayData
   /** 지금(자정부터 분) — 그 하루가 오늘이 아니면 0 */
@@ -184,12 +187,13 @@ export function SlotCtl({ a, t, after }: { a: Acts; t: DayTodo; after?: () => vo
 }
 
 /** 시간표 위의 알림 — 고를 것이 있을 때만 선다. 급한 것(묻기 · 끊김 · 못 넣음)이 위 */
-export function Asks({ a }: { a: Acts }) {
-  const { c, d } = a; const { cal } = d
+export function Asks({ a, login }: { a: Acts; login: Login }) {
+  const { c, d } = a; const { cal } = d, [later, setLater] = useState(() => { try { return localStorage.getItem('fb:gc-later') === '1' } catch { return false } })
   const box = (k: string, text: string, sub: string, btns: ReactNode, tone = '') => <div key={k} className={`td-ask ${tone}`} data-k={k.split(':')[0]} role="status"><span className="b"><b>{text}</b>{sub ? <span>{sub}</span> : null}</span>{btns}</div>
   const out: ReactNode[] = []
   if (cal.held) out.push(box('held', `할 일에서 사라진 ${cal.held}개를 캘린더에서도 뺄까요?`, '한꺼번에 많이 사라져서 먼저 여쭤봐요', <><button className="btn sm" onClick={() => void c.act({ act: 'cal-held', remove: true })}>빼기</button><button className="btn ghost sm" onClick={() => void c.act({ act: 'cal-held', remove: false })}>남기기</button></>, 'warn'))
-  if (cal.out) out.push(box('auth', '구글 로그인이 풀려서 잠깐 멈췄어요', `시각은 여기 그대로 있어요. 메인 터미널에서 gog auth add ${cal.account ?? ''} 로 로그인한 뒤 눌러 주세요`, <button className="btn sm" onClick={() => void c.act({ act: 'cal-retry' })}>다시 잇기</button>, 'warn'))
+  if (cal.via === 'google' && (cal.out || cal.login?.need)) { if (!cal.login?.wait) out.push(box('auth', '구글 로그인이 풀렸어요', cal.login?.err ?? '정한 시각은 그대로 있어요. 다시 로그인하면 이어서 들어가요', <button className="btn sm" disabled={login.busy} onClick={login.go}>다시 로그인</button>, 'warn')) }
+  else if (cal.out) out.push(box('auth', '구글 로그인이 풀려서 잠깐 멈췄어요', `시각은 여기 그대로 있어요. 메인 터미널에서 gog auth add ${cal.account ?? ''} 로 로그인한 뒤 눌러 주세요`, <button className="btn sm" onClick={() => void c.act({ act: 'cal-retry' })}>다시 잇기</button>, 'warn'))
   else if (cal.late) out.push(box('late', `구글 캘린더에 ${cal.late}개가 아직 안 들어갔어요`, '이어지면 저절로 다시 해요', <button className="btn sm" onClick={() => void c.act({ act: 'cal-retry' })}>다시 넣기</button>, 'warn'))
   const x = c.clash && c.clash.day === d.day ? d.todos.find((t) => keyOf(t) === c.clash!.key && t.at === c.clash!.at && !t.done) : undefined, name = x ? clashOf(d.todos, d.cal.events, { ...x, at: x.at! }) : ''
   if (x && name) { const f = nearFree(busyOf(d.todos, d.cal.events, x), x.at!, x.min, x.at! >= a.now ? a.now : 0); out.push(box('clash', `«${name}» 과 겹쳐요`, `${x.title} · ${hm(x.at!)}–${hm(x.at! + x.min)}`, <>{f !== null ? <button className="btn sm" onClick={() => void a.place(x, f)}>{hm(f)} 로</button> : null}<button className="btn ghost sm" onClick={() => c.setClash(null)}>그대로</button></>)) }
@@ -198,12 +202,19 @@ export function Asks({ a }: { a: Acts }) {
     out.push(box(`news:${n.id}`, !n.now ? '구글에서 지운 시간을 여기서도 뺐어요' : moved ? `구글에서 ${day(n.now)}${hm(n.now.at)} 로 옮긴 일을 맞췄어요` : `구글에서 ${minText(n.now.min)}으로 바꾼 일을 맞췄어요`, `${n.title} · 전에는 ${day(n.was)}${hm(n.was.at)}${n.now && !moved ? ` · ${minText(n.was.min)}` : ''}${n.now ? '' : ' · 할 일은 남아 있어요'}`,
       <><button className="btn sm" onClick={() => void c.act({ act: 'cal-undo', id: n.id })}>되돌리기</button><button className="btn ghost sm" onClick={() => void c.act({ act: 'cal-seen', id: n.id })}>확인</button></>))
   }
+  // GC · 옛 방식으로 이어 쓰는 중 — 한 번 권하고, 미루면 다시 안 묻는다(캘린더 창에 남아 있다)
+  if (cal.via === 'gog' && cal.login?.can && !cal.login.wait && !cal.by && !later && !out.length) out.push(box('direct', '구글에 직접 이으면 일정도 여기서 고쳐요', cal.login.err ?? '캘린더마다 따로 볼 수도 있어요. 지금까지 넣은 시간은 그대로 이어져요', <><button className="btn sm" disabled={login.busy} onClick={login.go}>구글 로그인</button><button className="btn ghost sm" onClick={() => { setLater(true); try { localStorage.setItem('fb:gc-later', '1') } catch { /* 꽉 찬 저장소 */ } }}>나중에</button></>))
   return out.length ? <div className="td-asks">{out}</div> : null
 }
 
 /** 구글 캘린더 한 줄 — 처음에는 꺼져 있다. 사람이 눌러야 읽고, 그 뒤로 시각을 정한 할 일을 적는다 */
-export function CalLine({ a, say, end }: { a: Acts; say: Say; /** 줄 오른쪽 끝에 서는 것 */ end?: ReactNode }) {
+export function CalLine({ a, say, end, login }: { a: Acts; say: Say; /** 줄 오른쪽 끝에 서는 것 */ end?: ReactNode; login: Login }) {
   const { cal } = a.d; const [pop, setPop] = useState<{ at: Anchor; list: string[] | null } | null>(null); const [busy, setBusy] = useState(false)
+  const row = end ? <div className="td-cal"><span className="sp" />{end}</div> : null
+  // GC · 브라우저에서 로그인하는 동안 — 여기서 기다리고, 그만둘 수 있다
+  if (cal.login?.wait) return <><div className="td-cal off"><span>브라우저에서 구글 로그인을 기다리고 있어요.</span><button className="btn ghost sm" onClick={login.stop}>그만두기</button></div>{row}</>
+  if (cal.via === 'google' && (cal.login?.need || cal.out)) return row   // 풀린 것은 `Asks` 가 한 번만 말한다
+  if (cal.state === 'off' && cal.login?.can) return <><div className="td-cal off"><span>{cal.login.err ? <b>{cal.login.err}</b> : '구글 캘린더를 이으면 일정이 여기 같이 보이고, 시각을 정한 할 일이 캘린더에도 들어가요.'}</span><button className="btn sm" disabled={login.busy} onClick={login.go}>{login.busy ? '여는 중' : cal.login.err ? '다시 하기' : '구글 로그인'}</button></div>{row}</>
   if (cal.state === 'none') return end ? <div className="td-cal"><span className="sp" />{end}</div> : null
   const link = async (el: HTMLElement) => {
     const at = anchorOf(el); setBusy(true)
@@ -217,6 +228,6 @@ export function CalLine({ a, say, end }: { a: Acts; say: Say; /** 줄 오른쪽 
     {pop?.list ? <Float at={pop.at} onClose={() => setPop(null)} width={240}><div className="h">어느 계정의 캘린더를 볼까요?</div>{pop.list.map((x) => <button key={x} onClick={() => { setPop(null); void a.c.act({ act: 'cal', on: true, account: x }) }}>{x}</button>)}</Float> : null}</div>{end ? <div className="td-cal"><span className="sp" />{end}</div> : null}</>
   return <div className="td-cal"><button className={`st ${cal.out ? 'ok' : cal.state}`} onClick={(e) => setPop({ at: anchorOf(e.currentTarget), list: null })}>{cal.state === 'wait' ? '구글 일정 읽는 중' : cal.out ? '구글 캘린더' : cal.state === 'err' ? cal.error ?? '일정을 못 읽었어요' : cal.by ? `구글 캘린더 · 시간 칸은 ${cal.by} 에서 맞춰요` : '구글 캘린더 이어짐'}</button>
     {cal.state === 'err' && !cal.out ? <button className="btn sm" onClick={() => void a.c.act({ act: 'cal-refresh' })}>다시 읽기</button> : null}
-    {pop ? <Float at={pop.at} onClose={() => setPop(null)} width={220}><div className="h">{cal.account}</div><button onClick={() => { setPop(null); void a.c.act({ act: 'cal-refresh' }) }}>일정 새로 읽기</button><button onClick={() => { setPop(null); void a.c.act({ act: 'cal', on: false }) }}>캘린더 그만 보기</button></Float> : null}{end ? <><span className="sp" />{end}</> : null}</div>
+    {pop ? <CalPop a={a} at={pop.at} login={login} onClose={() => setPop(null)} /> : null}{end ? <><span className="sp" />{end}</> : null}</div>
 }
 

@@ -71,7 +71,7 @@ export class GoogleAuth {
   constructor(private d: AuthDeps) {
     this.base = d.base ?? fakeBase(); this.fetch = d.fetch ?? fetch; this.client = d.client ?? (this.base ? { id: 'test-client', secret: 'test-secret' } : null)
     this.secrets = d.secrets ?? (this.base ? new MemSecrets() : new Keychain('Folder Bot Google', `:${createHash('sha256').update(d.dataDir).digest('hex').slice(0, 8)}`))
-    this.ready = this.client || process.platform !== 'darwin' || process.env.FOLDERBOT_NO_KEYCHAIN ? Promise.resolve() : this.find()
+    this.ready = this.client || process.platform !== 'darwin' || process.env.FOLDERBOT_NO_KEYCHAIN || process.env.FOLDERBOT_NO_AUTH || process.env.FOLDERBOT_QA ? Promise.resolve() : this.find()
   }
   private async find(): Promise<void> { try { const k = new Keychain(APP_KEYS), id = await k.get('client_id'), secret = await k.get('client_secret'); if (id && secret) this.client = { id, secret } } catch { /* 못 열면 옛 방식으로 돈다 */ } }
   private now(): number { return this.d.now?.() ?? Date.now() }

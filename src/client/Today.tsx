@@ -9,6 +9,7 @@ import { focusAct, reopenPick, useNow } from './Focus'
 import { NotePane, NoteState, dayTitle, type NoteCtl } from './Note'
 import type { Say } from './Sheets'
 import { Asks, CalLine, Cs, Due, FolderPop, Sec, SlotCtl, Slots, calOn, goOf, keyOf, lineOf, makeActs, minText, useMinute, useSplit, useUndo, useUndoKey, fixLine, type Acts, type Ctl, type Go } from './dayParts'
+import { EventCard, useLogin } from './GCal'
 import { GapBtns, TimeGrid, dragProps, useDrop, useGap } from './TimeGrid'
 import { plainTitle } from '../core/docTodo'
 import { DEFAULT_MIN, INBOX_ID, hm, leftCount, looseOf, nowTodo, timedOf, type CalEvent, type DayProposal, type DayTodo, type TodayData } from '../core/day'
@@ -157,19 +158,19 @@ function NowCard({ a, phone, go }: { a: Acts; phone?: boolean; go: Go }) {
 // ───────── 시간표 ─────────
 /** 폰의 «오늘» — 지금부터 세 시간. 하루 전체는 «할 일» 의 시간표가 보여 준다 */
 function Near({ a, say, onWhole }: { a: Acts; say: Say; onWhole: () => void }) {
-  const { d } = a, gap = useGap(true); const from = Math.min(Math.floor(a.now / 60) * 60, 24 * 60 - 180), later = [...timedOf(d.todos).map((t) => t.at!), ...d.cal.events.filter((e) => !e.allDay).map((e) => e.from)].filter((m) => m >= from + 180).length
+  const { d } = a, gap = useGap(true), login = useLogin(d.cal, say); const from = Math.min(Math.floor(a.now / 60) * 60, 24 * 60 - 180), later = [...timedOf(d.todos).map((t) => t.at!), ...d.cal.events.filter((e) => !e.allDay).map((e) => e.from)].filter((m) => m >= from + 180).length
   const days = d.cal.events.filter((e) => e.allDay)
   return <>
     <Sec title="시간표"><button className="btn ghost" onClick={onWhole}>하루 전체{later ? ` · 뒤에 ${later}개` : ''}</button></Sec>
-    <CalLine a={a} say={say} />
-    <Asks a={a} />
+    <CalLine a={a} say={say} login={login} />
+    <Asks a={a} login={login} />{login.ui}
     {days.length ? <div className="td-days">{days.map((e) => <button key={e.id} className="el" onClick={() => a.c.setSel(`e:${e.id}`)} title={e.title}>{e.title}</button>)}</div> : null}
     <TimeGrid days={[a]} gap={gap} phone near={{ from, to: from + 180 }} menu={false} />
   </>
 }
 function Whole({ a, say, side }: { a: TActs; say: Say; side: boolean }) {
-  const gap = useGap()
-  return <><CalLine a={a} say={say} end={<GapBtns g={gap} />} /><Asks a={a} />
+  const gap = useGap(), login = useLogin(a.d.cal, say)
+  return <><CalLine a={a} say={say} end={<GapBtns g={gap} />} login={login} /><Asks a={a} login={login} />{login.ui}
     <TimeGrid days={[a]} gap={gap} menu={side} onAdd={(text, day, at) => void a.c.add(text, INBOX_ID, undefined, { day, at })} /></>
 }
 
@@ -266,9 +267,6 @@ function Detail({ a, t, go, openDoc, phone, after, sheet }: DetailP & { t: DayTo
     {pop ? <FolderPop at={pop} onClose={() => setPop(null)} onPick={(id) => { setPop(null); void a.c.act({ act: 'assign', line: t.line, title: t.title, to: id }).then((r) => { if (r) { a.c.setSel(keyOf({ botId: id, title: t.title })) } }) }} /> : null}
   </div>
 }
-function EventDetail({ e }: { e: CalEvent }) {
-  return <div className="td-det"><div className="tt">{e.title}</div><div className="dkv"><span>시각</span><em>{e.allDay ? '하루 종일' : `오늘 ${hm(e.from)}–${hm(e.to)}`}</em><span>어디서</span><em>구글 캘린더 일정</em></div></div>
-}
 const picked = (d: TodayData | null, sel: string): { t?: DayTodo; e?: CalEvent } => (!d || !sel ? {} : sel.startsWith('e:') ? { e: d.cal.events.find((e) => `e:${e.id}` === sel) } : { t: d.todos.find((t) => keyOf(t) === sel) })
 
 /** 오른쪽 칸 — 오늘 노트 | 고른 일. 할 일이나 일정을 누르면 «고른 일» 로 넘어간다 */
@@ -278,7 +276,7 @@ export function TodaySide({ c, n, go, say, openDoc, onCollapse }: { c: TodayCtl;
 }
 function SideBody({ c, d, now, go, say, openDoc }: { c: TodayCtl; d: TodayData; now: number; go: Go; say: Say; openDoc: (botId: string, rel: string) => void }) {
   const a = actsOf(c, d, now, go, say); const { t, e } = picked(d, c.sel)
-  return t ? <Detail a={a} t={t} go={go} openDoc={openDoc} /> : e ? <EventDetail e={e} /> : <div className="td-none">할 일이나 일정을 누르면 여기에 자세히 보여요.</div>
+  return t ? <Detail a={a} t={t} go={go} openDoc={openDoc} /> : e ? <EventCard key={`${e.id}|${e.title}|${e.from}|${e.to}`} a={a} e={e} /> : <div className="td-none">할 일이나 일정을 누르면 여기에 자세히 보여요.</div>
 }
 // ───────── 화면 ─────────
 export interface TodayViewP {
@@ -325,6 +323,6 @@ function TodayBody({ p, d, now, off, folded }: { p: TodayViewP; d: TodayData; no
     {phone ? <div className="td-scr"><div className="td-n">{top}</div><div className="td-l"><Near a={a} say={say} onWhole={() => p.onTodo('today', true)} /></div><div className="td-r">{rest}</div></div>
       : <div className="td-two" style={{ '--tdl': `${sp.w}%` } as React.CSSProperties}><div className="td-l"><Whole a={a} say={say} side={p.side} /></div><i className="td-div" {...sp.bar} /><div className="td-r"><div className="td-n">{top}</div>{rest}</div></div>}
     {phone ? <AddBox a={a} phone off={off} /> : null}
-    {!p.side && !folded && (t || e) ? <Modal size="s" cls="td-sheet" title="고른 일" onClose={close}>{t ? <Detail a={a} t={t} go={go} openDoc={openDoc} phone={phone} after={close} sheet /> : <EventDetail e={e!} />}</Modal> : null}
+    {!p.side && !folded && (t || e) ? <Modal size="s" cls="td-sheet" title="고른 일" onClose={close}>{t ? <Detail a={a} t={t} go={go} openDoc={openDoc} phone={phone} after={close} sheet /> : <EventCard key={`${e!.id}|${e!.title}|${e!.from}|${e!.to}`} a={a} e={e!} after={close} />}</Modal> : null}
   </>
 }

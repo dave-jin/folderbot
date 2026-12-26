@@ -9,11 +9,12 @@ import { errText } from './errText'
 import { dayTitle } from './Note'
 import type { Say } from './Sheets'
 import { Asks, CalLine, Cs, Due, FolderPop, Long, Slots, calOn, dayShort, fixLine, keyOf, lineOf, makeActs, minText, planBack, useMinute, useSplit, useUndo, useUndoKey, whenText, type Acts, type Ctl, type Go } from './dayParts'
+import { CalBtn, calName, useLogin } from './GCal'
 import { book, GapBtns, TimeGrid, dragProps, hold, useDrop, useGap } from './TimeGrid'
 import type { TodayCtl } from './Today'
 import { goDoc } from './DocTodos'
 import { docName, plainTitle } from '../core/docTodo'
-import { INBOX_ID, addDays, hasMin, hm, joinDesc, nextDay, readTask, timedOf, type DayProposal, type DayTodo } from '../core/day'
+import { INBOX_ID, addDays, hasMin, hm, joinDesc, nextDay, readTask, timedOf, type CalInfo, type DayProposal, type DayTodo } from '../core/day'
 import { dueText, ymd } from '../core/due'
 import { findFolders } from '../core/home'
 import { LIST_NAME, countsOf, dayOf, findTasks, inList, isLate, isList, sectionsOf, spanTitle, weekOf, whenOf, type ListKey, type TaskFolder, type TaskRow, type TasksData } from '../core/tasks'
@@ -27,7 +28,7 @@ import { LIST_NAME, countsOf, dayOf, findTasks, inList, isLate, isList, sections
  * - 목록에서 시간표로 끌면 그 시각에 서고 구글 캘린더에도 들어간다. 왼쪽 목록에 놓으면 그 목록으로 옮긴다.
  * 자료는 `/api/tasks` 한 번에 온다(보는 한 주의 일정까지). 고치기는 «오늘» 과 같은 `/api/today` 이고, 무르기도 같은 것을 쓴다.
  */
-type Span = 'day' | 'week'
+type Span = 'day' | 'week' | 'cals'
 export interface TodoCtl extends Ctl {
   d: TasksData | null
   err: string
@@ -46,7 +47,7 @@ export function useTodo(say: Say, on: boolean, add: TodayCtl['add']): TodoCtl {
   const { s } = useStore()
   const [d, setDS] = useState<TasksData | null>(null), cur = useRef(d), setD = (x: TasksData) => { cur.current = x; setDS(x) }
   const [err, setErr] = useState(''), [sel, setSel] = useState(''), [q, setQ] = useState(''), [day, setDay] = useState(() => ymd(new Date()))
-  const [span, setSpanS] = useState<Span>(() => { try { return localStorage.getItem(SPAN) === 'day' ? 'day' : 'week' } catch { return 'week' } }); const setSpan = (v: Span) => { setSpanS(v); try { localStorage.setItem(SPAN, v) } catch { /* 꽉 찬 저장소 */ } }
+  const [span, setSpanS] = useState<Span>(() => { try { return (['day', 'cals'] as const).find((v) => v === localStorage.getItem(SPAN)) ?? 'week' } catch { return 'week' } }); const setSpan = (v: Span) => { setSpanS(v); try { localStorage.setItem(SPAN, v) } catch { /* 꽉 찬 저장소 */ } }
   const from = weekOf(day)[0], fromRef = useRef(from); fromRef.current = from
   /** 고친 답보다 먼저 떠난 읽기가 늦게 와서 옛 것으로 덮지 않게 */
   const gen = useRef(0)
@@ -295,17 +296,26 @@ function Props({ x, l, folder }: { x: Ctx; l: DayProposal[]; folder: boolean }) 
 }
 
 // ───────── 시간표 ─────────
+/** GC · 캘린더별 보기 — 같은 하루를 캘린더마다 한 열로. 첫 열은 기본 캘린더와 할 일. 열이 많으면 그날 일정이 있는 것만 세운다 */
+function colsOf(a: Acts, cals: CalInfo[], max: number): Acts[] {
+  const main = cals.find((c) => c.primary), rest = cals.filter((c) => c !== main), has = (c: CalInfo) => a.d.cal.events.some((e) => e.cal === c.id)
+  const shown = rest.length + 1 > max ? rest.filter(has).slice(0, max - 1) : rest
+  return [{ ...a, col: { id: main?.id ?? 'todo', name: main ? calName(main) : '할 일', info: main, mine: true } }, ...shown.map((c) => ({ ...a, col: { id: c.id, name: calName(c), info: c, mine: false } }))]
+}
 function TimePane({ x, one, onOpen, list, mine }: { x: Ctx; one: boolean; onOpen: (k: string) => void; list: string; mine?: string }) {
-  const { c, d, phone } = x, gap = useGap(phone), wk = weekOf(c.day), week = !one && c.span === 'week', days = week ? wk : [c.day], as = days.map(x.acts), n = week ? 7 : 1
-  const ask = as.find((a) => a.d.day === c.clash?.day) ?? as[0], line = !d.cal.state || d.cal.state !== 'ok' || !!d.cal.out || !!d.cal.by
-  const nav = <><button className="ib" onClick={() => c.setDay(addDays(c.day, phone ? -7 : -n))} aria-label={week || phone ? '앞 주' : '앞 날'}><Icon n="back" size={phone ? 18 : 14} /></button><button className="btn sm" onClick={() => c.setDay(d.day)} disabled={days.includes(d.day)}>오늘</button><button className="ib" onClick={() => c.setDay(addDays(c.day, phone ? 7 : n))} aria-label={week || phone ? '다음 주' : '다음 날'}><Icon n="chev" size={phone ? 18 : 14} /></button></>
+  const { c, d, phone } = x, gap = useGap(phone), wk = weekOf(c.day), cals = d.cal.via === 'google' ? (d.cal.cals ?? []).filter((v) => v.on) : [], byCal = c.span === 'cals' && cals.length > 0, week = !one && !byCal && c.span !== 'day', days = week ? wk : [c.day], as = days.map(x.acts), n = week ? 7 : 1, login = useLogin({ ...d.cal, events: [] }, x.say)
+  const views = [['day', <><Icon key="i" n="day" size={14} /><span key="t" className="vh">하루</span></>], ...(one ? [] : [['week', <><Icon key="i" n="week" size={14} /><span key="t" className="vh">한 주</span></>]]), ...(cals.length ? [['cals', <><Icon key="i" n="cols" size={14} /><span key="t" className="vh">캘린더별</span></>]] : [])] as unknown as readonly (readonly [Span, ReactNode])[]
+  const ask = as.find((a) => a.d.day === c.clash?.day) ?? as[0], line = !d.cal.state || d.cal.state !== 'ok' || !!d.cal.out || !!d.cal.by || !!d.cal.login?.wait, on = calOn({ cal: { ...d.cal, events: [] } })
+  // 폰은 앞뒤로 넘기는 화살표가 이레 줄의 두 끝에 선다 — 머리줄에는 간격 · 보기 · 캘린더가 있어 자리가 없다
+  const prev = <button className="ib" onClick={() => c.setDay(addDays(c.day, phone ? -7 : -n))} aria-label={week || phone ? '앞 주' : '앞 날'}><Icon n="back" size={phone ? 18 : 14} /></button>, next = <button className="ib" onClick={() => c.setDay(addDays(c.day, phone ? 7 : n))} aria-label={week || phone ? '다음 주' : '다음 날'}><Icon n="chev" size={phone ? 18 : 14} /></button>
+  const nav = <>{phone ? null : prev}<button className="btn sm" onClick={() => c.setDay(d.day)} disabled={days.includes(d.day)}>오늘</button>{phone ? null : next}</>
   const tray = phone ? [...d.todos.filter((t) => !t.done && !t.someday && whenOf(t) !== undefined && whenOf(t)! <= d.day && !(t.sched === d.day && t.at !== undefined))].sort((a, b) => Number(isLate(a, d.day)) - Number(isLate(b, d.day))) : []
   return <div className="tk-time">
-    <div className="tk-th"><b>{week || phone ? spanTitle(wk) : c.day === d.day && !mine ? `오늘 ${dueText(c.day)}` : dueText(c.day)}</b><span className="sp" /><GapBtns g={gap} />{nav}{one ? null : <Seg label="시간표 보기" value={c.span} options={[['day', '하루'], ['week', '한 주']] as const} onChange={c.setSpan} />}</div>
-    {phone ? <div className="tk-wk">{wk.map((k) => { const b = dayOf(d, k); return <button key={k} className={`${k === c.day ? 'on' : ''} ${k === d.day ? 'now' : ''}`} aria-pressed={k === c.day} onClick={() => c.setDay(k)}><span>{'일월화수목금토'[new Date(`${k}T12:00`).getDay()]}</span><b>{Number(k.slice(8))}</b><i className={timedOf(b.todos).length || b.cal.events.length ? 'dot' : ''} /></button> })}</div> : null}
-    {line ? <CalLine a={as[0]} say={x.say} /> : null}
-    <Asks a={ask} />
-    <TimeGrid key={phone ? 'p' : week ? 'w' : 'd'} days={as} gap={gap} phone={phone} mine={mine} menu={!phone} evPop head={week} onDay={(k) => { c.setDay(k); c.setSpan('day') }} onOpen={onOpen} onAdd={(text, day, at) => void c.add(text, isList(list) ? INBOX_ID : list, undefined, { day, at })} />
+    <div className="tk-th"><b>{phone ? `${Number(c.day.slice(5, 7))}월` : week ? spanTitle(wk) : c.day === d.day && !mine ? `오늘 ${dueText(c.day)}` : dueText(c.day)}</b><span className="sp" /><GapBtns g={gap} />{nav}{phone ? cals.length ? <button className={`ib ${byCal ? 'on' : ''}`} aria-pressed={byCal} aria-label="캘린더별 보기" title="캘린더별 보기" onClick={() => c.setSpan(byCal ? 'day' : 'cals')}><Icon n="cols" size={18} /></button> : null : views.length > 1 ? <Seg cls="icons" label="시간표 보기" value={byCal ? 'cals' : week ? 'week' : 'day'} options={views} onChange={c.setSpan} /> : null}{on ? <CalBtn a={as[0]} login={login} phone={phone} /> : null}</div>
+    {phone ? <div className="tk-wkr">{prev}<div className="tk-wk">{wk.map((k) => { const b = dayOf(d, k); return <button key={k} className={`${k === c.day ? 'on' : ''} ${k === d.day ? 'now' : ''}`} aria-pressed={k === c.day} onClick={() => c.setDay(k)}><span>{'일월화수목금토'[new Date(`${k}T12:00`).getDay()]}</span><b>{Number(k.slice(8))}</b><i className={timedOf(b.todos).length || b.cal.events.length ? 'dot' : ''} /></button> })}</div>{next}</div> : null}
+    {line ? <CalLine a={as[0]} say={x.say} login={login} /> : null}
+    <Asks a={ask} login={login} />{login.ui}
+    <TimeGrid key={`${phone ? 'p' : week ? 'w' : 'd'}${byCal ? 'c' : ''}`} days={byCal ? colsOf(as[0], cals, phone ? 4 : 8) : as} gap={gap} phone={phone} mine={mine} menu={!phone} evPop head={week} onDay={(k) => { c.setDay(k); c.setSpan('day') }} onOpen={onOpen} onAdd={(text, day, at) => void c.add(text, isList(list) ? INBOX_ID : list, undefined, { day, at })} />
     {phone && tray.length ? <div className="tk-tray"><div className="tk-sh"><b>시간을 안 정한 일</b><span>{tray.length}</span><span className="sp" /><span className="h">길게 눌러 시간표로</span></div>{tray.map((t) => <button key={`${keyOf(t)}:${t.line}`} onClick={() => onOpen(keyOf(t))} onTouchStart={(e) => hold(e, t as DayTodo)} onContextMenu={(e) => e.preventDefault()}><span className="el">{t.title}</span><span>{minText(t.min)}</span></button>)}</div> : null}
   </div>
 }

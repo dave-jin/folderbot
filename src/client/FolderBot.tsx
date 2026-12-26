@@ -128,6 +128,11 @@ export const I = {
   grep: <><circle cx="7" cy="7" r="4" /><path d="M10 10l3.5 3.5M5 7h4" /></>,
   plug: <><path d="M5 2v4M11 2v4M3 6h10v3a5 5 0 0 1-10 0z" /><path d="M8 14v-3" /></>,
   cal: <><rect x="2" y="3" width="12" height="11" rx="1.5" /><path d="M2 7h12M5 1.5v3M11 1.5v3" /></>,
+  /** 시간표 보기 — 하루 · 한 주 · 캘린더별 */
+  day: <><rect x="4.5" y="2.5" width="7" height="11" rx="1.5" /><path d="M4.5 5.5h7" /></>,
+  week: <><rect x="2" y="2.5" width="12" height="11" rx="1.5" /><path d="M2 5.5h12M6 5.5v8M10 5.5v8" /></>,
+  cols: <><rect x="2" y="2.5" width="3" height="11" rx="1" /><rect x="6.5" y="2.5" width="3" height="11" rx="1" /><rect x="11" y="2.5" width="3" height="11" rx="1" /></>,
+  sync: <><path d="M13 7a5 5 0 0 0-9.2-1.6L2.5 7M3 9a5 5 0 0 0 9.2 1.6L13.500 9" /><path d="M2.500 3.500V7H6M13.500 12.500V9H10" /></>,
   play: <path d="M5 3.5v9l7.5-4.5z" />,
   sun: <><circle cx="8" cy="8" r="2.8" /><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1" /></>,
   /** 겹친 판 셋 — «할 일» 의 «언제든» */
