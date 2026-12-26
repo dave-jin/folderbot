@@ -19,7 +19,7 @@ export class FakeApi {
     this.codes = new Map(); this.refresh = new Set(); this.access = new Map(); this.reqs = []; this.scope = SCOPE; this.deny = ''; this.fail = () => 0; this.life = 3600; this.keepsRefresh = true
   }
   stamp() { return new Date(this.now()).toISOString() }
-  put(cal, e) { const id = e.id ?? `ev${++this.n}`, x = { status: 'confirmed', organizer: { self: true }, eventType: 'default', htmlLink: `https://calendar.example.com/${id}`, ...e, id, updated: this.stamp(), etag: `"${++this.n}"` }; this.evs.get(cal).set(id, x); return x }
+  put(cal, e) { const id = e.id ?? `ev${++this.n}`, x = { status: 'confirmed', creator: { email: 'me@example.com' }, organizer: { email: cal, self: true }, eventType: 'default', htmlLink: `https://calendar.example.com/${id}`, ...e, id, updated: this.stamp(), etag: `"${++this.n}"` }; this.evs.get(cal).set(id, x); return x }
   live(cal = 'me@example.com') { return [...this.evs.get(cal).values()].filter((e) => e.status !== 'cancelled') }
   /** 로그인한 셈 치고 열쇠 하나 */
   grant() { const r = `1//r${++this.n}`; this.refresh.add(r); return r }
@@ -71,9 +71,9 @@ export class FakeApi {
     const h = Object.fromEntries(Object.entries(o.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v])), r = this.handle(o.method ?? 'GET', String(url), h, o.body === undefined ? undefined : String(o.body))
     return new Response(r.json === undefined ? null : JSON.stringify(r.json), { status: r.status, headers: r.to ? { location: r.to } : {} })
   }
-  /** 검사 밖에서 상태를 볼 때 — 화면 검사가 쓰는 진짜 서버 */
+  /** 화면 검사가 쓰는 진짜 서버. `slow` 를 주면 쓰기의 답이 그만큼(ms) 늦다 */
   async listen() {
-    this.srv = createServer((req, res) => { let b = ''; req.on('data', (x) => (b += x)); req.on('end', () => { const r = this.handle(req.method, `http://${req.headers.host}${req.url}`, req.headers, b || undefined); res.writeHead(r.status, { 'content-type': 'application/json', ...(r.to ? { location: r.to } : {}) }); res.end(r.json === undefined ? '' : JSON.stringify(r.json)) }) })
+    this.srv = createServer((req, res) => { let b = ''; req.on('data', (x) => (b += x)); req.on('end', async () => { if (this.slow && req.method !== 'GET') await new Promise((ok) => setTimeout(ok, this.slow)); const r = this.handle(req.method, `http://${req.headers.host}${req.url}`, req.headers, b || undefined); res.writeHead(r.status, { 'content-type': 'application/json', ...(r.to ? { location: r.to } : {}) }); res.end(r.json === undefined ? '' : JSON.stringify(r.json)) }) })
     await new Promise((ok) => this.srv.listen(0, '127.0.0.1', ok)); return `http://127.0.0.1:${this.srv.address().port}`
   }
   close() { this.srv?.close() }

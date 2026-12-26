@@ -23,13 +23,15 @@ export const calName = (c: CalInfo): string => (c.primary && c.name.includes('@'
 // ───────── 고치기 ─────────
 export interface EvTo { title: string; day: string; at: number; min: number }
 export const slotOf = (e: CalEvent, day: string): EvTo => ({ title: e.title, day, at: e.from, min: e.to - e.from })
-export async function editEvent(c: Ctl, e: CalEvent, was: EvTo, to: EvTo, today: string): Promise<boolean> {
+export const editEvent = (c: Ctl, e: CalEvent, was: EvTo, to: EvTo, today: string): Promise<boolean> => c.during(edit(c, e, was, to, today))
+const dropEvent = (c: Ctl, e: CalEvent, was: EvTo): Promise<boolean> => c.during(drop(c, e, was))
+async function edit(c: Ctl, e: CalEvent, was: EvTo, to: EvTo, today: string): Promise<boolean> {
   const r = await c.act({ act: 'ev-edit', cal: e.cal, id: e.id, was, to }); if (!r) return false
   const moved = to.day !== was.day || to.at !== was.at
   c.did(moved ? `«${to.title}» 을 ${whenText(to.day, to.at, today)} 로 옮겼어요` : to.min !== was.min ? `«${to.title}» 을 ${minText(to.min)}으로 바꿨어요` : '일정 이름을 바꿨어요', () => c.act({ act: 'ev-edit', cal: e.cal, id: e.id, was: to, to: was }))
   return true
 }
-async function dropEvent(c: Ctl, e: CalEvent, was: EvTo): Promise<boolean> {
+async function drop(c: Ctl, e: CalEvent, was: EvTo): Promise<boolean> {
   const r = await c.act({ act: 'ev-drop', cal: e.cal, id: e.id, was }); if (!r) return false
   c.did(`«${e.title}» 을 구글에서 지웠어요`, () => c.act({ act: 'ev-revive', cal: e.cal, id: e.id })); return true
 }
@@ -39,7 +41,7 @@ export function EventCard({ a, e, after }: { a: Acts; e: CalEvent; after?: () =>
   const { cal } = a.d, day = a.d.day, was = slotOf(e, day), c = cal.cals?.find((x) => x.id === e.cal), edit = canEdit(e, cal)
   const [v, setV] = useState({ title: e.title, day, from: hhmm(e.from), to: hhmm(e.to) }), [busy, setBusy] = useState(false)
   const from = toMin(v.from), end = v.to === '00:00' ? 1440 : toMin(v.to), min = from !== undefined && end !== undefined ? end - from : 0
-  const ok = !!v.title.trim() && /^20\d\d-\d\d-\d\d$/.test(v.day) && min >= 5, to: EvTo = { title: v.title.trim(), day: v.day, at: from ?? 0, min }
+  const ok = !!v.title.trim() && /^20\d\d-\d\d-\d\d$/.test(v.day) && (min >= 5 || (min > 0 && min === was.min)), to: EvTo = { title: v.title.trim(), day: v.day, at: from ?? 0, min }
   const same = to.title === was.title && to.day === was.day && to.at === was.at && to.min === was.min
   const run = async (f: Promise<boolean>) => { setBusy(true); const r = await f; setBusy(false); if (r) after?.() }
   const link = e.url ? <a className="ib" href={e.url} target="_blank" rel="noreferrer" title="구글 캘린더에서 열기" aria-label="구글 캘린더에서 열기"><Icon n="open" size={14} /></a> : null
@@ -49,8 +51,8 @@ export function EventCard({ a, e, after }: { a: Acts; e: CalEvent; after?: () =>
     <div className="hd">{src}<span className="sp" />{link}<button type="button" className="ib" disabled={busy} onClick={() => void run(dropEvent(a.c, e, was))} title="일정 지우기" aria-label="일정 지우기"><Icon n="trash" size={14} /></button></div>
     <input className="nm" value={v.title} onChange={(x) => setV({ ...v, title: x.target.value })} aria-label="일정 이름" />
     <div className="rw"><input type="date" value={v.day} onChange={(x) => setV({ ...v, day: x.target.value })} aria-label="날짜" /></div>
-    <div className="rw"><input type="time" value={v.from} onChange={(x) => { const n = toMin(x.target.value); setV({ ...v, from: x.target.value, ...(n !== undefined && min > 0 && n + min <= 1440 ? { to: hhmm(n + min) } : {}) }) }} aria-label="시작" /><span>–</span><input type="time" value={v.to} onChange={(x) => setV({ ...v, to: x.target.value })} aria-label="끝" /><span className="len">{min >= 5 ? minText(min) : ''}</span></div>
-    {min < 5 && from !== undefined && end !== undefined ? <span className="why">끝이 시작보다 늦어야 해요</span> : null}
+    <div className="rw"><input type="time" value={v.from} onChange={(x) => { const n = toMin(x.target.value); setV({ ...v, from: x.target.value, ...(n !== undefined && min > 0 && n + min <= 1440 ? { to: hhmm(n + min) } : {}) }) }} aria-label="시작" /><span>–</span><input type="time" value={v.to} onChange={(x) => setV({ ...v, to: x.target.value })} aria-label="끝" /><span className="len">{min > 0 ? minText(min) : ''}</span></div>
+    {min < 5 && min !== was.min && from !== undefined && end !== undefined ? <span className="why">{min > 0 ? '5분보다 짧게는 못 바꿔요' : '끝이 시작보다 늦어야 해요'}</span> : null}
     <button className="btn primary" disabled={!ok || same || busy}>{busy ? '보내는 중' : '저장'}</button>
   </form>
 }
@@ -78,13 +80,13 @@ export function CalPop({ a, at, login, onClose }: { a: Acts; at: Anchor; login: 
 // ───────── 로그인 ─────────
 interface Bridge { loginCatch?: (port: number, state: string) => Promise<{ ok: boolean; back?: string; own?: boolean }>; loginStop?: () => Promise<void> }
 const bridge = (): Bridge | undefined => (window as unknown as { folderbotDesktop?: Bridge }).folderbotDesktop
-export interface Login { go: () => void; stop: () => void; busy: boolean; ui: ReactNode }
+export interface Login { go: () => void; stop: () => void; busy: boolean; ui: ReactNode; /** 돌아온 주소를 붙여 넣는 창 — 앱이 다시 읽혀 창을 잃었을 때도 연다. 맥 앱은 스스로 받으니 없다 */ paste?: () => void }
 /**
  * 로그인은 사람이 앞에 있는 기기의 브라우저에서 한다. 맥 앱이면 돌아온 주소를 앱이 받아 메인에 넘기고(메인이면 메인의 문이 바로 받는다),
  * 폰이나 브라우저로 쓰는 중이면 돌아온 주소를 붙여 넣는다.
  */
 export function useLogin(cal: Cal | undefined, say: Say): Login {
-  const [busy, setBusy] = useState(false), [box, setBox] = useState<{ url: string } | null>(null), waited = useRef(false)
+  const [busy, setBusy] = useState(false), [box, setBox] = useState<{ url?: string } | null>(null), waited = useRef(false)
   const wait = !!cal?.login?.wait
   const linked = cal?.via === 'google' && !cal.login?.need && !cal.out; useEffect(() => { if (linked) setBox(null) }, [linked])   // 기다리는 모습을 못 볼 만큼 빨리 이어질 수도 있다
   useEffect(() => { if (wait) waited.current = true; else if (waited.current) { waited.current = false; setBox(null) } }, [wait])   // 이어졌거나 그만뒀다
@@ -99,13 +101,13 @@ export function useLogin(cal: Cal | undefined, say: Say): Login {
     } catch (e) { say(errText('구글 로그인을 못 열었어요', e)) } finally { setBusy(false) }
   }
   const stop = () => { setBox(null); void bridge()?.loginStop?.(); void send({ act: 'cancel' }) }
-  return { go: () => void go(), stop, busy, ui: box ? <PasteBox url={box.url} onSend={(back) => send({ act: 'finish', back })} onClose={stop} onDone={() => setBox(null)} /> : null }
+  return { go: () => void go(), stop, busy, ...(bridge()?.loginCatch ? {} : { paste: () => setBox((b) => b ?? {}) }), ui: box ? <PasteBox url={box.url} onSend={(back) => send({ act: 'finish', back })} onClose={stop} onDone={() => setBox(null)} /> : null }
 }
-function PasteBox({ url, onSend, onClose, onDone }: { url: string; onSend: (back: string) => Promise<boolean>; onClose: () => void; onDone: () => void }) {
+function PasteBox({ url, onSend, onClose, onDone }: { url?: string; onSend: (back: string) => Promise<boolean>; onClose: () => void; onDone: () => void }) {
   const [v, setV] = useState(''), [busy, setBusy] = useState(false), ok = /^https?:\/\/(127\.0\.0\.1|localhost):\d+\/.*[?&]state=/.test(v.trim())
   return <Modal size="s" cls="td-sheet gc-login" title="구글 캘린더 잇기" onClose={onClose}><form className="gc-in" onSubmit={(e) => { e.preventDefault(); if (!ok || busy) return; setBusy(true); void onSend(v.trim()).then((r) => { setBusy(false); if (r) onDone() }) }}>
-    <p>구글에서 로그인하고 «허용» 을 눌러 주세요.</p>
-    <a className="btn primary" href={url} target="_blank" rel="noreferrer">구글에서 로그인</a>
+    {url ? <><p>구글에서 로그인하고 «허용» 을 눌러 주세요.</p>
+    <a className="btn primary" href={url} target="_blank" rel="noreferrer">구글에서 로그인</a></> : null}
     <p>허용한 뒤 «연결할 수 없음» 화면이 나오면 정상이에요. 그 화면의 주소를 모두 복사해 붙여 넣어 주세요.</p>
     <input value={v} onChange={(e) => setV(e.target.value)} placeholder="http://127.0.0.1:…" aria-label="돌아온 주소" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
     {v.trim() && !ok ? <span className="why">http://127.0.0.1 로 시작하는 주소여야 해요</span> : null}

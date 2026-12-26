@@ -95,7 +95,7 @@ export function useToday(say: Say): TodayCtl {
       if (n) say(`적어 둔 ${n}개를 보냈어요`)
     })()
   }, [s.online, held.length, s.todayTick]) // eslint-disable-line react-hooks/exhaustive-deps
-  const { did, undo, clash, setClash } = useUndo(d?.todos, say)
+  const { did, undo, during, clash, setClash } = useUndo(d?.todos, say)
   // CS · 화면을 열거나 창으로 돌아오면 구글을 새로 읽는다(구글에서 옮긴 것을 바로 따라가게) — 1분에 한 번까지
   const looked = useRef(0); const on = !!d && calOn(d)
   useEffect(() => {
@@ -104,7 +104,7 @@ export function useToday(say: Say): TodayCtl {
     look(); document.addEventListener('visibilitychange', look); window.addEventListener('focus', look)
     return () => { document.removeEventListener('visibilitychange', look); window.removeEventListener('focus', look) }
   }, [on])
-  return { d, err, act, add, held, sel, setSel, did, undo, clash, setClash }
+  return { d, err, act, add, held, sel, setSel, did, undo, during, clash, setClash }
 }
 
 // ───────── 작은 부품 ─────────

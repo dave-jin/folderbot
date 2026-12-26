@@ -110,3 +110,71 @@ describe('GC · 일정 고치기', () => {
   })
   it('이상한 시각과 빈 제목은 보내지 않는다', async () => { ev('work@group', '강의', 600, 90); const e = await one('강의'); for (const p of [{ at: -1 }, { at: 1430, min: 60 }, { min: 0 }, { day: 'x' }, { title: ' ' }]) await expect(g.edit(e.cal!, e.id, to(e), to(e, p))).rejects.toThrow(); expect(at('work@group', '강의')[1]).toBe(rfc3339(day, 600)) })
 })
+
+/** GC · 배포 앞 검토에서 나온 것 — 진짜 일정이 잘못 바뀌는 길과, 로그인이 겹칠 때 */
+describe('GC · 남의 것 · 안 고친 칸 · 겹친 로그인', () => {
+  const to = (e: { title: string; from: number; to: number }, p: object = {}) => ({ title: e.title, day, at: e.from, min: e.to - e.from, ...p }), raw = (cal: string, id: string) => api.evs.get(cal)!.get(id)
+  const wrote = () => api.reqs.filter((r: { method: string; path: string }) => r.method !== 'GET' && r.path.startsWith('/calendar'))
+  const gate = () => { let open = () => {}; const p = new Promise<void>((r) => { open = r }); return { p, open } }
+  /** 구글의 답을 붙잡아 둔다 — `hit` 가 고른 부름 하나만 */
+  const stall = (hit: (url: string, o?: RequestInit) => boolean) => { const g1 = gate(), seen1 = gate(), f = api.fetch; let did = false; api.fetch = async (u: string, o?: RequestInit) => { if (did || !hit(String(u), o)) return f(u, o); did = true; const r = await f(u, o); seen1.open(); await g1.p; return r }; return { seen: seen1.p, go: g1.open } }
+
+  it('함께 쓰는 캘린더에서 남이 만든 일정은 보기만 한다 — 누가 만들었는지 모르면 잠근다', async () => {
+    await login(); ev('work@group', '동료 것', 600, 60, { creator: { email: 'other@example.com' } }); ev('work@group', '모름', 700, 60, { creator: undefined }); ev('work@group', '딴 데서 온 것', 800, 60, { organizer: { email: 'other@group' } }); ev('work@group', '내 것', 900, 60)
+    for (const id of ['동료 것', '모름', '딴 데서 온 것']) { const e = await one(id); expect(e.lock).toContain('다른 사람'); await expect(g.drop(e.cal!, e.id, to(e))).rejects.toMatchObject({ kind: 'lock' }) }
+    expect(wrote()).toEqual([]); expect((await one('내 것')).lock).toBeUndefined(); expect(JSON.stringify(g.view(day, clock))).not.toContain('other@')
+  })
+  it('바꾼 칸만 보낸다 — 이름 없는 일정과 빈칸이 이어진 이름은 옮겨도 그대로다', async () => {
+    await login(); ev('work@group', 'n', 600, 60, { summary: undefined }); ev('work@group', 'sp', 700, 60, { summary: '팀  회의' })
+    const n = await one('n'); await g.edit(n.cal!, 'n', to(n), to(n, { at: 660 })); expect(raw('work@group', 'n').summary).toBeUndefined(); expect(Object.keys(JSON.parse(wrote()[0].body))).toEqual(['start', 'end'])
+    const m = await one('sp'); await g.edit(m.cal!, 'sp', to(m), to(m, { at: 780 })); expect(raw('work@group', 'sp').summary).toBe('팀  회의'); await g.edit(m.cal!, 'sp', to(m, { at: 780 }), to(m)); expect(raw('work@group', 'sp').start.dateTime).toBe(rfc3339(day, 700))
+    await g.edit(m.cal!, 'sp', to(m), to(m, { title: '새   이름' })); expect(Object.keys(JSON.parse(wrote().at(-1).body))).toEqual(['summary']); await g.edit(m.cal!, 'sp', to(m, { title: '새   이름' }), to(m)); expect(raw('work@group', 'sp').summary).toBe('팀 회의')
+    await g.edit(n.cal!, 'n', to(n, { at: 660 }), to(n, { at: 660, title: '이름' })); await g.edit(n.cal!, 'n', to(n, { at: 660, title: '이름' }), to(n, { at: 660 })); expect(raw('work@group', 'n').summary).toBe('')
+  })
+  it('다시 로그인할 때 다른 계정이면 바꾸지 않고, 구글에 그 계정을 먼저 보인다', async () => {
+    await login(); const key = await sec.get('refresh'); api.cals[0].id = 'you@example.com'; const { l, text } = await login()
+    expect(new URL(l.url).searchParams.get('login_hint')).toBe('me@example.com'); expect(text).toContain('me@example.com'); expect(await sec.get('refresh')).toBe(key); expect(g.view(day).account).toBe('me@example.com')
+    await g.disconnect(); expect(new URL((await login()).l.url).searchParams.get('login_hint')).toBeNull(); expect(g.view(day).account).toBe('you@example.com')
+  })
+  it('옛 방식에서 넘어올 때도 같은 계정이어야 한다', async () => { g.connect('old@example.com'); const { text } = await login(); expect(text).toContain('old@example.com'); expect(g.view(day).via).toBe('gog'); expect(await sec.get('refresh')).toBeNull() })
+  it('지우기의 답을 잃어도 지워졌으면 된 것이고, 되살릴 수 있다', async () => {
+    await login(); ev('work@group', '강의', 600, 90); const e = await one('강의'), f = api.fetch; api.fetch = async (u: string, o?: RequestInit) => { const r = await f(u, o); if (o?.method === 'DELETE') throw new Error('끊김'); return r }; make(); await seen()
+    await g.drop(e.cal!, e.id, to(e)); expect(raw('work@group', '강의').status).toBe('cancelled'); await g.revive(e.cal!, e.id); expect(raw('work@group', '강의').status).toBe('confirmed')
+  })
+  it('고치기의 답을 잃어도 고쳐졌으면 된 것이고, 안 고쳐졌으면 못 했다고 말한다', async () => {
+    await login(); ev('work@group', '강의', 600, 90); const e = await one('강의'), f = api.fetch; let late = true
+    api.fetch = async (u: string, o?: RequestInit) => { if (o?.method !== 'PATCH') return f(u, o); if (late) await f(u, o); throw new Error('끊김') }; make(); await seen()
+    await g.edit(e.cal!, e.id, to(e), to(e, { at: 700 })); expect(g.view(day, clock).events[0].from).toBe(700); late = false
+    await expect(g.edit(e.cal!, e.id, to(e, { at: 700 }), to(e, { at: 800 }))).rejects.toMatchObject({ kind: 'net' }); expect(g.view(day, clock).events[0].from).toBe(700)
+  })
+  it('초가 붙은 일정 · 아주 짧은 일정도 옮긴다. 길이가 없는 것은 까닭이 다르다', async () => {
+    await login(); api.put('work@group', { id: 's', summary: 's', start: { dateTime: rfc3339(day, 600).replace(':00+', ':40+') }, end: { dateTime: rfc3339(day, 660) } }); ev('work@group', '짧은 것', 700, 3); ev('work@group', '점', 720, 0)
+    const a = await one('s'); await g.edit(a.cal!, 's', to(a), to(a, { at: 630 })); expect(raw('work@group', 's').start.dateTime).toBe(rfc3339(day, 630))
+    const b = await one('짧은 것'); await g.edit(b.cal!, b.id, to(b), to(b, { at: 750 })); expect(raw('work@group', '짧은 것').end.dateTime).toBe(rfc3339(day, 753)); await expect(g.edit(b.cal!, b.id, to(b, { at: 750 }), to(b, { at: 750, min: 2 }))).rejects.toMatchObject({ kind: 'lock' })
+    expect((await one('점')).lock).toContain('길이가 없는')
+  })
+  it('서머타임이 바뀌는 날에도 벽시계의 시각으로 보이고 옮겨진다', async () => {
+    const tz = process.env.TZ; process.env.TZ = 'America/New_York'
+    try {
+      const d = '2027-03-14'; await login(); api.put('work@group', { id: 'x', summary: 'x', start: { dateTime: rfc3339(d, 600) }, end: { dateTime: rfc3339(d, 660) } }); await g.refresh(d); const e = g.view(d, clock).events[0]; expect([e.from, e.to]).toEqual([600, 660])
+      await g.edit(e.cal!, 'x', { title: 'x', day: d, at: 600, min: 60 }, { title: 'x', day: d, at: 720, min: 60 }); expect(raw('work@group', 'x').start.dateTime).toBe('2027-03-14T12:00:00-04:00')
+    } finally { if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz }
+  })
+  it('열쇠를 새로 받는 사이 다른 계정으로 이으면 옛 열쇠를 쓰지 않는다', async () => {
+    await login(); clock += 2 * 3600_000; const s = stall((u, o) => u.endsWith('/token') && String(o?.body).includes('refresh_token')); make(); const old = auth.token().catch(() => 'x'); await s.seen
+    await g.disconnect(); api.cals[0].id = 'you@example.com'; await login(); const now = await auth.token(); s.go(); await old; expect(await auth.token()).toBe(now); expect(await old).not.toMatch(/^x$/)
+  })
+  it('끄고 바로 다시 이어도 새 열쇠가 남는다', async () => {
+    const s = stall((u) => u.endsWith('/revoke')); make(); await login(); const off = g.disconnect(); await s.seen; const on = login(); setTimeout(s.go, 30); await off; await on; expect(g.on).toBe(true); expect(await sec.get('refresh')).toMatch(/^1/)
+    make(); expect((await seen()).state).toBe('ok')
+  })
+  it('마무리하는 사이에 그만두거나 끄면 잇지 않는다', async () => {
+    for (const stop of [() => g.cancelLogin(), () => void g.disconnect()]) {
+      const s = stall((u) => u.includes('calendarList/primary')); make(); const l = await g.login(), end = g.finish(await consent(l.url)).catch(() => {}); await s.seen; stop(); s.go(); await end; await new Promise((r) => setTimeout(r, 5)); expect(g.on).toBe(false); expect(await sec.get('refresh')).toBeNull(); expect(g.view(day).login?.err).toBeUndefined()
+    }
+  })
+  it('옛 계정의 캘린더 목록이 늦게 와도 새 계정의 것을 덮지 않는다', async () => {
+    const s = stall((u) => /calendarList\?/.test(u)); make(); await login(); const old = g.refresh(day).catch(() => {}); await s.seen; await g.disconnect(); api.cals[0].id = 'you@example.com'; api.evs.set('you@example.com', new Map()); await login(); const v = await seen(); s.go(); await old
+    expect(g.view(day, clock).cals!.map((c) => c.id)).toEqual(v.cals!.map((c) => c.id)); expect(v.cals!.some((c) => c.id === 'you@example.com')).toBe(true)
+  })
+})

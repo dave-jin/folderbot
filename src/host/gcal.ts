@@ -46,33 +46,36 @@ export function gogBin(): string | null {
   return ['/opt/homebrew/bin/gog', '/usr/local/bin/gog', join(homedir(), '.local/bin/gog')].find((p) => existsSync(p)) ?? null
 }
 
+const NONAME = '제목 없는 일정', tidy = (s: string): string => s.replace(/\s+/g, ' ').trim()
 /** 구글의 일정 한 건 → 화면이 쓸 모양. 취소됐거나 내가 거절한 것은 뺀다. 자정을 넘는 일정은 그날 안으로 자른다 */
 export function toCalEvent(raw: unknown, day: string, lock?: (raw: unknown) => string): CalEvent | null {
   const e = raw as { _cal?: string; htmlLink?: string; id?: string; summary?: string; status?: string; transparency?: string; eventType?: string; start?: { date?: string; dateTime?: string }; end?: { date?: string; dateTime?: string }; attendees?: { self?: boolean; responseStatus?: string }[] }
   if (!e?.id || e.status === 'cancelled' || e.eventType === 'workingLocation') return null
   if (e.attendees?.find((a) => a.self)?.responseStatus === 'declined') return null
-  const title = (e.summary ?? '').trim() || '제목 없는 일정'
+  const title = (e.summary ?? '').trim() || NONAME
   const why = lock?.(raw), free = { ...(e.transparency === 'transparent' ? { free: true } : {}), ...(e._cal ? { cal: e._cal } : {}), ...(why ? { lock: why } : {}), ...(e._cal && /^https:\/\//.test(e.htmlLink ?? '') ? { url: e.htmlLink } : {}) }
   if (e.start?.date) return e.start.date <= day && day < (e.end?.date ?? '9999') ? { id: e.id, title, from: 0, to: 0, allDay: true, ...free } : null
   const a = Date.parse(e.start?.dateTime ?? ''), b = Date.parse(e.end?.dateTime ?? '')
   if (Number.isNaN(a) || Number.isNaN(b)) return null
   const [y, m, d] = day.split('-').map(Number); const d0 = new Date(y, m - 1, d).getTime(), d1 = new Date(y, m - 1, d + 1).getTime()
   if (b < d0 || a >= d1 || (b === d0 && a < d0)) return null
-  const mm = (t: number) => Math.round((t - d0) / 60_000)
-  return { id: e.id, title, from: Math.max(0, mm(a)), to: Math.min(24 * 60, Math.max(mm(b), mm(a))), ...free }
+  const mm = (t: number) => { if (t <= d0) return 0; if (t >= d1) return 24 * 60; const x = new Date(t); return x.getHours() * 60 + x.getMinutes() }   // 벽시계의 분 — 서머타임이 바뀌는 날에도 적힌 시각 그대로
+  const from = mm(a); return { id: e.id, title, from, to: Math.max(from, mm(b)), ...free }
 }
 
 /** 보기만 하는 일정이면 그 까닭 — 고치면 남의 일정까지 바뀌거나, 우리가 다루지 못하는 모양이다. 빈 글이면 고칠 수 있다 */
-export function lockOf(raw: unknown, role = ''): string {
-  const e = raw as { recurringEventId?: string; recurrence?: string[]; attendees?: unknown[]; locked?: boolean; eventType?: string; organizer?: { self?: boolean }; start?: { date?: string; dateTime?: string }; end?: { dateTime?: string } }
+export function lockOf(raw: unknown, role = '', me = ''): string {
+  const e = raw as { recurringEventId?: string; recurrence?: string[]; attendees?: unknown[]; locked?: boolean; eventType?: string; creator?: { email?: string }; organizer?: { self?: boolean }; start?: { date?: string; dateTime?: string }; end?: { dateTime?: string } }
   if (!/^(owner|writer)$/.test(role)) return '읽기만 되는 캘린더예요'
   if (e.attendees?.length) return '참석자가 있는 일정이에요'
   if (e.recurringEventId || e.recurrence?.length) return '반복 일정이에요'
   if (e.eventType && e.eventType !== 'default') return '구글이 만든 일정이에요'
-  if (e.organizer && !e.organizer.self) return '다른 사람이 만든 일정이에요'
+  // `organizer.self` 는 «이 캘린더가 연 일정» 이라는 뜻이라 함께 쓰는 캘린더에서는 남이 만든 것도 참이다 — 만든 이를 따로 견준다. 모르면 잠근다
+  if (!e.organizer?.self || !me || e.creator?.email?.toLowerCase() !== me.toLowerCase()) return '다른 사람이 만든 일정이에요'
   if (e.locked) return '구글에서 잠근 일정이에요'
   if (e.start?.date) return '종일 일정이에요'
   const a = Date.parse(e.start?.dateTime ?? ''), b = Date.parse(e.end?.dateTime ?? ''), d = new Date(a)
+  if (b === a) return '길이가 없는 일정이에요'
   return !(b > a) || b > new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime() ? '자정을 넘는 일정이에요' : ''
 }
 
@@ -93,6 +96,8 @@ export class Gcal {
   private reading: Promise<void> | null = null
   /** 끄거나 계정을 바꾸면 하나 오른다 — 그 전에 시작한 읽기가 늦게 와서 옛 일정을 되살리지 않게 */
   private gen = 0
+  /** 잇거나 끊을 때마다 하나 오른다 — 옛 계정의 캘린더 목록이 늦게 와서 새 계정을 덮지 않게 */
+  private link = 0
   /** TS · 한 주 보기가 읽은 기간들 — `시작일|날수` 마다 하나. 오래 안 본 것부터 버린다 */
   private spans = new Map<string, { at: number; err: string; days: { day: string; events: CalEvent[] }[]; reading: Promise<void> | null }>()
 
@@ -139,8 +144,8 @@ export class Gcal {
   }
 
   connect(account: string): void { this.save({ on: true, account }); this.reset() }
-  async disconnect(): Promise<void> { const direct = this.direct; this.save({ on: false }); this.reset(); this.d.changed(); if (direct) await this.auth.logout() }
-  private reset(): void { this.stale(); this.day = ''; this.events = []; this.at = 0; this.err = ''; this.spans.clear(); this.cals = []; this.calsAt = 0; this.bad = []; this.need = false; this.cut = [] }
+  async disconnect(): Promise<void> { const direct = this.direct; this.auth.cancel(); this.loginErr = ''; this.save({ on: false }); this.reset(); this.d.changed(); if (direct) await this.auth.logout() }
+  private reset(): void { this.stale(); this.link++; this.day = ''; this.events = []; this.at = 0; this.err = ''; this.spans.clear(); this.cals = []; this.calsAt = 0; this.bad = []; this.need = false; this.cut = [] }
   /** 도는 중인 읽기를 버린다 — 고치기 앞의 것이 늦게 와서 덮지 않게. 들고 있던 것은 그대로 둔다 */
   private stale(): void { this.gen++; this.reading = null; for (const c of this.spans.values()) c.reading = null }
 
@@ -148,11 +153,13 @@ export class Gcal {
   /** 로그인 주소 — 사람이 있는 기기의 브라우저에서 연다. 이어지면 `linked` 를 부른다 */
   linked: () => void = () => {}
   async login(): Promise<{ url: string; port: number; state: string }> {
-    const r = await this.auth.start((t) => this.api.me(t), (err, who) => {
+    // 이어 둔 계정이 있으면 그 계정이어야 한다 — 다른 계정이 되면 넣어 둔 시간 칸이 두 벌이 된다
+    const want = this.st.on ? this.st.account ?? '' : '', me = async (t: string) => { const w = await this.api.me(t); if (want && w.toLowerCase() !== want.toLowerCase()) throw new GcalError('net', `${want} 로 이어 둔 캘린더예요. 그 계정으로 로그인해 주세요. 다른 계정을 쓰려면 «캘린더 그만 보기» 를 먼저 눌러 주세요.`); return w }
+    const r = await this.auth.start(me, (err, who) => {
       this.loginErr = err; if (err) this.d.log?.(`구글 로그인 실패: ${err}`)
       else { const same = this.st.account === who; this.save({ on: true, account: who, via: 'google', ...(same && this.st.shown ? { shown: this.st.shown } : {}) }); this.reset(); this.linked() }
       this.d.changed()
-    })
+    }, want)
     this.loginErr = ''; this.d.changed(); return r
   }
   finish(back: string): Promise<void> { return this.auth.finish(back) }
@@ -160,7 +167,7 @@ export class Gcal {
 
   private isOn(c: RawCal): boolean { return this.st.shown?.[c.id] ?? c.selected === true }
   private async loadCals(): Promise<string[]> {
-    if (!this.cals.length || this.now() - this.calsAt > 2 * GCAL_FRESH_MS) { this.cals = (await this.api.calendars()).filter((c) => c.id && !c.deleted && !c.hidden).sort((a, b) => Number(!!b.primary) - Number(!!a.primary) || Number(this.writes(b)) - Number(this.writes(a))); this.calsAt = this.now() }
+    if (!this.cals.length || this.now() - this.calsAt > 2 * GCAL_FRESH_MS) { const n = this.link, got = await this.api.calendars(); if (n !== this.link) throw new GcalError('net', '그사이 로그인이 바뀌었어요'); this.cals = got.filter((c) => c.id && !c.deleted && !c.hidden).sort((a, b) => Number(!!b.primary) - Number(!!a.primary) || Number(this.writes(b)) - Number(this.writes(a))); this.calsAt = this.now() }
     return this.cals.filter((c) => this.isOn(c)).map((c) => c.id)
   }
   private writes(c?: RawCal): boolean { return /^(owner|writer)$/.test(c?.accessRole ?? '') }
@@ -172,12 +179,12 @@ export class Gcal {
     this.d.changed()
   }
   private only = (evs: CalEvent[]): CalEvent[] => { if (!this.direct) return evs; const off = new Set(this.cals.filter((c) => !this.isOn(c)).map((c) => c.id)); return off.size ? evs.filter((e) => !e.cal || !off.has(e.cal)) : evs }
-  private lock = (raw: unknown): string => (this.direct ? lockOf(raw, this.cals.find((c) => c.id === (raw as { _cal?: string })._cal)?.accessRole) : '')
+  private lock = (raw: unknown): string => (this.direct ? lockOf(raw, this.cals.find((c) => c.id === (raw as { _cal?: string })._cal)?.accessRole, this.st.account) : '')
   /** 어느 하루의 것 — 같은 일정이 두 캘린더에 있으면 앞의 캘린더(내 것)로 한 번만 */
   private pick(raw: unknown[], day: string): CalEvent[] { const seen = new Set<string>(); return raw.map((e) => toCalEvent(e, day, this.direct ? this.lock : undefined)).filter((e): e is CalEvent => !!e && !seen.has(e.id) && !!seen.add(e.id)).sort((a, b) => a.from - b.from) }
   /** `from` 부터 `to` 앞까지 모든 일정 — 로그인이 풀렸는지도 여기서 안다 */
   private async around(from: string, to: string): Promise<unknown[]> {
-    try { const r = await this.src().around(rfc3339(from, 0), rfc3339(to, 0), this.direct ? await this.loadCals() : []); this.bad = r.bad; this.need = false; return r.events } catch (e) { this.need = this.direct && e instanceof GcalError && e.kind === 'auth'; throw e }
+    const n = this.link; try { const r = await this.src().around(rfc3339(from, 0), rfc3339(to, 0), this.direct ? await this.loadCals() : []); if (n === this.link) { this.bad = r.bad; this.need = false } return r.events } catch (e) { if (n === this.link) this.need = this.direct && e instanceof GcalError && e.kind === 'auth'; throw e }
   }
   private extra(): Pick<TodayData['cal'], 'via' | 'cals' | 'login'> {
     const w = this.auth.waiting, l = { ...(w ? { wait: true } : {}), ...(this.loginErr ? { err: this.loginErr } : {}), ...(this.need ? { need: true } : {}), ...(this.auth.can ? { can: true } : {}) }
@@ -251,26 +258,37 @@ export class Gcal {
     await this.loadCals(); const c = this.cals.find((x) => x.id === cal); if (!c) throw new GcalError('gone', '그 캘린더를 찾지 못했어요')
     let raw: unknown; try { raw = await this.api.get(cal, id) } catch (e) { if (e instanceof GcalError && e.kind === 'gone') this.swap(id, null); throw e }
     const r = toRemote(raw); if (!r || r.gone) { this.swap(id, null); throw new GcalError('gone', '구글에서 지운 일정이에요') }
-    const why = lockOf(raw, c.accessRole); if (why) throw new GcalError('lock', `${why} — 구글 캘린더에서 고쳐 주세요`)
-    if (r.day !== was.day || r.at !== was.at || r.min !== was.min || (r.title || '제목 없는 일정') !== was.title) { this.swap(id, raw); throw new GcalError('stale', '그사이 구글에서 바뀐 일정이에요 — 새로 읽었어요') }
+    const why = lockOf(raw, c.accessRole, this.st.account); if (why) throw new GcalError('lock', `${why} — 구글 캘린더에서 고쳐 주세요`)
+    if (!this.at0(raw, was)) { this.swap(id, raw); throw new GcalError('stale', '그사이 구글에서 바뀐 일정이에요 — 새로 읽었어요') }
     return (raw as { etag?: string }).etag
   }
-  private async moved<T>(cal: string, id: string, f: () => Promise<T>): Promise<T> {
-    try { return await f() } catch (e) { if (!(e instanceof GcalError) || e.kind !== 'stale') throw e; this.swap(id, await this.api.get(cal, id).catch(() => null)); throw new GcalError('stale', '그사이 구글에서 바뀐 일정이에요 — 새로 읽었어요') }
+  /** 구글의 일정이 이 모양 그대로인가 — 화면이 쓰는 셈(`toCalEvent`)으로 견준다 */
+  private at0(raw: unknown, s: Slot): boolean { const e = toCalEvent(raw, s.day); return !!e && !e.allDay && e.from === s.at && e.to - e.from === s.min && tidy(e.title) === tidy(s.title) }
+  /** 보낸다 — 그사이 바뀌었으면 새로 읽고 알린다. 답을 잃었으면 다시 읽어 `ok` 인지 본다(됐는데 안 됐다고 말하지 않게) */
+  private async sent(cal: string, id: string, f: () => Promise<unknown>, ok: (now: unknown | null) => boolean): Promise<unknown> {
+    try { return await f() } catch (e) {
+      if (!(e instanceof GcalError) || (e.kind !== 'stale' && e.kind !== 'net')) throw e
+      const now = await this.api.get(cal, id).catch((x) => (x instanceof GcalError && x.kind === 'gone' ? null : undefined))
+      if (e.kind === 'net' && now !== undefined && ok(now)) return now
+      if (now !== undefined) this.swap(id, now)
+      throw e.kind === 'net' ? e : new GcalError('stale', '그사이 구글에서 바뀐 일정이에요 — 새로 읽었어요')
+    }
   }
   async edit(cal: string, id: string, was: Slot, to: Slot): Promise<void> {
-    const title = to.title.replace(/\s+/g, ' ').trim(); if (!title) throw new GcalError('lock', '일정 이름을 적어 주세요')
-    if (!/^\d{4}-\d\d-\d\d$/.test(to.day) || !Number.isInteger(to.at) || !Number.isInteger(to.min) || to.at < 0 || to.min < 5 || to.at + to.min > 24 * 60) throw new GcalError('lock', '그 시각에는 둘 수 없어요')
+    const title = tidy(to.title); if (!title) throw new GcalError('lock', '일정 이름을 적어 주세요')
+    if (!/^\d{4}-\d\d-\d\d$/.test(to.day) || !Number.isInteger(to.at) || !Number.isInteger(to.min) || to.at < 0 || to.min < (was.min < 5 && to.min === was.min ? 1 : 5) || to.at + to.min > 24 * 60) throw new GcalError('lock', '그 시각에는 둘 수 없어요')
     const etag = await this.fresh(cal, id, was)
-    this.swap(id, await this.moved(cal, id, () => this.api.patch(cal, id, { title, from: rfc3339(to.day, to.at), to: rfc3339(to.day, to.at + to.min) }, etag)))
+    // 바꾼 칸만 보낸다 — 이름 없는 일정에 화면의 대신 쓰는 이름을 적거나, 안 고친 이름의 빈칸을 줄이지 않는다
+    const body = { ...(title === tidy(was.title) ? {} : { title: title === NONAME ? '' : title }), ...(to.day === was.day && to.at === was.at && to.min === was.min ? {} : { from: rfc3339(to.day, to.at), to: rfc3339(to.day, to.at + to.min) }) }
+    if (Object.keys(body).length) this.swap(id, await this.sent(cal, id, () => this.api.patch(cal, id, body, etag), (now) => !!now && this.at0(now, to)))
   }
   async drop(cal: string, id: string, was: Slot): Promise<void> {
-    const etag = await this.fresh(cal, id, was); await this.moved(cal, id, () => this.api.del(cal, id, etag))
+    const etag = await this.fresh(cal, id, was); await this.sent(cal, id, () => this.api.del(cal, id, etag), (now) => !now || !!toRemote(now)?.gone)
     this.cut = [...this.cut, { cal, id }].slice(-50); this.swap(id, null)
   }
   async revive(cal: string, id: string): Promise<void> {
     if (!this.cut.some((x) => x.cal === cal && x.id === id)) throw new GcalError('gone', '되살릴 일정이 없어요')
-    this.swap(id, await this.api.revive(cal, id)); this.cut = this.cut.filter((x) => x.id !== id)
+    this.swap(id, await this.sent(cal, id, () => this.api.revive(cal, id), (now) => !!now && !toRemote(now)?.gone)); this.cut = this.cut.filter((x) => x.id !== id)
   }
 
   // ── 시간 칸 (부르는 차례는 calSync) ──

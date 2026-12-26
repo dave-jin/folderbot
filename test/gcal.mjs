@@ -79,6 +79,22 @@ await step('일정 길이', mac, async () => {
   const long = await until(() => len(cell('work@group', 'w1')) === 90); await mac.evaluate(() => document.activeElement?.blur()); await toast(/1시간 30분/); await mac.keyboard.press('Meta+z'); const back = await until(() => len(cell('work@group', 'w1')) === 60)
   check('일정 길이', { long, back, ok: !!long && !!back })
 })
+await step('손잡이를 스치기만 하면 그대로', mac, async () => {   // 50분짜리는 눈금(15분)에 안 맞아, 1px 만 움직여도 45분이 되던 자리다
+  const l = blk('사전 미팅'), n = () => g.reqs.filter((r) => r.method === 'PATCH').length; await l.scrollIntoViewIfNeeded(); const was = n(), r = await l.boundingBox(); await mac.mouse.move(r.x + r.width / 2, r.y + r.height - 3); await mac.mouse.down(); await mac.mouse.move(r.x + r.width / 2, r.y + r.height - 1, { steps: 2 }); await mac.mouse.up(); await wait(400)
+  check('손잡이를 스치기만 하면 그대로', { ok: n() === was && len(cell('work@group', 'w2')) === 50 })
+})
+await step('보내는 중에 되돌리기', mac, async () => {   // 앞의 일(주간 점검)이 아니라 방금 옮기던 것이 돌아온다
+  const h = await per(); await drag(blk('주간 점검'), h); await until(() => at(cell('me@example.com', 'm1')) === 600); await toast(/주간 점검.*옮겼어요/); g.slow = 900; await drag(blk('온도쌤 통화'), h); await wait(150); await mac.evaluate(() => document.activeElement?.blur()); await mac.keyboard.press('Meta+z'); await mac.keyboard.press('Meta+z')
+  const sent = await until(() => at(cell('work@group', 'w1')) === 750), back = await until(() => at(cell('work@group', 'w1')) === 690, 40), first = at(cell('me@example.com', 'm1')) === 600, said = await toast(/되돌렸어요/); g.slow = 0; ev('me@example.com', 'm1', '주간 점검', 540, 570); await api('/today', { act: 'cal-refresh' }); await mac.click('.gc-btn'); await mac.click('.gc-pop .hd .ib'); await until(async () => /09:00/.test(await blk('주간 점검').textContent())); await mac.keyboard.press('Escape')
+  check('보내는 중에 되돌리기', { sent, back, first, said, ok: !!sent && !!back && first && !!said })
+})
+await step('한 주에서 늘리다 겹쳐도 놓인다', mac, async () => {   // 칸이 «+2» 로 접히면 놓은 것을 못 받아 그날의 끌기가 모두 막히던 자리다
+  const d2 = day(2); for (const [id, a, b] of [['z1', 780, 960], ['z2', 795, 840], ['z3', 870, 960]]) ev('work@group', id, id, a, b, {}, d2)
+  const pg = await open({ width: 1440, height: 900 }); await pg.click('.td-all'); await seg('week', pg); if (!(await pg.$(`.tg-col[data-day="${d2}"]`))) await pg.click('.tk-th .ib[aria-label="다음 주"]'); await pg.click('.gc-btn'); await pg.click('.gc-pop .hd .ib'); const l = blk('z2', pg); await l.waitFor(); await pg.keyboard.press('Escape'); await l.scrollIntoViewIfNeeded(); const r = await l.boundingBox(), h = await pg.evaluate(() => { const q = [...document.querySelectorAll('.td-grid .hr')]; return q[2].getBoundingClientRect().top - q[1].getBoundingClientRect().top })
+  await pg.mouse.move(r.x + r.width / 2, r.y + r.height - 3); await pg.mouse.down(); await pg.mouse.move(r.x + r.width / 2, r.y + r.height - 3 + h, { steps: 8 }); await wait(100); const seen = await blk('z2', pg).count(); await pg.mouse.up(); const long = await until(() => len(cell('work@group', 'z2')) === 105)
+  await wait(400); const free = await pg.evaluate((q) => ![...document.querySelectorAll(`.tg-col[data-day="${q}"] .blk.ev`)].some((x) => { const e = new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() }); return !x.dispatchEvent(e) }), d2); await pg.context().close(); for (const id of ['z1', 'z2', 'z3']) g.evs.get('work@group').delete(id)
+  check('한 주에서 늘리다 겹쳐도 놓인다', { seen, long, free, ok: seen === 1 && !!long && free })
+})
 await step('고치기와 지우기', mac, async () => {
   await blk('주간 점검').locator('.bb').click(); await mac.waitForSelector('.gc-ev .nm'); await shot(mac, '07-고치기'); const idle = await mac.isDisabled('.gc-ev .btn.primary')
   await mac.fill('.gc-ev .nm', '주간 회의'); await mac.fill('.gc-ev input[aria-label="시작"]', '08:00'); const end = await mac.inputValue('.gc-ev input[aria-label="끝"]'); await mac.click('.gc-ev .btn.primary')
@@ -102,8 +118,9 @@ await step('로그인이 풀림', mac, async () => {
 })
 await step('폰', mac, async () => {
   await api('/today', { act: 'cal', on: false }); const ph = await open({ width: 390, height: 844 }, true); await ph.waitForSelector('.col.today, .home, .app.phone', { timeout: 15000 }); await wait(600)
-  if (!(await ph.$('.td-cal.off'))) { const t = ph.locator('button:has-text("오늘")').first(); if (await t.count()) await t.click() }
+  const home = async () => { await ph.waitForSelector('.col.today, .home, .app.phone', { timeout: 15000 }); await wait(600); if (!(await ph.$('.td-cal.off'))) { const t = ph.locator('button:has-text("오늘")').first(); if (await t.count()) await t.click() } }; await home()
   await ph.locator('.td-cal.off .btn').click(); const a = ph.locator('.gc-login a.btn'); await a.waitFor(); await shot(ph, '10-폰-로그인'); const url = await a.getAttribute('href')
+  await ph.reload(); await home(); await ph.locator('.td-cal.off button:has-text("주소 붙여 넣기")').click(); await ph.waitForSelector('.gc-login'); await shot(ph, '10b-폰-다시-읽힘')   // 브라우저에 다녀온 사이 앱이 다시 읽혀도 붙여 넣을 곳이 있다
   await ph.fill('.gc-in input', 'https://example.com/'); const bad = await ph.isDisabled('.gc-in button.btn'); await ph.fill('.gc-in input', await allow(url)); await ph.click('.gc-in button.btn'); const linked = await until(async () => !(await ph.$('.gc-login')) && /이어짐/.test((await ph.locator('.td-cal').allTextContents()).join()))
   await ph.locator('button:has-text("하루 전체")').click(); await ph.waitForSelector('.tk-time .tg-col'); if (!(await ph.$(`.tg-col[data-day="${tom}"]`))) { const k = ph.locator('.tk-wk button', { hasText: String(Number(tom.slice(8))) }).first(); if (T.getDay() === 6) await ph.click('.tk-wkr .ib[aria-label="다음 주"]'); await k.click() }
   await ph.waitForSelector(`.tg-col[data-day="${tom}"]`); await blk('온도쌤 통화', ph).waitFor(); await wait(500); await shot(ph, '11-폰-하루')

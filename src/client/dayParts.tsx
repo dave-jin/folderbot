@@ -46,8 +46,10 @@ export interface Clash { key: string; at: number; day: string }
 export interface UndoCtl {
   /** 방금 한 일을 알리고 되돌릴 길을 둔다. `cal` 을 주면 그 칸이 캘린더에 들어간 뒤 한 번 더 알린다 */
   did: (msg: string, back: () => Promise<unknown>, cal?: Clash) => void
-  /** 마지막에 한 일 되돌리기(⌘Z) — 되돌릴 것이 없으면 거짓 */
-  undo: () => boolean
+  /** 마지막에 한 일 되돌리기(⌘Z) — 되돌릴 것이 없으면 거짓. 보내는 중이면 'wait' — 끝난 뒤 바로 그것을 되돌린다 */
+  undo: () => boolean | 'wait'
+  /** 답이 늦는 일을 보내는 동안 — 이때의 ⌘Z 는 앞의 일이 아니라 이 일을 되돌린다. 거짓으로 끝나면 되돌릴 것이 없다 */
+  during: (p: Promise<boolean>) => Promise<boolean>
   /** 겹치는 자리에 놓은 칸 — 가까운 빈 시각을 권한다 */
   clash: Clash | null
   setClash: (c: Clash | null) => void
@@ -55,8 +57,12 @@ export interface UndoCtl {
 export function useUndo(todos: DayTodo[] | undefined, say: Say): UndoCtl {
   // 알림의 단추와 ⌘Z 가 같은 것을 부른다. 한 번 되돌리면 비운다
   const back = useRef<(() => Promise<unknown>) | null>(null); const going = useRef<Clash | null>(null); const [clash, setClash] = useState<Clash | null>(null)
-  const undo = () => { const f = back.current; back.current = null; going.current = null; if (!f) return false; setClash(null); void f(); return true }
-  const tell = (msg: string) => say(msg, { label: '되돌리기', run: () => { undo() } })
+  const sending = useRef<Promise<boolean> | null>(null), asked = useRef(false)
+  const now = () => { const f = back.current; back.current = null; going.current = null; if (!f) return false; setClash(null); void f(); return true }
+  const undo: UndoCtl['undo'] = () => { if (!sending.current) return now(); asked.current = true; return 'wait' }
+  const during: UndoCtl['during'] = async (p) => { sending.current = p; let r = false; try { r = await p } finally { if (sending.current === p) { sending.current = null; const q = asked.current; asked.current = false; if (q && r && now()) say('되돌렸어요') } } return r }
+  /** 알림의 단추는 그 알림이 말한 일만 되돌린다 — 그사이 다른 일을 했으면 아무것도 안 한다 */
+  const tell = (msg: string) => { const f = back.current; say(msg, { label: '되돌리기', run: () => { if (f && back.current === f) now() } }) }
   const did: UndoCtl['did'] = (msg, f, cal) => { back.current = f; going.current = cal ?? null; if (msg) tell(msg) }
   useEffect(() => {
     const g = going.current; if (!g || !todos) return
@@ -64,13 +70,13 @@ export function useUndo(todos: DayTodo[] | undefined, say: Say): UndoCtl {
     const w = whenText(g.day, g.at, ymd(new Date()))
     if (t.cal === 'ok') { going.current = null; tell(`${w} · 캘린더에 들어갔어요`) } else if (t.cal === 'late' || t.cal === 'auth') { going.current = null; tell(`${w} 에 뒀어요 · 캘린더에는 아직 못 넣었어요`) }
   }, [todos]) // eslint-disable-line react-hooks/exhaustive-deps
-  return { did, undo, clash, setClash }
+  return { did, undo, during, clash, setClash }
 }
 /** ⌘Z — 방금 한 일을 무른다. 글을 적는 칸에서는 그 칸의 되돌리기를 건드리지 않는다 */
-export function useUndoKey(f: () => boolean, say: Say): void {
+export function useUndoKey(f: UndoCtl['undo'], say: Say): void {
   const undo = useRef(f); undo.current = f
   useEffect(() => {
-    const on = (ev: KeyboardEvent) => { if (!(ev.metaKey || ev.ctrlKey) || ev.shiftKey || ev.altKey || ev.key.toLowerCase() !== 'z') return; const el = ev.target as HTMLElement | null; if (el?.closest?.('input:not([type=checkbox]), textarea, [contenteditable=true]')) return; if (undo.current()) { ev.preventDefault(); say('되돌렸어요') } }
+    const on = (ev: KeyboardEvent) => { if (!(ev.metaKey || ev.ctrlKey) || ev.shiftKey || ev.altKey || ev.key.toLowerCase() !== 'z') return; const el = ev.target as HTMLElement | null; if (el?.closest?.('input:not([type=checkbox]), textarea, [contenteditable=true]')) return; const r = undo.current(); if (!r) return; ev.preventDefault(); if (r === true) say('되돌렸어요') }
     window.addEventListener('keydown', on); return () => window.removeEventListener('keydown', on)
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 }
@@ -212,7 +218,7 @@ export function CalLine({ a, say, end, login }: { a: Acts; say: Say; /** 줄 오
   const { cal } = a.d; const [pop, setPop] = useState<{ at: Anchor; list: string[] | null } | null>(null); const [busy, setBusy] = useState(false)
   const row = end ? <div className="td-cal"><span className="sp" />{end}</div> : null
   // GC · 브라우저에서 로그인하는 동안 — 여기서 기다리고, 그만둘 수 있다
-  if (cal.login?.wait) return <><div className="td-cal off"><span>브라우저에서 구글 로그인을 기다리고 있어요.</span><button className="btn ghost sm" onClick={login.stop}>그만두기</button></div>{row}</>
+  if (cal.login?.wait) return <><div className="td-cal off"><span>브라우저에서 구글 로그인을 기다리고 있어요.</span>{login.paste ? <button className="btn sm" onClick={login.paste}>주소 붙여 넣기</button> : null}<button className="btn ghost sm" onClick={login.stop}>그만두기</button></div>{row}</>
   if (cal.via === 'google' && (cal.login?.need || cal.out)) return row   // 풀린 것은 `Asks` 가 한 번만 말한다
   if (cal.state === 'off' && cal.login?.can) return <><div className="td-cal off"><span>{cal.login.err ? <b>{cal.login.err}</b> : '구글 캘린더를 이으면 일정이 여기 같이 보이고, 시각을 정한 할 일이 캘린더에도 들어가요.'}</span><button className="btn sm" disabled={login.busy} onClick={login.go}>{login.busy ? '여는 중' : cal.login.err ? '다시 하기' : '구글 로그인'}</button></div>{row}</>
   if (cal.state === 'none') return end ? <div className="td-cal"><span className="sp" />{end}</div> : null

@@ -198,8 +198,10 @@ function DayCol({ a, p, win, ppm, ghost, end, going, sendEv, onEv }: { a: Acts; 
   const minOf = (t: DayTodo) => (rz?.key === keyOf(t) ? rz.min : t.min)
   // 보내는 중인 일정은 새 자리에 — 다른 날로 가는 것은 옛 날에서 빠지고 새 날에 선다
   const evs = useMemo(() => { const l = evsOf(a).filter((e) => !e.allDay); if (!going) return l; const x = p.days.flatMap((q) => q.d.cal.events).find((e) => e.id === going.id), here = !!x && going.day === d.day && (!a.col || a.col.id === x.cal || (a.col.mine && !x.cal)); return [...l.filter((e) => e.id !== going.id), ...(x && here ? [{ ...x, from: going.at, to: going.at + going.min }] : [])] }, [d, going, a.col?.id]) // eslint-disable-line react-hooks/exhaustive-deps
-  const cells = useMemo<Cell[]>(() => [...(a.col && !a.col.mine ? [] : timedOf(d.todos)).map((t) => ({ k: 't' as const, t, from: t.at!, to: Math.min(DAY, t.at! + minOf(t)) })), ...evs.map((e) => ({ k: 'e' as const, e, from: e.from, to: rz?.key === `e:${e.id}` ? Math.min(DAY, e.from + rz.min) : e.to }))].filter((x) => x.to > win.from && x.from < win.to).map((x) => ({ ...x, from: Math.max(x.from, win.from), to: Math.min(x.to, win.to) })), [d, win.from, win.to, rz, going, a.col?.id]) // eslint-disable-line react-hooks/exhaustive-deps
-  const { placed, more } = layoutCols(cells, minPx / ppm, phone || many ? 2 : 3)
+  // 끄는 동안에는 자리를 다시 짜지 않는다 — 옆 칸이 움직이거나, 끄던 칸이 «+N» 으로 접혀 사라지지 않게. 놓으면 새로 짠다
+  const cells = useMemo<Cell[]>(() => [...(a.col && !a.col.mine ? [] : timedOf(d.todos)).map((t) => ({ k: 't' as const, t, from: t.at!, to: Math.min(DAY, t.at! + t.min) })), ...evs.map((e) => ({ k: 'e' as const, e, from: e.from, to: e.to }))].filter((x) => x.to > win.from && x.from < win.to).map((x) => ({ ...x, from: Math.max(x.from, win.from), to: Math.min(x.to, win.to) })), [d, win.from, win.to, going, a.col?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  const { placed: stood, more } = layoutCols(cells, minPx / ppm, phone || many ? 2 : 3)
+  const placed = !rz ? stood : stood.map((q) => { if ((q.item.k === 'e' ? `e:${q.item.e.id}` : keyOf(q.item.t)) !== rz.key) return q; const to = Math.min(win.to, q.item.from + rz.min); return { ...q, to: Math.max(to, q.from + minPx / ppm), item: { ...q.item, to } } })
   const y = (m: number) => (m - win.from) * ppm + PAD
   const pos = (from: number, to: number, col: number, cols: number) => ({ top: Math.min(y(from), y(win.to) - minPx) + 1, height: Math.max(minPx, (to - from) * ppm) - 2, left: `calc(2px + (100% - 6px) * ${col / cols})`, width: `calc((100% - 6px) / ${cols} - 2px)` })
   const open = (x: Cell, el?: HTMLElement) => {
@@ -207,11 +209,12 @@ function DayCol({ a, p, win, ppm, ghost, end, going, sendEv, onEv }: { a: Acts; 
     const b = el.getBoundingClientRect(), at = { x: b.right + 292 > window.innerWidth ? Math.max(8, b.left - 292) : b.right + 8, y: b.top }
     if (x.k === 'e') onEv?.(a, x.e, el); else if (p.menu && !x.t.done) setMenu({ at, key: keyOf(x.t), by: el }); else p.onOpen?.(keyOf(x.t))
   }
-  const grip = (e: React.PointerEvent, t: { at?: number; min: number }, key: string, send: (min: number) => void) => {
-    if (e.button !== 0) return; e.preventDefault(); e.stopPropagation(); const el = e.currentTarget as HTMLElement, y0 = e.clientY, min0 = t.min; let min = min0; rzOn.current = true; el.setPointerCapture(e.pointerId)
-    const move = (ev: PointerEvent) => { min = Math.max(STEP, Math.min(600, DAY - t.at!, snap(t.at! + min0 + (ev.clientY - y0) / ppm) - t.at!)); setRz({ key, min }) }
-    const up = (ev: PointerEvent) => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up); rzOn.current = false; if (ev.type === 'pointerup' && min !== min0) send(min); else setRz(null) }
-    el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up)
+  const grip = (e: React.PointerEvent, t: { at?: number; min: number }, key: string, send: (min: number) => void, max = 600) => {
+    if (e.button !== 0) return; e.preventDefault(); e.stopPropagation(); const el = e.currentTarget as HTMLElement, y0 = e.clientY, min0 = t.min; let min = min0, far = false; rzOn.current = true; el.setPointerCapture(e.pointerId)
+    // 스치기만 한 것은 끈 것이 아니다 — 놓을 때 바로 보내므로, 눈금에 안 맞는 길이가 저절로 바뀌면 안 된다
+    const move = (ev: PointerEvent) => { if (!far && Math.abs(ev.clientY - y0) < 4) return; far = true; min = Math.max(STEP, Math.min(max, DAY - t.at!, snap(t.at! + min0 + (ev.clientY - y0) / ppm) - t.at!)); setRz({ key, min }) }
+    const up = (ev: PointerEvent) => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); rzOn.current = false; if (ev.type === 'pointerup' && min !== min0) send(min); else setRz(null) }
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up)   // 칸이 사라져도 놓은 것은 받는다
   }
   const past = d.day < a.today
   return <div className={`tg-col ${d.day === a.today ? 'now' : ''}`} data-day={d.day} data-col={a.col?.id}
@@ -224,7 +227,7 @@ function DayCol({ a, p, win, ppm, ghost, end, going, sendEv, onEv }: { a: Acts; 
           draggable={can && !phone && !sent} onDragStart={(e) => { if (rzOn.current) { e.preventDefault(); return } drag.ev = { e: v, day: d.day, off: e.clientY - e.currentTarget.getBoundingClientRect().top }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', v.title) }} onDragEnd={() => { drag.ev = null; end() }}
           onTouchStart={can && phone && !p.near && !sent ? (e) => hold(e, v, { e: v, day: d.day }) : undefined}>
           <button className="bb" onClick={(e) => open(x, e.currentTarget.parentElement!)}><span className="el">{v.title}</span><span className="s el">{hm(v.from)}–{hm(x.to)}</span></button>
-          {can && !phone && !sent ? <i className="rz" onPointerDown={(e) => grip(e, at, key, (min) => void sendEv(a, v, d.day, { ...slotOf(v, d.day), min }).then(() => setRz(null)))} title="끌어서 길이 바꾸기" /> : null}
+          {can && !phone && !sent ? <i className="rz" onPointerDown={(e) => grip(e, at, key, (min) => void sendEv(a, v, d.day, { ...slotOf(v, d.day), min }).then(() => setRz(null)), DAY)} title="끌어서 길이 바꾸기" /> : null}
         </div>
       }
       const t = x.t, min = minOf(t)

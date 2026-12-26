@@ -8,6 +8,7 @@ import { createServer, type Server } from 'node:http'
  * 🔴 열쇠(refresh token)와 앱 비밀값은 맥의 열쇠고리에만 있다. 파일 · 로그 · 화면에 가는 답 · 명령 인자에 남기지 않는다 — 오류 글에도 구글이 준 본문을 그대로 싣지 않는다.
  * - 열쇠고리는 맥에 원래 있는 `security` 를 거친다. 앱이 직접 쓰면 임시 서명이라 판이 바뀔 때마다 암호 창이 뜬다(11/19 에 겪음).
  * - 짧은 열쇠(access token)는 메모리에만 있고, 다 되기 1분 앞에 새로 받는다. 여럿이 같이 물어도 한 번만 받는다.
+ * - 로그인이 바뀌면(이음 · 끊음) 번호(`turn`)가 오른다 — 그 앞에 시작한 일이 늦게 끝나도 새 로그인을 덮지 않는다.
  * - `invalid_grant` 만 «로그인이 풀렸다» 다. 끊김 · 구글 고장 · 열쇠고리를 못 연 것은 잠깐의 일이라 다시 로그인하라고 하지 않는다.
  */
 /** auth 로그인이 풀림 · gone 그 일정이 없음 · stale 본 것과 달라짐 · lock 보기만 하는 일정 · net 그 밖(끊김 · 시간 넘김 · 잠깐 거절) */
@@ -52,7 +53,7 @@ export const fakeBase = (): string | undefined => { const b = process.env.FOLDER
 export interface Client { id: string; secret: string }
 const APP_KEYS = 'Folder Bot Google OAuth'
 
-interface Pending { state: string; verifier: string; back: string; port: number; until: number; srv: Server; timer: ReturnType<typeof setTimeout>; busy?: Promise<void> }
+interface Pending { state: string; verifier: string; back: string; port: number; until: number; srv: Server; timer: ReturnType<typeof setTimeout>; who: (fresh: string) => Promise<string>; done: (err: string, who: string) => void; busy?: Promise<void> }
 export interface AuthDeps { dataDir: string; secrets?: Secrets; client?: Client; fetch?: typeof fetch; base?: string; now?: () => number }
 const b64 = (n: number): string => randomBytes(n).toString('base64url')
 const page = (title: string, sub: string): string => `<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Folder Bot</title><style>body{font:16px/1.6 -apple-system,system-ui,sans-serif;display:grid;place-items:center;min-height:90vh;margin:0;color:#1d1d1f;background:#fbfbfa}main{text-align:center;padding:24px}h1{font-size:20px;margin:0 0 6px}p{margin:0;color:#6b6b70}@media(prefers-color-scheme:dark){body{background:#1c1c1e;color:#f2f2f4}p{color:#a0a0a6}}</style><main><h1>${title}</h1><p>${sub}</p></main></html>`
@@ -64,6 +65,10 @@ export class GoogleAuth {
   private at = ''
   private exp = 0
   private getting: Promise<string> | null = null
+  private turn = 0
+  private leaving: Promise<void> | null = null
+  /** 이 맥의 열쇠고리에서 앱의 열쇠를 찾아도 되는가 */
+  private look = false
   readonly fetch: typeof fetch
   readonly base: string | undefined
   /** 앱의 열쇠를 찾아본 뒤 끝난다 */
@@ -71,18 +76,19 @@ export class GoogleAuth {
   constructor(private d: AuthDeps) {
     this.base = d.base ?? fakeBase(); this.fetch = d.fetch ?? fetch; this.client = d.client ?? (this.base ? { id: 'test-client', secret: 'test-secret' } : null)
     this.secrets = d.secrets ?? (this.base ? new MemSecrets() : new Keychain('Folder Bot Google', `:${createHash('sha256').update(d.dataDir).digest('hex').slice(0, 8)}`))
-    this.ready = this.client || process.platform !== 'darwin' || process.env.FOLDERBOT_NO_KEYCHAIN || process.env.FOLDERBOT_NO_AUTH || process.env.FOLDERBOT_QA ? Promise.resolve() : this.find()
+    this.look = !this.client && process.platform === 'darwin' && !process.env.FOLDERBOT_NO_KEYCHAIN && !process.env.FOLDERBOT_NO_AUTH && !process.env.FOLDERBOT_QA; this.ready = this.look ? this.find() : Promise.resolve()
   }
   private async find(): Promise<void> { try { const k = new Keychain(APP_KEYS), id = await k.get('client_id'), secret = await k.get('client_secret'); if (id && secret) this.client = { id, secret } } catch { /* 못 열면 옛 방식으로 돈다 */ } }
+  /** 켜질 때 열쇠고리가 잠겨 있었으면 쓸 때 다시 찾는다 */
+  private async app(): Promise<Client> { await this.ready; if (!this.client && this.look) await this.find(); if (!this.client) throw new GcalError('net', '이 앱에는 구글 로그인이 준비되지 않았어요'); return this.client }
   private now(): number { return this.d.now?.() ?? Date.now() }
   /** 구글에 직접 이을 수 있는 앱인가 */
   get can(): boolean { return !!this.client }
   get waiting(): boolean { return !!this.wait && this.now() < this.wait.until }
 
-  /** 로그인 주소를 만들고 돌아올 문을 연다. `who` 는 받은 열쇠로 누구인지 묻고, `done` 은 열쇠까지 넣은 뒤(아니면 사람이 읽을 까닭) */
-  async start(who: (fresh: string) => Promise<string>, done: (err: string, who: string) => void): Promise<{ url: string; port: number; state: string }> {
-    await this.ready; const c = this.client; if (!c) throw new GcalError('net', '이 앱에는 구글 로그인이 준비되지 않았어요')
-    this.cancel(); const state = b64(24), verifier = b64(48)
+  /** 로그인 주소를 만들고 돌아올 문을 연다. `who` 는 받은 열쇠로 누구인지 묻고(던지면 잇지 않는다), `done` 은 열쇠까지 넣은 뒤(아니면 사람이 읽을 까닭). `hint` 는 이어 둔 계정 */
+  async start(who: (fresh: string) => Promise<string>, done: (err: string, who: string) => void, hint = ''): Promise<{ url: string; port: number; state: string }> {
+    const c = await this.app(); await this.leaving; this.cancel(); const state = b64(24), verifier = b64(48)
     const srv = createServer((req, res) => {
       const say = (code: number, a: string, b: string) => { res.writeHead(code, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', connection: 'close' }); res.end(page(a, b)) }
       let u: URL; try { u = new URL(req.url ?? '/', `http://127.0.0.1:${(srv.address() as { port: number }).port}`) } catch { say(404, '없는 주소예요', ''); return }
@@ -93,12 +99,10 @@ export class GoogleAuth {
     await new Promise<void>((ok, no) => { srv.once('error', no); srv.listen(0, '127.0.0.1', () => { srv.off('error', no); ok() }) }); srv.unref()
     const port = (srv.address() as { port: number }).port, back = `http://127.0.0.1:${port}`
     const timer = setTimeout(() => this.cancel(), LOGIN_MS); timer.unref()
-    this.wait = { state, verifier, back, port, until: this.now() + LOGIN_MS, srv, timer }; this.who = who; this.done = done
-    const q = new URLSearchParams({ client_id: c.id, redirect_uri: back, response_type: 'code', scope: SCOPES.join(' '), code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', state, access_type: 'offline', prompt: 'consent select_account' })
+    this.wait = { state, verifier, back, port, until: this.now() + LOGIN_MS, srv, timer, who, done }
+    const q = new URLSearchParams({ client_id: c.id, redirect_uri: back, response_type: 'code', scope: SCOPES.join(' '), code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', state, access_type: 'offline', prompt: hint ? 'consent' : 'consent select_account', ...(hint ? { login_hint: hint } : {}) })
     return { url: `${this.base ? `${this.base}/auth` : 'https://accounts.google.com/o/oauth2/v2/auth'}?${q}`, port, state }
   }
-  private who: (fresh: string) => Promise<string> = async () => ''
-  private done: (err: string, who: string) => void = () => {}
   cancel(): void { const w = this.wait; this.wait = null; if (w) { clearTimeout(w.timer); w.srv.close() } }
 
   /** 구글이 돌려보낸 주소 — 이 맥의 문으로 왔거나, 다른 기기에서 넘겨받았거나, 사람이 붙여 넣었다 */
@@ -107,7 +111,7 @@ export class GoogleAuth {
     const w = this.wait
     if (!w || this.now() >= w.until) { this.cancel(); return Promise.reject(new GcalError('net', '시간이 지났어요. 다시 눌러 주세요.')) }
     if (u.origin !== w.back || u.searchParams.get('state') !== w.state) return Promise.reject(new GcalError('net', '방금 연 로그인의 주소가 아니에요. 다시 눌러 주세요.'))
-    return (w.busy ??= this.take(w, u.searchParams).then((who) => this.done('', who), (e: Error) => { this.done(e.message, ''); throw e }).finally(() => { if (this.wait === w) this.cancel() }))
+    return (w.busy ??= this.take(w, u.searchParams).then((who) => w.done('', who), (e: Error) => { if (this.wait === w) w.done(e.message, ''); throw e }).finally(() => { if (this.wait === w) this.cancel() }))
   }
   private async take(w: Pending, q: URLSearchParams): Promise<string> {
     if (q.get('error')) throw new GcalError('net', q.get('error') === 'access_denied' ? '로그인을 취소했어요.' : '구글이 로그인을 받아 주지 않았어요.')
@@ -117,13 +121,15 @@ export class GoogleAuth {
     if (!SCOPES.every((s) => got.includes(s))) throw new GcalError('net', '캘린더 목록 보기와 일정 고치기, 두 가지를 모두 허용해 주세요.')
     if (typeof r.json.refresh_token !== 'string') throw new GcalError('net', '구글이 이어 둘 열쇠를 주지 않았어요.')
     // 여기까지 와야 옛 열쇠를 바꾼다 — 새 로그인이 실패해도 이어 둔 것은 그대로다
-    const access = String(r.json.access_token), who = await this.who(access)
-    await this.secrets.set('refresh', r.json.refresh_token); this.keep(access, r.json.expires_in); return who
+    const access = String(r.json.access_token), who = await w.who(access)
+    if (this.wait !== w) throw new GcalError('net', '로그인을 그만뒀어요.')
+    const n = ++this.turn; this.getting = null; await this.secrets.set('refresh', r.json.refresh_token)
+    if (n !== this.turn) throw new GcalError('net', '로그인을 그만뒀어요.')
+    this.keep(access, r.json.expires_in); return who
   }
   private keep(t: string, sec: unknown): string { this.at = t; this.exp = this.now() + (Number(sec) || 3600) * 1000; return t }
   private async ask(p: Record<string, string>, path = 'token'): Promise<{ ok: boolean; status: number; json: Record<string, unknown> }> {
-    const c = this.client; if (!c) throw new GcalError('net', '이 앱에는 구글 로그인이 준비되지 않았어요')
-    let r: Response
+    const c = await this.app(); let r: Response
     try { r = await this.fetch(this.base ? `${this.base}/${path}` : `https://oauth2.googleapis.com/${path}`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: c.id, client_secret: c.secret, ...p }).toString(), signal: AbortSignal.timeout(TIMEOUT) }) } catch { throw new GcalError('net', '구글에 닿지 못했어요.') }
     return { ok: r.ok, status: r.status, json: (await r.json().catch(() => ({}))) as Record<string, unknown> }
   }
@@ -131,12 +137,13 @@ export class GoogleAuth {
   /** 지금 쓸 짧은 열쇠. `again` 은 구글이 그 열쇠를 안 받았을 때 */
   async token(again = false): Promise<string> {
     if (!again && this.at && this.now() < this.exp - 60_000) return this.at
-    return (this.getting ??= this.renew().finally(() => { this.getting = null }))
+    if (this.getting) return this.getting
+    const p: Promise<string> = this.renew().finally(() => { if (this.getting === p) this.getting = null }); return (this.getting = p)
   }
   private async renew(): Promise<string> {
-    await this.ready; let key: string | null; try { key = await this.secrets.get('refresh') } catch (e) { throw new GcalError('net', (e as Error).message) }
+    const n = this.turn; let key: string | null; try { key = await this.secrets.get('refresh') } catch (e) { throw new GcalError('net', (e as Error).message) }
     if (!key) throw new GcalError('auth', '구글 로그인이 없어요')
-    const r = await this.ask({ grant_type: 'refresh_token', refresh_token: key })
+    const r = await this.ask({ grant_type: 'refresh_token', refresh_token: key }); if (n !== this.turn) return this.token()
     if (r.json.error === 'invalid_grant' || r.json.error === 'invalid_client') throw new GcalError('auth', '구글 로그인이 풀렸어요')
     if (!r.ok || typeof r.json.access_token !== 'string') throw new GcalError('net', `구글이 답하지 않아요(${r.status})`)
     if (typeof r.json.refresh_token === 'string') await this.secrets.set('refresh', r.json.refresh_token)
@@ -144,8 +151,11 @@ export class GoogleAuth {
   }
   /** 구글에서도 끊고 열쇠를 지운다. 구글에 못 닿아도 이 맥의 열쇠는 지운다 */
   async logout(): Promise<void> {
-    this.cancel(); this.at = ''; this.exp = 0
-    try { const key = await this.secrets.get('refresh'); if (key) await this.ask({ token: key }, 'revoke').catch(() => {}) } catch { /* 열쇠고리를 못 열었다 */ }
-    await this.secrets.del('refresh').catch(() => {})
+    const w = this.wait; this.cancel(); this.turn++; this.getting = null; this.at = ''; this.exp = 0
+    const p = (async () => {
+      await w?.busy?.catch(() => {}); const key = await this.secrets.get('refresh').catch(() => null)
+      await this.secrets.del('refresh').catch(() => {}); if (key) await this.ask({ token: key }, 'revoke').catch(() => {})
+    })()
+    this.leaving = p; await p; if (this.leaving === p) this.leaving = null   // 새 로그인은 끊기가 끝난 뒤에 시작한다
   }
 }
