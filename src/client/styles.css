@@ -2972,5 +2972,6 @@ body:has(.mdtools) .tabbar { display:none } body:has(.mdtools) .app.phone { --ta
 .lkseg { display:flex; gap:2px; margin-right:8px }
 .panel .tdwrap { position:relative; display:flex; flex-direction:column; flex:1 1 0; min-height:0; overflow:auto } .panel .tdwrap > .sec.grow { flex:none; overflow:visible } .panel .tdwrap .secb { overflow:visible }
 .panel .ftime { display:flex; flex-direction:column; flex:1 1 0; min-height:0 } .panel .ftime .tk-time { flex:1; min-height:0; min-width:0 }
+.panel .ftime .tk-th { gap:4px; padding:0 8px 0 14px } .panel .ftime .tk-th b { font-size:14px }
 .panel.lk-both .tdwrap { flex:4 1 0 } .panel.lk-both .ftime { flex:5 1 0; border-top:1px solid var(--line) }
 .blk.oth { opacity:.55 } .blk.oth:hover, .blk.oth:focus-within { opacity:1 }
