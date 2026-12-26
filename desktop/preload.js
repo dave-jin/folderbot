@@ -11,6 +11,9 @@ contextBridge.exposeInMainWorld('folderbotDesktop', {
   pathOf: (f) => { try { return webUtils.getPathForFile(f) || '' } catch { return '' } },
   // 문서 → PDF (루프 9/10) — 화면이 인쇄용 사본을 body 에 세운 뒤 부른다. 저장 자리는 사람이 고른다
   savePdf: (name) => ipcRenderer.invoke('fb:pdf', name),
+  // GC · 구글 로그인이 이 맥의 브라우저로 돌아올 때
+  loginCatch: (port, state) => ipcRenderer.invoke('fb:login-catch', port, state),
+  loginStop: () => ipcRenderer.invoke('fb:login-stop'),
   // 권한 관문 — 첫 실행·업데이트 뒤 화면이 쓴다
   perms: {
     list: () => ipcRenderer.invoke('fb:perm-list'),

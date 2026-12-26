@@ -6,9 +6,9 @@ import { readDesc, toMin } from '../../src/core/day'
 import { ymd } from '../../src/core/due'
 import type { Bot, TodoItem } from '../../src/core/types'
 import { DayService } from '../../src/host/day'
-import { Gcal, rfc3339, toRemote } from '../../src/host/gcal'
+import { rfc3339, toRemote } from '../../src/host/gcal'
 import { readTodo, todoDelete, todoEdit } from '../../src/host/todoStore'
-import { FakeGoogle } from '../fixtures/fake-google'
+import { FakeGoogle, gcalOver, linkFirst } from '../fixtures/fake-google'
 
 /**
  * CS · 마구 섞어 돌려 보기 — 사람 · 봇 · 구글이 아무 차례로나 고치고, 세 번에 한 번은 구글이 끊기거나 답을 잃고, 스무 번마다 앱이 다시 켜진다.
@@ -32,8 +32,8 @@ async function chaos(seed: number) {
   // 남의 일정 — 제목이 같아도, 시각이 같아도 손대면 안 된다
   for (let i = 0; i < 6; i++) g.evs.set(`other${i}`, { id: `other${i}`, summary: i % 2 ? `일 ${i}` : '점심 약속', status: 'confirmed', start: { dateTime: rfc3339(day(i % 3), 600 + i * 30) }, end: { dateTime: rfc3339(day(i % 3), 660 + i * 30) }, updated: g.stamp(), htmlLink: '' })
   const others = () => [...g.evs.values()].filter((e) => e.id.startsWith('other')).map((e) => JSON.stringify(e)), before = others()
-  const make = () => { const s = new DayService({ root, dataDir, now: () => clock, host: () => 'mac', bots: () => [bot('orch', ''), bot('b1', DIRS[1][1]), bot('b2', DIRS[2][1])], inboxRel: () => '0. Inbox', broadcast: () => {}, noteTitle: () => {}, gcal: new Gcal({ dataDir, changed: () => {}, bin: () => '/x', run: g.run }) }); return s }
-  let S = make(); S.gcal.connect('me@example.com')
+  const make = () => { const s = new DayService({ root, dataDir, now: () => clock, host: () => 'mac', bots: () => [bot('orch', ''), bot('b1', DIRS[1][1]), bot('b2', DIRS[2][1])], inboxRel: () => '0. Inbox', broadcast: () => {}, noteTitle: () => {}, gcal: gcalOver(g, dataDir) }); return s }
+  linkFirst(dataDir); let S = make()
   const all = () => DIRS.flatMap(([id]) => readTodo(abs(id)).map((t) => ({ id, t })))
   const mine = () => g.live().filter((e) => e.extendedProperties?.private?.folderbot === '1')
   const go = async (ms: number) => { clock += ms; S.sync.kick(); await S.sync.idle() }

@@ -45,7 +45,9 @@ export interface DayTodo {
   calUrl?: string
 }
 export interface DayProposal { botId: string; folder: string; line: number; title: string; desc: string }
-export interface CalEvent { id: string; title: string; from: number; to: number; allDay?: boolean; /** «한가함» 으로 표시한 일정 — 빈 시간을 셀 때 막지 않는다 */ free?: boolean }
+export interface CalEvent { id: string; title: string; from: number; to: number; allDay?: boolean; /** «한가함» 으로 표시한 일정 — 빈 시간을 셀 때 막지 않는다 */ free?: boolean; /** GC · 어느 캘린더의 것 — 직접 이은 때만 */ cal?: string; /** 보기만 하는 까닭 — 없으면 여기서 고칠 수 있다 */ lock?: string; url?: string }
+/** GC · 내 캘린더 하나 */
+export interface CalInfo { id: string; name: string; color: string; on: boolean; write: boolean; primary?: boolean; /** 이번에 못 읽었다 */ bad?: boolean }
 /** off 안 켬 · none 읽을 도구가 없음 · wait 첫 읽기 중 · ok · err 마지막 읽기·쓰기가 실패 */
 export type CalState = 'off' | 'none' | 'wait' | 'ok' | 'err'
 export interface TodayData {
@@ -59,6 +61,8 @@ export interface TodayData {
   habits: HabitView[]
   cal: {
     state: CalState; account?: string; error?: string; events: CalEvent[]
+    /** GC · 구글에 직접 이었나, 옛 `gog` 명령인가 · 내 캘린더들 · 로그인(`can` 할 수 있음 · `wait` 브라우저에서 기다리는 중 · `err` 안 된 까닭 · `need` 풀려서 다시 해야 함) */
+    via?: 'google' | 'gog'; cals?: CalInfo[]; login?: { can?: boolean; wait?: boolean; err?: string; need?: boolean }
     /** CS · 아직 못 넣은 수 · 로그인이 풀려 멈춤 · 빼도 되는지 묻는 수 · 구글에서 바뀌어 따라간 것 */
     late?: number; out?: boolean; /** 다른 맥이 맞추고 있으면 그 맥 이름 — 여기서는 구글에 쓰지 않는다 */ by?: string; held?: number; news?: { id: string; title: string; was: Slot; now?: Slot }[]
   }

@@ -552,8 +552,18 @@ export class Gateway {
     if (p === '/api/today/cal' && m === 'GET') {
       try { return json(200, { accounts: await h.day.gcal.accounts() }) } catch (e) { h.log(`캘린더 계정 읽기 실패: ${(e as Error).message}`); return json(200, { accounts: [], error: '캘린더 계정을 못 읽었어요' }) }
     }
+    /** GC · 구글에 직접 잇기 — 로그인 주소를 받아 사람이 있는 기기의 브라우저에서 연다. 돌아온 주소는 메인의 문으로 오거나, 다른 기기가 `finish` 로 넘긴다 */
+    if (p === '/api/today/cal/login' && m === 'POST') {
+      const b = await body()
+      try {
+        if (b.act === 'finish') { await h.day.gcal.finish(typeof b.back === 'string' ? b.back.slice(0, 4000) : ''); return json(200, { ok: true }) }
+        if (b.act === 'cancel') { h.day.gcal.cancelLogin(); return json(200, { ok: true }) }
+        return json(200, await h.day.gcal.login())
+      } catch (e) { return json(400, { error: (e as Error).message }) }
+    }
     /** TS · «할 일» 화면 — 모든 폴더의 할 일과 `from` 부터 `n` 일의 일정. 고치기는 아래 `/api/today` 하나를 같이 쓴다(`view` 를 주면 답에 이 자료도 온다) */
     const spanOf = (from: unknown, n: unknown): [string, number] => { const k = Number(n) || 7; return [typeof from === 'string' && DUE_RE.test(from) ? from : ymd(new Date()), Math.min(14, Math.max(1, Math.trunc(k)))] }
+    const slotIn = (x: unknown) => { const o = (x ?? {}) as Record<string, unknown>; return { title: typeof o.title === 'string' ? o.title.slice(0, 1000) : '', day: typeof o.day === 'string' ? o.day : '', at: Number(o.at), min: Number(o.min) } }
     if (p === '/api/tasks' && m === 'GET') return json(200, h.day.tasks(...spanOf(url.searchParams.get('from'), url.searchParams.get('n'))))
     if (p === '/api/today' && m === 'POST') {
       const b = await body(); const D = h.day; let note = '', key = ''
@@ -588,10 +598,14 @@ export class Gateway {
           case 'habit': D.habitLog(s('name'), Number(b.n)); break
           case 'habit-add': D.habitAdd(s('text')); break
           case 'cal': {
-            if (b.on === false) { D.gcal.disconnect(); break }
+            if (b.on === false) { await D.gcal.disconnect(); break }
             const acc = await D.gcal.accounts(); if (!acc.includes(s('account'))) return json(400, { error: '그 계정을 찾지 못했어요' })
             D.gcal.connect(s('account')); D.sync.retry(); break
           }
+          case 'cal-show': D.gcal.show(s('id'), b.on === true); if (b.on === true) await Promise.all([D.gcal.refresh(today), ...(v ? [D.gcal.refreshSpan(...spanOf(v.from, v.n))] : [])]); break
+          case 'ev-edit': await D.eventEdit(s('cal'), s('id'), slotIn(b.was), slotIn(b.to)); break
+          case 'ev-drop': await D.eventDrop(s('cal'), s('id'), slotIn(b.was)); break
+          case 'ev-revive': await D.eventRevive(s('cal'), s('id')); break
           case 'cal-retry': D.sync.retry(); break
           case 'cal-held': D.sync.release(b.remove === true); break
           case 'cal-undo': D.undo(s('id')); break

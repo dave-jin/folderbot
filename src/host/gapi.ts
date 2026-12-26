@@ -1,0 +1,80 @@
+import { GcalError, type GoogleAuth } from './gauth'
+
+/**
+ * 구글 캘린더를 부르는 두 길 (GC · 2026-12-26) — 구글에 직접(`GoogleApi`) · 옛 `gog` 명령(`GogCli`). `Gcal` 은 `Src` 만 안다.
+ * 돌려주는 일정은 구글이 준 모양 그대로다. 어느 캘린더의 것인지만 `_cal` 로 달아 준다.
+ */
+export interface Body { title: string; from: string; to: string; props?: Record<string, string> }
+export interface Src {
+  /** 볼 캘린더 모두의 일정. `bad` 는 못 읽은 캘린더 */
+  around(from: string, to: string, cals: string[]): Promise<{ events: unknown[]; bad: string[] }>
+  list(cal: string, q: { from: string; to: string; prop: string; all?: boolean }): Promise<unknown[]>
+  get(cal: string, id: string): Promise<unknown>
+  add(cal: string, b: Body): Promise<unknown>
+  patch(cal: string, id: string, b: Body, etag?: string): Promise<unknown>
+  del(cal: string, id: string, etag?: string): Promise<void>
+}
+export type Run = (args: string[]) => Promise<unknown>
+
+export class GogCli implements Src {
+  constructor(private run: Run, private account: () => string | undefined) {}
+  private who(): string { return `--account=${this.account()}` }
+  private body(b: Body): string[] { return [`--summary=${b.title}`, `--from=${b.from}`, `--to=${b.to}`, '--send-updates=none', ...Object.entries(b.props ?? {}).map(([k, v]) => `--private-prop=${k}=${v}`), this.who()] }
+  private evs(r: unknown): unknown[] { return (r as { events?: unknown[] }).events ?? [] }
+  private one(r: unknown): unknown { return (r as { event?: unknown })?.event ?? r }
+  async around(from: string, to: string): Promise<{ events: unknown[]; bad: string[] }> { return { events: this.evs(await this.run(['calendar', 'events', '--all', `--from=${from}`, `--to=${to}`, '--all-pages', '--max=250', this.who()])), bad: [] } }
+  async list(cal: string, q: { from: string; to: string; prop: string; all?: boolean }): Promise<unknown[]> { return this.evs(await this.run(['calendar', 'events', cal, `--private-prop-filter=${q.prop}`, `--from=${q.from}`, `--to=${q.to}`, ...(q.all ? ['--all-pages', '--max=250'] : ['--max=10']), this.who()])) }
+  async get(cal: string, id: string): Promise<unknown> { return this.one(await this.run(['calendar', 'event', cal, id, this.who()])) }
+  async add(cal: string, b: Body): Promise<unknown> { return this.one(await this.run(['calendar', 'create', cal, ...this.body(b)])) }
+  async patch(cal: string, id: string, b: Body): Promise<unknown> { return this.one(await this.run(['calendar', 'update', cal, id, ...this.body(b)])) }
+  async del(cal: string, id: string): Promise<void> { await this.run(['calendar', 'delete', cal, id, '--force', '--send-updates=none', this.who()]) }
+}
+
+/** 쓰는 칸만 받는다 — 남의 메일 주소나 일정 설명은 이 맥에 들이지 않는다 */
+const EV = 'id,etag,status,summary,start,end,updated,htmlLink,recurringEventId,recurrence,eventType,transparency,locked,organizer(self),attendees(self,responseStatus),extendedProperties(private)'
+const AT_ONCE = 6, PAGES = 40
+export interface RawCal { id: string; summary?: string; summaryOverride?: string; primary?: boolean; selected?: boolean; hidden?: boolean; deleted?: boolean; backgroundColor?: string; accessRole?: string }
+
+export class GoogleApi implements Src {
+  constructor(private auth: GoogleAuth) {}
+  private async call(method: string, path: string, q: Record<string, string> = {}, o: { body?: unknown; etag?: string; token?: string } = {}): Promise<Record<string, unknown>> {
+    const url = `${this.auth.base ?? 'https://www.googleapis.com'}/calendar/v3/${path}?${new URLSearchParams(q)}`
+    for (let again = false; ; again = true) {
+      const tok = o.token ?? await this.auth.token(again); let r: Response
+      try { r = await this.auth.fetch(url, { method, headers: { authorization: `Bearer ${tok}`, ...(o.body ? { 'content-type': 'application/json' } : {}), ...(o.etag ? { 'if-match': o.etag } : {}) }, ...(o.body ? { body: JSON.stringify(o.body) } : {}), signal: AbortSignal.timeout(25_000) }) } catch { throw new GcalError('net', '구글에 닿지 못했어요') }
+      if (r.status === 401 && !again && !o.token) continue
+      if (r.status === 204) return {}
+      const j = (await r.json().catch(() => null)) as Record<string, unknown> | null
+      if (r.ok) { if (!j) throw new GcalError('net', '캘린더 답을 못 읽었어요'); return j }
+      const why = (j as { error?: { errors?: { reason?: string }[]; status?: string } } | null)?.error, reason = why?.errors?.[0]?.reason ?? why?.status ?? ''
+      const kind = r.status === 401 || /insufficientPermissions|insufficientScopes|SCOPE_INSUFFICIENT/i.test(reason) ? 'auth' : r.status === 404 || r.status === 410 ? 'gone' : r.status === 412 ? 'stale' : 'net'
+      throw new GcalError(kind, kind === 'auth' ? '구글 로그인이 풀렸어요' : kind === 'gone' ? '구글에 없는 일정이에요' : `구글이 거절했어요(${r.status}${reason ? ` ${reason.slice(0, 60)}` : ''})`)
+    }
+  }
+  private async pages(path: string, q: Record<string, string>): Promise<unknown[]> {
+    const out: unknown[] = []; let next = ''
+    for (let i = 0; i < PAGES; i++) { const r = await this.call('GET', path, { ...q, ...(next ? { pageToken: next } : {}) }) as { items?: unknown[]; nextPageToken?: string }; out.push(...(r.items ?? [])); if (!r.nextPageToken) return out; next = r.nextPageToken }
+    throw new GcalError('net', '일정이 너무 많아서 다 못 읽었어요')
+  }
+  private evs(cal: string): string { return `calendars/${encodeURIComponent(cal)}/events` }
+  private body(b: Body): unknown { return { summary: b.title, start: { dateTime: b.from }, end: { dateTime: b.to }, ...(b.props ? { extendedProperties: { private: b.props } } : {}) } }
+  private tag(cal: string, x: unknown): unknown { return { ...(x as object), _cal: cal } }
+
+  /** 로그인하자마자 누구인지 — 아직 열쇠고리에 넣기 전이라 받은 열쇠를 그대로 쓴다 */
+  async me(token: string): Promise<string> { return String((await this.call('GET', 'users/me/calendarList/primary', { fields: 'id' }, { token })).id) }
+  async calendars(): Promise<RawCal[]> { return (await this.pages('users/me/calendarList', { maxResults: '250', fields: 'nextPageToken,items(id,summary,summaryOverride,primary,selected,hidden,deleted,backgroundColor,accessRole)' })) as RawCal[] }
+  async around(from: string, to: string, cals: string[]): Promise<{ events: unknown[]; bad: string[] }> {
+    const got = new Map<string, unknown[]>(), bad: string[] = [], left = [...cals]; let last: unknown = null
+    const work = async () => { for (let c = left.shift(); c; c = left.shift()) { try { got.set(c, (await this.pages(this.evs(c), { timeMin: from, timeMax: to, singleEvents: 'true', maxResults: '250', fields: `nextPageToken,items(${EV})` })).map((x) => this.tag(c, x))) } catch (e) { if (e instanceof GcalError && e.kind === 'auth') throw e; last = e; bad.push(c) } } }
+    await Promise.all(Array.from({ length: Math.min(AT_ONCE, cals.length) }, work))
+    if (last && bad.length === cals.length) throw last
+    return { events: cals.flatMap((c) => got.get(c) ?? []), bad }
+  }
+  async list(cal: string, q: { from: string; to: string; prop: string }): Promise<unknown[]> { return this.pages(this.evs(cal), { timeMin: q.from, timeMax: q.to, singleEvents: 'true', maxResults: '250', privateExtendedProperty: q.prop, fields: `nextPageToken,items(${EV})` }) }
+  async get(cal: string, id: string): Promise<unknown> { return this.tag(cal, await this.call('GET', `${this.evs(cal)}/${encodeURIComponent(id)}`, { fields: EV })) }
+  async add(cal: string, b: Body): Promise<unknown> { return this.tag(cal, await this.call('POST', this.evs(cal), { sendUpdates: 'none', fields: EV }, { body: this.body(b) })) }
+  async patch(cal: string, id: string, b: Body, etag?: string): Promise<unknown> { return this.tag(cal, await this.call('PATCH', `${this.evs(cal)}/${encodeURIComponent(id)}`, { sendUpdates: 'none', fields: EV }, { body: this.body(b), etag })) }
+  async del(cal: string, id: string, etag?: string): Promise<void> { await this.call('DELETE', `${this.evs(cal)}/${encodeURIComponent(id)}`, { sendUpdates: 'none' }, { etag }) }
+  /** 지운 일정 되살리기 */
+  async revive(cal: string, id: string): Promise<unknown> { return this.tag(cal, await this.call('PATCH', `${this.evs(cal)}/${encodeURIComponent(id)}`, { sendUpdates: 'none', fields: EV }, { body: { status: 'confirmed' } })) }
+}

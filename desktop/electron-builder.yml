@@ -24,6 +24,7 @@ files:
   - macWindows.js
   - zoom.js
   - extern.js
+  - loginCatch.js
   - nav.js
   - notes.js
   - localfs.js

@@ -1,6 +1,6 @@
 import { appendFileSync, existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import type { Op, Want } from '../core/calSync'
+import type { Op, Slot, Want } from '../core/calSync'
 import { INBOX_ID, addDays, onDay, readDesc, readTask, setMin, toDayTodo, toHhmm, toMin, type DayProposal, type DayTodo, type TodayData } from '../core/day'
 import { ymd } from '../core/due'
 import { focusFileName } from '../core/focus'
@@ -10,7 +10,7 @@ import { toTaskRow, type TaskFolder, type TaskRow, type TasksData } from '../cor
 import { newTodoId, parseTodo, setMetaLine, type LineMeta } from '../core/todo'
 import type { Bot, Frame, TodoItem } from '../core/types'
 import { CalSync, type Scan } from './calSync'
-import { Gcal } from './gcal'
+import { Gcal, GcalError } from './gcal'
 import { atomicWrite, ensureDir } from './paths'
 import { DocTodos } from './docTodos'
 import { docInsert, docToggle, readTodo, todoAdd, todoDelete, todoEdit, todoMeta, todoPath, todoToggle } from './todoStore'
@@ -55,6 +55,7 @@ export class DayService {
   readonly docs: DocTodos
   constructor(private d: DayDeps) {
     this.gcal = d.gcal ?? new Gcal({ dataDir: d.dataDir, changed: () => d.broadcast({ ev: 'today' }), log: d.log })
+    this.gcal.linked = () => this.sync.retry()
     this.docs = new DocTodos({ bots: d.bots, now: d.now, log: d.log, changed: (id) => { d.broadcast({ ev: 'doctodo', botId: id }); this.sync.kick() } })
     this.sync = new CalSync({ file: join(d.dataDir, 'gcal-links.json'), gcal: this.gcal, now: d.now, owner: () => !d.calOwner?.(), log: d.log, changed: () => d.broadcast({ ev: 'today' }), scan: () => this.scan(), apply: (op) => this.fromCal(op), stamp: (id, gid) => this.stamp(id, gid) })
   }
@@ -248,6 +249,16 @@ export class DayService {
     const n = this.sync.news().find((v) => v.id === id), x = this.byId(id); if (!n || !x) throw new DayError(409, STALE)
     this.slot(x, n.was.day, n.was.at, n.was.min); this.sync.seen(id); this.sync.kick()
   }
+
+  // ── 구글 일정 고치기 (GC) ──
+  /** 구글이 거절한 까닭을 화면이 읽을 말로. 다른 맥이 맞추는 볼트면 여기서는 안 쓴다 */
+  private async onGoogle(f: () => Promise<void>): Promise<void> {
+    const by = this.d.calOwner?.(); if (by) throw new DayError(409, `구글 일정은 ${by} 에서 고쳐 주세요`)
+    try { await f() } catch (e) { if (!(e instanceof GcalError)) throw e; this.d.log?.(`구글 일정을 못 고쳤어요(${e.kind}): ${e.message}`); throw new DayError(e.kind === 'net' ? 502 : 409, e.message) }
+  }
+  eventEdit(cal: string, id: string, was: Slot, to: Slot): Promise<void> { return this.onGoogle(() => this.gcal.edit(cal, id, was, to)) }
+  eventDrop(cal: string, id: string, was: Slot): Promise<void> { return this.onGoogle(() => this.gcal.drop(cal, id, was)) }
+  eventRevive(cal: string, id: string): Promise<void> { return this.onGoogle(() => this.gcal.revive(cal, id)) }
 
   done(id: string, line: number, title: string, on: boolean): void { const { p } = this.at(id, line, title); this.sent(p, p.rel ? docToggle(p.abs, p.rel, line, on) : todoToggle(p.abs, line, on)); this.sync.kick() }
   /** 제안 넣기 — 정식 줄이 되고 그날 할 일에 선다. `day` 가 null 이면 날짜 없이(«할 일» 화면의 폴더 목록) */

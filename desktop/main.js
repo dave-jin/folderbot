@@ -325,6 +325,9 @@ app.on('web-contents-created', (_e, wc) => {
   })
 })
 // 권한 — 목록 · 설정 창 · 사용자 대답 · 테스트 알림 · 다시 시작
+// GC · 메인이 아닌 맥에서 구글 로그인 — 돌아온 주소를 이 맥에서 받아 화면에 넘긴다
+ipcMain.handle('fb:login-catch', (_e, port, state) => require('./loginCatch').catchLogin(port, state))
+ipcMain.handle('fb:login-stop', () => { require('./loginCatch').stopLogin() })
 ipcMain.handle('fb:perm-list', () => perms.list({ host: settings.mode === 'host', openMode: (activeMac() || {}).openMode }))
 ipcMain.handle('fb:perm-open', (_e, id) => perms.openPane(id))
 ipcMain.handle('fb:perm-ack', (_e, id, ok) => { perms.setAck(id, !!ok); return perms.list({ host: settings.mode === 'host', openMode: (activeMac() || {}).openMode }) })

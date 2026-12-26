@@ -5,9 +5,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ymd } from '../../src/core/due'
 import type { Bot } from '../../src/core/types'
 import { DayService } from '../../src/host/day'
-import { Gcal, GcalError, rfc3339 } from '../../src/host/gcal'
+import { GcalError, rfc3339 } from '../../src/host/gcal'
 import { readTodo, todoDelete, todoEdit } from '../../src/host/todoStore'
-import { FakeGoogle } from '../fixtures/fake-google'
+import { FakeGoogle, gcalOver, linkFirst } from '../fixtures/fake-google'
 
 /** CS · 장부와 실행 — 파일은 진짜 임시 폴더, 구글만 가짜 */
 const MIN = 60_000
@@ -18,7 +18,7 @@ const md = (rel = '1. Projects/강의') => readFileSync(join(root, rel, 'todo.md
 const write = (s: string) => writeFileSync(join(abs(), 'todo.md'), s)
 const row = (title: string) => readTodo(abs()).find((t) => t.title === title)!
 const bot = (id: string, rel: string) => ({ id, rel, name: rel.split('/').pop() || 'root', abs: join(root, rel), orchestrator: !rel }) as unknown as Bot
-const start = (o: { dir?: string; owner?: string; more?: Bot[] } = {}) => new DayService({ root, dataDir: o.dir ?? dataDir, now: () => clock, host: () => 'mac', bots: () => [bot('orch', ''), bot('b1', '1. Projects/강의'), ...(o.more ?? [])], calOwner: () => o.owner, inboxRel: () => '0. Inbox', broadcast: () => {}, noteTitle: () => {}, gcal: new Gcal({ dataDir, changed: () => {}, bin: () => '/x', run: g.run }) })
+const start = (o: { dir?: string; owner?: string; more?: Bot[] } = {}) => new DayService({ root, dataDir: o.dir ?? dataDir, now: () => clock, host: () => 'mac', bots: () => [bot('orch', ''), bot('b1', '1. Projects/강의'), ...(o.more ?? [])], calOwner: () => o.owner, inboxRel: () => '0. Inbox', broadcast: () => {}, noteTitle: () => {}, gcal: gcalOver(g, dataDir) })
 const go = async (ms = 0) => { clock += ms; S.sync.kick(); await S.sync.idle() }
 /** 구글을 다시 읽을 때까지 */
 const look = () => go(6 * MIN)
@@ -29,10 +29,18 @@ beforeEach(() => {
   const d = new Date(); clock = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 8).getTime()
   mkdirSync(join(root, '0. Inbox')); mkdirSync(abs(), { recursive: true })
   write('# 할 일\n\n- [ ] 강의안: 다듬기 — 약 40분\n- [ ] 메일: 답장\n')
-  g = new FakeGoogle(() => clock); S = start(); S.gcal.connect('me@example.com')
+  g = new FakeGoogle(() => clock); linkFirst(dataDir); S = start()
 })
 afterEach(() => S.sync.close())
 
+it('GC · 옛 길로 넣은 시간 칸은 새 길로 이어도 두 벌이 되지 않고 이어서 고쳐진다', async () => {
+  const G = globalThis as { FB_VIA?: string }, was = G.FB_VIA; delete G.FB_VIA
+  try {
+    linkFirst(dataDir); S.sync.close(); S = start(); at('강의안', 600); at('메일', 700); await go(); expect(g.live()).toHaveLength(2)
+    S.sync.close(); G.FB_VIA = 'direct'; linkFirst(dataDir); S = start(); await look(); expect(g.live()).toHaveLength(2); expect(g.count('create')).toBe(2)
+    at('강의안', 660); await go(1000); expect(times().find((t) => t[0] === '강의안')![1]).toBe(rfc3339(day(), 660)); expect(g.live()).toHaveLength(2)
+  } finally { G.FB_VIA = was }
+})
 describe('CS · 넣기 · 옮기기 · 빼기', () => {
   it('시각을 정하면 번호를 달고 넣고, 옮기면 고치고, 떼면 뺀다', async () => {
     at('강의안', 600); await go()
@@ -265,7 +273,7 @@ describe('CS · 리뷰에서 찾은 것', () => {
     expect(g.calls.length).toBe(n); expect(md()).toBe(was); const d = S.data(day()); expect(d.cal.by).toBe('mac-mini'); expect(d.todos.find((t) => t.title === '메일')!.cal).toBeUndefined()
   })
   it('다른 맥이 방금 넣은 일은 다시 만들지 않는다 — 만들기 전에 늘 번호로 찾아본다', async () => {
-    const dir2 = mkdtempSync(join(tmpdir(), 'fb-csd2-')); const S2 = start({ dir: dir2 }); S2.gcal.connect('me@example.com')
+    const dir2 = mkdtempSync(join(tmpdir(), 'fb-csd2-')); const S2 = start({ dir: dir2 })
     at('메일', 800); await go(); S2.sync.kick(); await S2.sync.idle(); at('강의안', 600); await go(1000); write(md().replace(/ <!-- gcal:ev2 -->/, '')); S.sync.close()
     clock += 1000; S2.sync.kick(); await S2.sync.idle(); S2.sync.close(); expect(g.live()).toHaveLength(2)
   })
