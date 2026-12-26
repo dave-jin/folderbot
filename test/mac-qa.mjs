@@ -40,7 +40,7 @@ const { _electron } = createRequire(join(repo, 'package.json'))('playwright-core
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 const ok = (m) => console.log('✓', m)
-let app = null, page = null, appErr = ''
+let app = null, page = null, appErr = '', spawnedB = null
 const tmp = []
 const fail = async (m) => {
   console.error('✗', m)
@@ -51,7 +51,7 @@ const fail = async (m) => {
 async function cleanup() {
   if (argv.has('--keep')) { console.log('--keep · 앱을 남겨 둡니다'); return }
   try { await app?.close() } catch {}
-  try { execSync('pkill -f "[b]in/folderbot.mjs start"') } catch {}
+  try { spawnedB?.kill('SIGTERM') } catch {}   // 이 검사가 띄운 호스트만 끈다 — 이름으로 끄면 같이 도는 다른 검사와 남의 호스트까지 꺼진다
   for (const d of tmp) rmSync(d, { recursive: true, force: true })
 }
 const portFree = (port) => new Promise((res) => { const s = createServer(); s.once('error', () => res(false)); s.listen(port, '127.0.0.1', () => s.close(() => res(true))) })
@@ -345,7 +345,7 @@ console.log('\n🍎 맥 QA 통과')
   let hostB = null, botB = ''
   const startB = async (extra = {}) => {
     hostB = spawn('node', ['bin/folderbot.mjs', 'start', '--port', String(PB)], { env: { ...envB, ...extra }, stdio: ['ignore', 'pipe', 'pipe'] })
-    let out = ''; hostB.stdout.on('data', (d) => (out += d)); hostB.stderr.on('data', (d) => (out += d))
+    spawnedB = hostB; let out = ''; hostB.stdout.on('data', (d) => (out += d)); hostB.stderr.on('data', (d) => (out += d))
     for (let i = 0; i < 120 && !/페어링 코드: (\S+)/.test(out); i++) await wait(250)
     const m = /페어링 코드: (\S+)/.exec(out); if (!m) await fail('호스트 B 가 안 떴다 · ' + out.slice(-600))
     return m[1]

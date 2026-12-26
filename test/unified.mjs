@@ -68,7 +68,7 @@ try {
   await dragTo(pg.locator('.dtodo', { hasText: '문서 속 일' }), await at(11)); await until(() => /at:/.test(lineOf('문서 속 일'))); ok('문서에 적은 일도 끌어 놓는다', new RegExp(`⏳ ${today} <!-- at:(10:45|11:00|11:15) -->`).test(lineOf('문서 속 일')), lineOf('문서 속 일')); await sh('통합-끌어-놓은-뒤')
   const bl = pg.locator('.panel .blk', { hasText: '원래 있던 일' }), tb = await pg.locator('.panel .tdwrap').boundingBox(); await bl.scrollIntoViewIfNeeded(); await dragTo(bl, { x: tb.x + 100, y: tb.y + 60 }); await until(() => !/at:/.test(lineOf('원래 있던 일', 'todo.md'))); ok('목록으로 끌어올리면 시각이 빠진다', !/at:/.test(lineOf('원래 있던 일', 'todo.md')) && /⏳/.test(lineOf('원래 있던 일', 'todo.md')), lineOf('원래 있던 일', 'todo.md'))
   await pg.locator('.toast button', { hasText: '되돌리기' }).click(); await until(() => /at:/.test(lineOf('원래 있던 일', 'todo.md'))); ok('알림의 [되돌리기] 로 되돌린다', /at:/.test(lineOf('원래 있던 일', 'todo.md')), lineOf('원래 있던 일', 'todo.md'))
-  await pg.locator('.lk-t button').click(); ok('전체 — 모든 폴더의 할 일', !!(await pg.waitForSelector('.tkpage', { timeout: 4000 }).catch(() => null)))
+  await pg.locator('.lk-t button').click(); ok('전체 — 모든 폴더의 할 일', !!(await pg.waitForSelector('.planner', { timeout: 4000 }).catch(() => null)))
   // ── 중간 폭 · 서랍 ──
   await pg.setViewportSize({ width: 1000, height: 800 }); await pg.goto(`${base}/#bot=${bot.id}`); await wait(700); await pg.locator('.dock [title="파일"]').click(); ok('중간 폭 — 독의 파일은 왼쪽 서랍', !!(await pg.waitForSelector('.drawer.left.open .rfiles .trow', { timeout: 4000 }).catch(() => null))); await pg.close()
   // ── 폰은 종전대로 ──

@@ -1,9 +1,9 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ymd } from '../core/due'
 import { PAST_FILE, PAST_HEAD, addLine, deleteLine, editLine, foldDone, moveLine, parseTodo, pastBlock, setDueLine, setMetaLine, toggleAndMove, toggleLine, type LineMeta } from '../core/todo'
 import { docItems } from '../core/docTodo'
-import { ASSET_DIR, NOTE_DIR, emptyNote, formatNote, imageName, newNoteId, noteRel, parseNote, splitDesc, validNoteId, type TodoNote } from '../core/todoNote'
+import { ASSET_DIR, NOTE_DIR, emptyNote, fileName, formatNote, imageName, newNoteId, noteRel, parseNote, rebase, splitDesc, validNoteId, type TodoNote } from '../core/todoNote'
 import type { TodoItem } from '../core/types'
 import { atomicWrite } from './paths'
 
@@ -44,14 +44,15 @@ export function todoFoldPeek(botAbs: string): { dated: number; all: number; past
   const md = readFileSync(p, 'utf8'); const now = new Date()
   return { dated: foldDone(md, now).count, all: foldDone(md, now, { undated: true }).count, past }
 }
-export function todoAdd(botAbs: string, title: string, desc: string, by: 'me' | 'bot', section = '', meta: Omit<Partial<LineMeta>, 'by'> = {}): TodoItem[] {
+export function todoAdd(botAbs: string, title: string, desc: string, by: 'me' | 'bot', section = '', meta: Omit<Partial<LineMeta>, 'by'> = {}, done = false): TodoItem[] {
   const p = todoPath(botAbs)
   const md = existsSync(p) ? readFileSync(p, 'utf8') : ''
-  // 🔴 TP-7 · 봇 줄 설명은 120자까지 — 넘친 경위는 그 할 일의 세부 파일 «지난 경위» 로(사람이 쓴 줄은 그대로)
-  const { head, rest } = by === 'bot' ? splitDesc(desc) : { head: desc, rest: '' }
-  atomicWrite(p, addLine(md, title, head, by, section, meta))
+  // 🔴 TP-7 · 봇 줄 설명은 120자까지 — 넘친 경위는 그 할 일의 세부 파일 «지난 경위» 로(사람이 쓴 줄은 그대로).
+  //    세부 파일이 이미 달린 줄은 되돌리거나 옮기는 줄이라 자르지 않는다 — 넘긴 글을 받을 곳을 못 찾아 잃는다
+  const { head, rest } = by === 'bot' && !meta.note ? splitDesc(desc) : { head: desc, rest: '' }
+  atomicWrite(p, addLine(md, title, head, by, section, meta, done))
   if (rest) {
-    const it = readTodo(botAbs).filter((t) => t.title === title && t.desc === head && !t.done && !t.note).pop()
+    const it = readTodo(botAbs).filter((t) => t.title === title && t.desc === head && t.done === done && !t.note).pop()
     if (it) noteWrite(botAbs, it.line, { history: rest })
   }
   return readTodo(botAbs)
@@ -89,7 +90,7 @@ export function todoMove(botAbs: string, from: number, before: number | null): T
 export function todoContext(botAbs: string): string {
   const items = readTodo(botAbs).filter((t) => !t.done)
   if (!items.length) return ''
-  return `현재 todo.md 미완료 ${items.length}건:\n` + items.map((t) => `- ${t.title}${t.desc ? `: ${t.desc}` : ''}${t.due ? ` (마감 ${t.due})` : ''}${t.sched ? ` (할 날 ${t.sched}${t.at ? ` ${t.at}` : ''})` : ''}${t.proposed ? ' (봇 제안 · 사람이 아직 안 넣음)' : t.by === 'bot' ? ' (봇이 남김)' : ''}`).join('\n')
+  return `현재 todo.md 미완료 ${items.length}건:\n` + items.map((t) => `- ${t.title}${t.desc ? `: ${t.desc}` : ''}${t.tags ? ` ${t.tags.map((v) => `#${v}`).join(' ')}` : ''}${t.flag ? ' (중요)' : ''}${t.note ? ` (자세한 내용 ${noteRel(t.note)})` : ''}${t.due ? ` (마감 ${t.due})` : ''}${t.sched ? ` (할 날 ${t.sched}${t.at ? ` ${t.at}` : ''})` : ''}${t.proposed ? ' (봇 제안 · 사람이 아직 안 넣음)' : t.by === 'bot' ? ' (봇이 남김)' : ''}`).join('\n')
 }
 
 /* ───────── TP-3 · 할 일 세부 파일(사진 · 프롬프트 · 지난 경위) ───────── */
@@ -103,22 +104,23 @@ export function noteRead(botAbs: string, id: string | undefined, title = ''): To
   return { ...n, title: title || n.title }
 }
 
+export type NotePatch = Partial<Omit<TodoNote, 'title' | 'rest' | 'extra' | 'tails'>>
 /**
  * 그 줄의 세부 파일을 고친다 — 없으면 id 를 새로 만들고 줄 끝에 `<!-- note:ID -->` 를 단다.
  * `patch` 에 없는 칸은 그대로 둔다. 돌려주는 `items` 는 표식이 붙은 뒤의 목록이다.
  */
-export function noteWrite(botAbs: string, line: number, patch: Partial<Pick<TodoNote, 'prompt' | 'images' | 'history'>>): { items: TodoItem[]; note: TodoNote; id: string } | null {
-  const p = todoPath(botAbs)
+export function noteWrite(botAbs: string, line: number, patch: NotePatch, rel?: string): { items: TodoItem[]; note: TodoNote; id: string } | null {
+  const p = rel ? join(botAbs, rel) : todoPath(botAbs), list = () => { const md = readFileSync(p, 'utf8'); return rel ? docItems(md) : parseTodo(md) }
   if (!existsSync(p)) return null
-  const item = parseTodo(readFileSync(p, 'utf8')).find((t) => t.line === line)
+  const item = list().find((t) => t.line === line)
   if (!item) return null
   let id = item.note && validNoteId(item.note) ? item.note : ''
   if (!id) { id = newNoteId(); atomicWrite(p, setMetaLine(readFileSync(p, 'utf8'), line, { note: id })) }
   const cur = noteRead(botAbs, id, item.title)
-  const next: TodoNote = { ...cur, title: item.title, ...(patch.prompt !== undefined ? { prompt: patch.prompt } : {}), ...(patch.images !== undefined ? { images: patch.images } : {}), ...(patch.history !== undefined ? { history: patch.history } : {}) }
+  const next: TodoNote = { ...cur, title: item.title, ...Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) }
   const dir = join(botAbs, NOTE_DIR); if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
   atomicWrite(join(botAbs, noteRel(id)), formatNote(next))
-  return { items: readTodo(botAbs), note: next, id }
+  return { items: list(), note: next, id }
 }
 
 /** 사진 더하기 — `todo.assets/<id>-<n>.<ext>` 로 저장하고 세부 파일 «사진» 에 잇는다 */
@@ -149,4 +151,52 @@ export function noteImageDel(botAbs: string, line: number, file: string): { item
   const r = noteWrite(botAbs, line, { images: cur.images.filter((f) => f !== file) })
   if (r && file.startsWith(`${item.note}-`) && !file.includes('/')) { try { rmSync(join(botAbs, ASSET_DIR, file)) } catch { /* 이미 없음 */ } }
   return r ? { items: r.items, note: r.note } : null
+}
+
+/* ───────── TD · 상세 편집 — 첨부와 폴더 옮기기 ───────── */
+
+/** 첨부 더하기 — 그림은 «사진» 으로, 나머지는 `todo.assets/<id>-이름` 으로 복사해 «첨부» 에 잇는다 */
+export function noteFileAdd(botAbs: string, line: number, original: string, buf: Buffer, rel?: string): { items: TodoItem[]; note: TodoNote; id: string; file: string } | null {
+  const base = noteWrite(botAbs, line, {}, rel); if (!base) return null
+  const dir = join(botAbs, ASSET_DIR); if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
+  const taken = existsSyncList(dir), img = imageName(base.id, original, base.note.images.concat(taken)), file = img ?? fileName(base.id, original, taken)
+  writeFileSync(join(dir, file), buf)
+  const r = noteWrite(botAbs, line, img ? { images: [...base.note.images, file] } : { files: [...base.note.files, `${ASSET_DIR}/${file}`] }, rel)!
+  return { ...r, file }
+}
+/** 떼어 낸 우리 사본을 지운다 — 되돌릴 틈을 준 뒤에 부른다. 그사이 다시 붙었으면 그대로 */
+export function assetSweep(botAbs: string, id: string, file: string): void {
+  if (!validNoteId(id) || !file.startsWith(`${id}-`) || file.includes('/')) return
+  const n = noteRead(botAbs, id); if (n.images.includes(file) || n.files.includes(`${ASSET_DIR}/${file}`)) return
+  try { rmSync(join(botAbs, ASSET_DIR, file)) } catch { /* 이미 없음 */ }
+}
+/**
+ * 세부 파일과 우리 사본을 다른 폴더로 **복사**한다. 줄까지 옮긴 뒤 `noteDrop` 으로 옛것을 지운다 — 중간에 죽어도 잃지 않는다.
+ * `from` · `to` 는 볼트 기준 폴더다. 볼트 안 파일을 가리키는 첨부는 새 자리에서 본 경로로 고친다.
+ */
+export function noteCopy(from: { abs: string; rel: string }, to: { abs: string; rel: string }, id: string): boolean {
+  if (!validNoteId(id) || !existsSync(join(from.abs, noteRel(id)))) return false
+  const n = noteRead(from.abs, id), own = existsSyncList(join(from.abs, ASSET_DIR)).filter((f) => f.startsWith(`${id}-`))
+  // 우리가 이름 짓지 않은 것(사람이 손으로 넣은 파일)은 원본을 둔 채 — 첨부는 새 자리에서 가리키고, 사진은 그 폴더의 것만 보여서 사본을 만든다
+  const ours = (f: string) => own.includes(f)
+  mkdirSync(join(to.abs, NOTE_DIR), { recursive: true })
+  for (const f of own) copyFileSync(join(from.abs, ASSET_DIR, f), join(to.abs, ASSET_DIR, f))
+  const images = n.images.map((f) => {
+    const src = join(from.abs, ASSET_DIR, f); if (ours(f) || !existsSync(src)) return f
+    const name = imageName(id, f, n.images.concat(existsSyncList(join(to.abs, ASSET_DIR)))) ?? f
+    copyFileSync(src, join(to.abs, ASSET_DIR, name), constants.COPYFILE_EXCL); return name
+  })
+  const path = (f: string) => (f.startsWith(`${ASSET_DIR}/`) && ours(f.slice(ASSET_DIR.length + 1)) ? f : rebase(f, from.rel, to.rel)), files = n.files.map(path)
+  atomicWrite(join(to.abs, noteRel(id)), formatNote({ ...n, images, files, tails: { ...n.tails, ...Object.fromEntries(n.files.filter((f) => n.tails[f]).map((f) => [path(f), n.tails[f]])) } }))
+  return true
+}
+export function noteDrop(botAbs: string, id: string): void {
+  if (!validNoteId(id)) return
+  for (const f of [noteRel(id), ...existsSyncList(join(botAbs, ASSET_DIR)).filter((x) => x.startsWith(`${id}-`)).map((x) => `${ASSET_DIR}/${x}`)]) { try { rmSync(join(botAbs, f)) } catch { /* 이미 없음 */ } }
+}
+/** 섹션 고치기 — todo.md 한 장을 통째로 바꾼다. 바뀐 것이 없으면 null */
+export function todoRewrite(botAbs: string, f: (md: string) => string): { items: TodoItem[]; before: string; after: string } | null {
+  const p = todoPath(botAbs), before = existsSync(p) ? readFileSync(p, 'utf8') : '', after = f(before)
+  if (after === before) return null
+  atomicWrite(p, after); return { items: parseTodo(after), before, after }
 }

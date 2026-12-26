@@ -63,17 +63,19 @@ export async function uxuiEight({ br, check, port = 7481, shots = '' }) {
     await pg.goto(`${base}/#bot=${bot.id}&s=${s1.id}`)
     await pg.waitForSelector('.composer', { timeout: 10000 })
     await wait(600)
+    // PL(2026-12-26) — 폴더 현황 창은 폴더 찾기 옆 정렬 메뉴의 마지막 줄이 연다
+    const foldersOf = async (p, q) => { await p.click(`${q} .sortb`); await p.waitForSelector('.menu.sortm .lf', { timeout: 3000 }); await wait(250); await p.click('.menu.sortm .lf') }
     const blur = () => pg.evaluate(() => { const a = document.activeElement; if (a && a !== document.body) a.blur() })
     const gone = async (sel, ms = 1500) => { for (let t = 0; t < ms; t += 50) { if (!(await pg.$(sel))) return true; await wait(50) } return false }
     const esc = async () => { await pg.keyboard.press('Escape'); await wait(120) }
 
     // 왼쪽 목록 A안(2026-11-14) — 창을 여는 자리가 옮겨졌다: 네 칸(`.sbtiles .t-*`) → 숫자 줄(`.side.left .numrow .t-*`) ·
-    // 폴더봇 칸(`.t-fold`) → 목록 머리의 «폴더 N»(`.lhead .lf`) · 루틴 줄(`.rtline`) → 숫자 줄의 `.t-rt` · 상황판 띠의 ↗(`.cx-open`) → 상황판 한 줄(`.cx-line`)
+    // 폴더봇 칸(`.t-fold`) → 정렬 메뉴의 «폴더 현황»(`.menu.sortm .lf`) · 루틴 줄(`.rtline`) → 숫자 줄의 `.t-rt` · 상황판 띠의 ↗(`.cx-open`) → 상황판 한 줄(`.cx-line`)
     await check('U1 창은 ⎋ 로 닫힌다 — 초점이 입력칸 밖이어도', async () => {
       const wins = [
         ['알림', () => pg.click('.side.left .numrow .t-note'), '.modal.nmodal'],
         ['세션', () => pg.click('.side.left .numrow .t-sess'), '.modal.clean'],
-        ['폴더봇', () => pg.click('.side.left .lhead .lf'), '.modal.fsheet'],
+        ['폴더봇', () => foldersOf(pg, '.side.left .lhead'), '.modal.fsheet'],
         ['설정', () => pg.keyboard.press('Meta+,'), '.modal.setw'],
         ['단축키', () => pg.keyboard.press('Meta+/'), '.modal.keys'],
         ['찾기', () => pg.click('.nav.nsearch'), '.modal.pal.srch'],
@@ -243,7 +245,7 @@ export async function uxuiEight({ br, check, port = 7481, shots = '' }) {
     // 찾기는 ✕ 없이 둔다(팔레트는 ⎋ 가 관례 — 기획서의 예외).
     const FRAME = [
       ['알림', () => pg.click('.side.left .numrow .t-note'), '.modal.nmodal', 480],
-      ['폴더봇', () => pg.click('.side.left .lhead .lf'), '.modal.fsheet', 480],
+      ['폴더봇', () => foldersOf(pg, '.side.left .lhead'), '.modal.fsheet', 480],
       ['찾기', () => pg.click('.nav.nsearch'), '.modal.pal.srch', 720, 'noX'],
       ['폴더 선택', () => pg.keyboard.press('Meta+Shift+N'), '.modal.pk', 720],
       ['루틴 편집', () => openRoutineEdit(), '.modal.rted', 720],
@@ -415,11 +417,11 @@ export async function uxuiEight({ br, check, port = 7481, shots = '' }) {
         const p2 = await br.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
         try {
         await p2.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
-        // 왼쪽 목록 A안(2026-11-14) — 폰 홈의 네 칸(`.mhome .mcards`)은 바닥 숫자 줄(`.mhome .numrow`)이 됐고, 폴더 현황 창은 목록 머리의 «폴더 N»(`.lhead .lf`)이 연다
+        // 왼쪽 목록 A안(2026-11-14) — 폰 홈의 네 칸(`.mhome .mcards`)은 바닥 숫자 줄(`.mhome .numrow`)이 됐고, 폴더 현황 창은 정렬 메뉴가 연다
         await p2.goto(base + '/'); await p2.waitForSelector('.mhome .numrow .t-note', { timeout: 10000 }); await wait(400)
         // DY(2026-12-21) — 폰의 «할 일» 칸은 창이 아니라 «오늘» 화면이 됐다. 그 화면은 `test/today.mjs` 가 잰다
-        for (const [name, tile, sel] of [['알림', '.numrow .t-note', '.modal.nmodal'], ['세션', '.numrow .t-sess', '.modal.clean'], ['폴더봇', '.lhead .lf', '.modal.fsheet']]) {
-          await p2.click('.mhome ' + tile)
+        for (const [name, tile, sel] of [['알림', '.numrow .t-note', '.modal.nmodal'], ['세션', '.numrow .t-sess', '.modal.clean'], ['폴더봇', '.mfbar', '.modal.fsheet']]) {
+          if (tile === '.mfbar') await foldersOf(p2, '.mhome .mfbar'); else await p2.click('.mhome ' + tile)
           try { await p2.waitForSelector(sel, { timeout: 4000 }) } catch { badp.push(`${name}: 창이 안 열렸다`); continue }
           await wait(350)
           const g = await p2.evaluate((q) => {

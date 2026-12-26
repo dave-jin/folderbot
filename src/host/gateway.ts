@@ -565,6 +565,23 @@ export class Gateway {
     const spanOf = (from: unknown, n: unknown): [string, number] => { const k = Number(n) || 7; return [typeof from === 'string' && DUE_RE.test(from) ? from : ymd(new Date()), Math.min(14, Math.max(1, Math.trunc(k)))] }
     const slotIn = (x: unknown) => { const o = (x ?? {}) as Record<string, unknown>; return { title: typeof o.title === 'string' ? o.title.slice(0, 1000) : '', day: typeof o.day === 'string' ? o.day : '', at: Number(o.at), min: Number(o.min) } }
     if (p === '/api/tasks' && m === 'GET') return json(200, h.day.tasks(...spanOf(url.searchParams.get('from'), url.searchParams.get('n'))))
+    /** TD · 상세 편집 — 할 일 하나를 다 읽기 · 첨부 더하기(그림과 바깥 파일은 `data` 로 사본, 볼트 안 파일은 `path` 로 가리킴). 고치기는 `/api/today` 의 `save` */
+    if (p === '/api/todo/side' && m === 'GET') { try { return json(200, h.day.side(url.searchParams.get('botId') ?? '')) } catch (e) { if (e instanceof DayError) return json(e.status, { error: e.message }); throw e } }
+    if (p === '/api/todo/detail' && m === 'GET') {
+      const q = (k: string) => url.searchParams.get(k) ?? ''
+      try { return json(200, h.day.detail(q('rel') ? `${q('botId')}|${q('rel')}` : q('botId'), Number(q('line')), q('title'))) } catch (e) { if (e instanceof DayError) return json(e.status, { error: e.message }); throw e }
+    }
+    if (p === '/api/todo/attach' && m === 'POST') {
+      const chunks: Buffer[] = []; let total = 0
+      for await (const c of req) { total += (c as Buffer).length; if (total > 40 * 1024 * 1024) return json(413, { error: '너무 커요 (25MB 상한)' }); chunks.push(c as Buffer) }
+      let b: Record<string, unknown>; try { b = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown> } catch { return json(400, { error: '파일을 못 읽었어요' }) }
+      const s = (k: string) => (typeof b[k] === 'string' ? (b[k] as string) : ''), who = s('rel') ? `${s('botId')}|${s('rel')}` : s('botId'), line = Number(b.line)
+      try {
+        if (s('path')) h.day.attach(who, line, s('title'), { path: s('path') })
+        else { const data = Buffer.from(s('data'), 'base64'); if (!data.length) return json(400, { error: '빈 파일이에요' }); if (data.length > 25 * 1024 * 1024) return json(413, { error: '너무 커요 (25MB 상한)' }); h.day.attach(who, line, s('title'), { name: s('name') || '파일', data }) }
+        return json(200, h.day.detail(who, line, s('title')))
+      } catch (e) { if (e instanceof DayError) return json(e.status, { error: e.message }); throw e }
+    }
     if (p === '/api/today' && m === 'POST') {
       const b = await body(); const D = h.day; let note = '', key = ''
       const v = b.view as { from?: unknown; n?: unknown } | undefined, seen = () => ({ today: D.data(), ...(v ? { tasks: D.tasks(...spanOf(v.from, v.n)) } : {}) })
@@ -587,12 +604,23 @@ export class Gateway {
           case 'done': D.done(who, line, s('title'), b.on !== false); break
           case 'accept': D.accept(who, line, s('title'), b.day === null ? null : today); break
           case 'drop': D.drop(who, line, s('title')); break
-          case 'assign': note = `${D.assign(line, s('title'), s('to'), who || undefined)} 로 옮겼어요`; break
+          case 'assign': note = `${D.assign(line, s('title'), s('to'), who || undefined, s('section'))} 로 옮겼어요`; break
           case 'someday': D.someday(who, line, s('title'), b.on !== false); break
           case 'edit': {
             const due = b.due === null ? null : b.due === undefined ? undefined : s('due'); if (due && !DUE_RE.test(due)) return json(400, { error: '날짜를 못 읽었어요' })
             key = D.edit(who, line, s('title'), { ...(typeof b.name === 'string' ? { title: b.name } : {}), ...(typeof b.desc === 'string' ? { desc: b.desc } : {}), ...(due !== undefined ? { due } : {}) }); break
           }
+          // TD · 상세 편집 — 고친 칸만 온다
+          case 'save': {
+            const t = (b.to && typeof b.to === 'object' ? b.to : {}) as Record<string, unknown>, str = (k: string) => (typeof t[k] === 'string' ? { [k]: t[k] as string } : {}), due = t.due === null ? null : typeof t.due === 'string' ? t.due : undefined
+            if (due && !DUE_RE.test(due)) return json(400, { error: '날짜를 못 읽었어요' })
+            key = D.save(who, line, s('title'), { ...str('name'), ...str('body'), ...str('first'), ...(t.min === null || typeof t.min === 'number' ? { min: t.min } : {}), ...(due !== undefined ? { due } : {}), ...(typeof t.flag === 'boolean' ? { flag: t.flag } : {}), ...(Array.isArray(t.tags) ? { tags: t.tags.map(String) } : {}), ...(Array.isArray(t.links) ? { links: t.links as { url: string; title: string }[] } : {}), ...(Array.isArray(t.files) ? { files: t.files.map(String).slice(0, 100) } : {}) }); break
+          }
+          case 'section': key = D.toSection(who, line, s('title'), s('section'), typeof b.before === 'number' ? b.before : undefined); break
+          case 'section-add': key = D.section(who, { k: 'add', name: s('name') }); break
+          case 'section-name': key = D.section(who, { k: 'name', from: s('from'), name: s('name') }); break
+          case 'section-move': key = D.section(who, { k: 'move', name: s('name'), before: b.before === null ? null : s('before') }); break
+          case 'section-drop': key = D.section(who, { k: 'drop', name: s('name') }); break
           case 'delete': key = D.remove(who, line, s('title')); break
           case 'restore': D.restore(s('key')); break
           case 'habit': D.habitLog(s('name'), Number(b.n)); break
@@ -908,17 +936,20 @@ export class Gateway {
       if (sub === 'overview' && m === 'GET') return json(200, h.overview(bot))
       if (sub === 'todo' && !seg[4] && m === 'GET') return json(200, h.todo(bot))
       if (sub === 'doctodo' && m === 'GET') return json(200, h.day.docs.rows(bot.id))   // UN · 문서에 적은 일
+      // 줄 번호로 고치는 요청은 화면이 본 이름(`was`)을 함께 보낸다 — 그사이 줄이 밀렸으면 409. 이름이 없으면(옛 화면) 그대로 받는다
+      const moved = (line: unknown, was: unknown) => typeof was === 'string' && readTodo(bot.abs).find((t) => t.line === Number(line))?.title !== was
+      const stale = () => json(409, { error: '할 일 목록이 그사이 바뀌었어요 — 다시 읽었어요' })
       if (sub === 'todo' && seg[4] === 'toggle' && m === 'POST') { const b = await body()
         // CJ 보드 · 줄 번호는 다른 손(봇·Akiflow·다른 기기)이 파일을 고치면 밀린다 — 제목을 같이 보내면 맞을 때만 고친다(엉뚱한 줄을 끝내지 않는다)
-        if (typeof b.title === 'string' && readTodo(bot.abs).find((t) => t.line === Number(b.line))?.title !== b.title) return json(409, { error: '할 일 목록이 그사이 바뀌었어요 — 다시 읽었어요' })
+        if (moved(b.line, b.was ?? b.title)) return stale()
         const items = todoToggle(bot.abs, Number(b.line), !!b.done); h.todoSent(bot.id, items); return json(200, items) }
-      if (sub === 'todo' && seg[4] === 'edit' && m === 'POST') { const b = await body(); const due = b.due === undefined ? undefined : b.due === null || b.due === '' ? null : String(b.due); if (due && !/^\d{4}-\d{2}-\d{2}$/.test(due)) return json(400, { error: '마감은 YYYY-MM-DD 로 주세요' }); h.noteTodoTitle(bot.id, String(b.title ?? '')); const items = todoEdit(bot.abs, Number(b.line), String(b.title ?? ''), String(b.desc ?? ''), due); h.todoSent(bot.id, items); return json(200, items) }
+      if (sub === 'todo' && seg[4] === 'edit' && m === 'POST') { const b = await body(); if (moved(b.line, b.was)) return stale(); const due = b.due === undefined ? undefined : b.due === null || b.due === '' ? null : String(b.due); if (due && !/^\d{4}-\d{2}-\d{2}$/.test(due)) return json(400, { error: '마감은 YYYY-MM-DD 로 주세요' }); h.noteTodoTitle(bot.id, String(b.title ?? '')); const items = todoEdit(bot.abs, Number(b.line), String(b.title ?? ''), String(b.desc ?? ''), due); h.todoSent(bot.id, items); return json(200, items) }
       // CK-3 · 봇 제안 [넣기] — `<!-- bot:proposed -->` → `<!-- bot -->`(정식 줄 · Akiflow 대상)
-      if (sub === 'todo' && seg[4] === 'accept' && m === 'POST') { const b = await body(); const items = todoMeta(bot.abs, Number(b.line), { proposed: false }); h.todoSent(bot.id, items); return json(200, items) }
+      if (sub === 'todo' && seg[4] === 'accept' && m === 'POST') { const b = await body(); if (moved(b.line, b.was)) return stale(); const items = todoMeta(bot.abs, Number(b.line), { proposed: false }); h.todoSent(bot.id, items); return json(200, items) }
       // CK-1 · 마감만 바꾸기 — 날짜 또는 null(지우기)
-      if (sub === 'todo' && seg[4] === 'due' && m === 'POST') { const b = await body(); const due = b.due ? String(b.due) : null; if (due && !/^\d{4}-\d{2}-\d{2}$/.test(due)) return json(400, { error: '마감은 YYYY-MM-DD 로 주세요' }); const items = todoDue(bot.abs, Number(b.line), due); h.todoSent(bot.id, items); return json(200, items) }
-      if (sub === 'todo' && seg[4] === 'move' && m === 'POST') { const b = await body(); const items = todoMove(bot.abs, Number(b.line), b.before === null || b.before === undefined ? null : Number(b.before)); h.todoSent(bot.id, items); return json(200, items) }
-      if (sub === 'todo' && seg[4] === 'delete' && m === 'POST') { const b = await body(); const items = todoDelete(bot.abs, Number(b.line)); h.todoSent(bot.id, items); return json(200, items) }
+      if (sub === 'todo' && seg[4] === 'due' && m === 'POST') { const b = await body(); if (moved(b.line, b.was)) return stale(); const due = b.due ? String(b.due) : null; if (due && !/^\d{4}-\d{2}-\d{2}$/.test(due)) return json(400, { error: '마감은 YYYY-MM-DD 로 주세요' }); const items = todoDue(bot.abs, Number(b.line), due); h.todoSent(bot.id, items); return json(200, items) }
+      if (sub === 'todo' && seg[4] === 'move' && m === 'POST') { const b = await body(); if (moved(b.line, b.was) || (b.before !== null && b.before !== undefined && moved(b.before, b.beforeWas))) return stale(); const items = todoMove(bot.abs, Number(b.line), b.before === null || b.before === undefined ? null : Number(b.before)); h.todoSent(bot.id, items); return json(200, items) }
+      if (sub === 'todo' && seg[4] === 'delete' && m === 'POST') { const b = await body(); if (moved(b.line, b.was)) return stale(); const items = todoDelete(bot.abs, Number(b.line)); h.todoSent(bot.id, items); return json(200, items) }
       /*
        * 🔴 TP-3 · 할 일 세부 파일 — 사진 · 봇에게 맡길 프롬프트 · 지난 경위(`todo.assets/notes/ID.md`).
        *    줄 번호는 다른 손이 파일을 고치면 밀린다 — 제목을 같이 받아 맞을 때만 쓴다(토글과 같은 409).
@@ -1164,7 +1195,7 @@ export class Gateway {
       /** UN · `@` 로 인용할 문서 고르기 — 이 폴더 → 볼트 → 보관(docs/PRD.md §4.9). 이름 색인에서 찾는다(볼트를 매번 훑지 않는다) */
       if (sub === 'cite' && m === 'GET') {
         const all = await h.vaultDocs()
-        return json(200, rankCites(url.searchParams.get('q') ?? '', all, bot.rel, reg.rules.roles.archive).map((c) => ({ name: c.name, dir: c.dir, tier: c.tier, write: citeText(c.vrel, all) })))
+        return json(200, rankCites(url.searchParams.get('q') ?? '', all, bot.rel, reg.rules.roles.archive).map((c) => ({ name: c.name, dir: c.dir, tier: c.tier, write: citeText(c.vrel, all), vrel: c.vrel })))
       }
       if (sub === 'new' && m === 'POST') {
         const b = await body()

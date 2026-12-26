@@ -70,11 +70,12 @@ const ok = (m) => console.log('✓', m)
  * 왼쪽 목록 A안(2026-11-14) — 정렬 단추 셋(`.sortbar button`)이 단추 하나(`.lhead .sortb`) + 메뉴(`.menu.sortm`)가 됐다.
  * `scope` 는 맥 레일이면 `.side.left`, 폰 홈이면 `.mhome`. 메뉴는 뜬 직후 한 박자 뒤부터 누른다(여는 클릭이 바로 닫지 않게).
  */
-const sortBtn = (scope) => `${scope} .lhead .sortb`
+const sortBtn = (scope) => `${scope} ${scope === '.mhome' ? '.mfbar' : '.lhead'} .sortb`
 const sortOpen = async (page, scope) => { await page.click(sortBtn(scope)); await page.waitForSelector('.menu.sortm button', { timeout: 3000 }); await wait(250) }
 const sortPick = async (page, scope, k) => { await sortOpen(page, scope); await page.click(`.menu.sortm button[data-sort="${k}"]`); await page.waitForSelector('.menu.sortm', { state: 'detached', timeout: 3000 }) }
-/** 정렬 단추에 보이는 지금 값 — 단추 글자는 «정렬» + 값이다 */
-const sortNow = (page, scope) => page.evaluate((q) => (document.querySelector(q)?.textContent ?? '').replace(/^정렬/, '').trim(), sortBtn(scope))
+/** 정렬 단추의 지금 값 — 그림 단추라 이름표(«정렬 — 상태»)로 읽는다 (PL · 2026-12-26) */
+const foldN = async (page, scope) => { await sortOpen(page, scope); const t = await page.textContent('.menu.sortm .lf b').catch(() => ''); await page.keyboard.press('Escape'); await page.waitForSelector('.menu.sortm', { state: 'detached', timeout: 3000 }).catch(() => {}); return (/폴더 현황 · (\d+)개/.exec(t ?? '') ?? [])[1] ?? '' }
+const sortNow = (page, scope) => page.evaluate((q) => (document.querySelector(q)?.getAttribute('aria-label') ?? '').replace(/^정렬 — /, '').trim(), sortBtn(scope))
 /**
  * 세션 줄 (2026-11-13 Dave 카드) — 세션 목록은 오른쪽 패널의 «세션» 절이 아니라 채팅 머리줄 아래의 줄(`.sstrip`)이다.
  * 탭 수 = 줄에 선 탭 + «＋N» 에 가려진 탭(자동화 세션은 탭이 아니다). 줄이 없으면 -1.
@@ -1189,7 +1190,8 @@ try {
         await pg.goto(base + '/#bot=orch')
         await pg.waitForSelector('.sb-list .brg-row[data-peer="auto"]', { timeout: 10000 }).catch(() => fail('🔴 BQ-9: 레일에 «연결» 절의 상대 줄이 없다'))
         const order = await pg.evaluate(() => [...document.querySelectorAll('.sb-list .secl')].map((x) => x.textContent))
-        if (order[0] !== '볼트' || order[1] !== '연결') fail('🔴 BQ-9: «연결» 절이 관제 바로 아래가 아니다 · ' + JSON.stringify(order))
+        // PL · 지금 오케스트레이터를 보고 있어 그 줄은 위 «지금 폴더» 칸에 있다 — 아래 목록은 «연결» 부터 선다
+        if (order[0] !== '연결' || !(await pg.$('.curf .brow[data-id="orch"]'))) fail('🔴 BQ-9: «연결» 절이 관제 바로 아래가 아니다 · ' + JSON.stringify(order))
         if (await pg.$('.sb-list .brow[data-peer]')) fail('BQ-9: 상대 줄이 봇 줄(.brow)로 그려졌다 — 끌어 놓기·정렬 검사가 센다')
         await pg.click('.brg-row[data-peer="auto"]')
         await pg.waitForSelector('.brg-thread[data-peer="auto"] .brg-letter', { timeout: 8000 }).catch(() => fail('🔴 BQ-9: 상대를 눌렀는데 가운데에 편지 스레드가 안 열렸다'))
@@ -1218,7 +1220,7 @@ try {
         await pg.waitForFunction(() => [...document.querySelectorAll('.brg-letter.out')].some((e) => e.textContent.includes('화면에서 쓴 편지')), null, { timeout: 5000 }).catch(() => fail('BQ-9: 보낸 편지가 스레드에 안 나타났다'))
         await pg.screenshot({ path: 'test/tmp/bridge-thread.png' }).catch(() => {})
         // 봇을 누르면 스레드에서 나온다
-        await pg.click('.sb-list .brow[data-id="orch"]')
+        await pg.click('.side.left .brow[data-id="orch"]')
         await pg.waitForSelector('.brg-thread', { state: 'detached', timeout: 3000 }).catch(() => fail('BQ-9: 봇을 눌렀는데 스레드가 안 닫혔다'))
         // 설정 › 연결 — 마법사 세 단계
         await pg.click('.side.left .numrow .t-set')   // 왼쪽 목록 A안(2026-11-14) — 레일의 «설정» 줄(`.nav`)은 숫자 줄의 `.t-set` 칸이 됐다
@@ -1493,8 +1495,16 @@ try {
   let st2 = await api('/state'); if (!st2.hostName || !st2.device?.main) fail('names default ' + JSON.stringify({ h: st2.hostName, d: st2.device }))
   await api('/names', { hostName: '서재 미니' }); st2 = await api('/state'); if (st2.hostName !== '서재 미니' || st2.device.name !== '서재 미니') fail('names set'); await api('/names', { hostName: '' }); ok('host name default → set → reset')
   // 할 일 편집 · 삭제
-  let td2 = await api(`/bots/${bot.id}/todo/edit`, { line: todo[1].line, title: '알파 동결 문서 v2', desc: '내일' }); const ed = td2.find((t) => t.line === todo[1].line); if (!ed || ed.title !== '알파 동결 문서 v2' || ed.desc !== '내일') fail('todo edit ' + JSON.stringify(td2))
-  td2 = await api(`/bots/${bot.id}/todo/delete`, { line: todo[1].line }); if (td2.some((t) => t.title === '알파 동결 문서 v2')) fail('todo delete'); ok('todo edit · delete')
+// 줄은 이름으로 고른다 — «둘째 줄» 로 고르면 새 할 일이 서는 자리가 바뀔 때 다른 검사가 쓰는 줄을 지운다
+  const tdA = todo.find((t) => t.title === '알파 동결 문서')
+  let td2 = await api(`/bots/${bot.id}/todo/edit`, { line: tdA.line, was: tdA.title, title: '알파 동결 문서 v2', desc: '내일' }); const ed = td2.find((t) => t.line === tdA.line); if (!ed || ed.title !== '알파 동결 문서 v2' || ed.desc !== '내일') fail('todo edit ' + JSON.stringify(td2))
+  // 🔴 줄이 밀린 요청은 거절한다 — 화면이 본 이름과 그 줄의 이름이 다르면 아무것도 안 바꾼다
+  { const f = join(root, '3. Area/제품_Rondo/todo.md'), before = readFileSync(f, 'utf8')
+    for (const [op, b] of [['edit', { title: 'x', desc: '' }], ['due', { due: '2026-12-31' }], ['accept', {}], ['toggle', { done: true }], ['move', { before: null }], ['delete', {}]]) {
+      const r = await fetch(`${base}/api/bots/${bot.id}/todo/${op}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ line: ed.line, was: '알파 동결 문서', ...b }) })
+      if (r.status !== 409 || readFileSync(f, 'utf8') !== before) fail(`🔴 이름이 다른 줄을 ${op} 했다 · ${r.status}`)
+    } }
+  td2 = await api(`/bots/${bot.id}/todo/delete`, { line: ed.line, was: ed.title }); if (td2.some((t) => t.title === '알파 동결 문서 v2')) fail('todo delete'); ok('todo edit · delete')
   // 할 일 2.0 — 절(section) 파싱 · 끌어서 이동 · 체크하면 완료 절로 내려간다
   {
     // 앞 단계에서 지웠을 수 있으니 그 절에 두 줄을 확보한다 (새 할 일은 절 안 마지막에 붙는다)
@@ -1660,7 +1670,7 @@ try {
         // 버전 칩을 누르면 확인 — 브라우저 화면에선 안내 토스트
         await pg.click('.sb-foot .bd.upd'); await wait(200); const vt = await pg.textContent('.toast'); if (!/업데이트/.test(vt ?? '')) fail('ui version chip toast: ' + vt)
         // 레일 순서 — 섹션은 관제 → 2 → 3 → 4, 행은 마감일 오름차순(폴더명 날짜 · 연·월은 그 기간 끝날 · 날짜 없으면 뒤에 이름순), 활동으로 자리가 안 바뀐다
-        const order = await pg.evaluate(() => Array.from(document.querySelectorAll('.sb-list > div')).map((sec) => ({ s: sec.querySelector('.secl')?.textContent, n: Array.from(sec.querySelectorAll('.brow .n .bname')).map((e) => e.getAttribute('title')) })))
+        const order = await pg.evaluate(() => Array.from(document.querySelectorAll('.sb-list > div')).map((sec) => ({ s: sec.querySelector('.secl')?.textContent, n: Array.from(sec.querySelectorAll('.brow .n .bname')).map((e) => e.getAttribute('title')) })).filter((o) => o.n.length))
         const secNames = order.map((o) => o.s); const sorted = [...secNames].sort((a, b) => (a === '볼트' ? -1 : b === '볼트' ? 1 : a.localeCompare(b, 'ko', { numeric: true })))
         if (JSON.stringify(secNames) !== JSON.stringify(sorted)) fail('ui section order ' + secNames.join(' | '))
         const dueKey = (n) => { const m = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?_./.exec(n ?? ''); if (!m) return null; const y = +m[1], mo = m[2] ? +m[2] : 12, d = m[3] ? +m[3] : new Date(y, mo, 0).getDate(); return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}` }
@@ -1678,7 +1688,7 @@ try {
          *    오른쪽 날짜 칩». 정렬·rel 은 폴더명 그대로(위 정렬 검사가 title 속성 = 폴더명으로 재는 이유).
          */
         {
-          const rowOf = (folder) => pg.evaluate((f) => { const r = [...document.querySelectorAll('.sb-list .brow')].find((x) => x.querySelector('.bname')?.getAttribute('title') === f); if (!r) return null
+          const rowOf = (folder) => pg.evaluate((f) => { const r = [...document.querySelectorAll('.side.left .brow')].find((x) => x.querySelector('.bname')?.getAttribute('title') === f); if (!r) return null
             const dn = r.querySelector('.dn'), due = r.querySelector('.due'); const rr = r.getBoundingClientRect(), dr = due?.getBoundingClientRect()
             return { dn: dn?.textContent, tag: r.querySelector('.tag')?.textContent ?? null, due: due?.textContent ?? null, cls: due?.className ?? '', time: !!r.querySelector('time'), cut: dn ? dn.scrollWidth > dn.clientWidth + 1 : false, dueIn: dr ? dr.width > 0 && dr.right <= rr.right + 1 : null } }, folder)
           const now = new Date(); const pad = (n) => String(n).padStart(2, '0'); const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
@@ -3597,7 +3607,7 @@ try {
           ok('CL ⎋ 멈추기 — 입력줄 단추 하나(대기 +1) · 진행 줄 옆 [멈추기] · 대기 붙잡기 · 멈춘 자리 줄 · [이어 보내기] · 고쳐 다시 = 되감기(B · 이전 시도) · ⌥⏎ 멈추고 바로 보내기')
         }
         // 레일 행 호버 → 상세 카드(경로 · 상태 · 세션) · 떠나면 사라진다
-        await pg.hover('.brow'); await wait(600); const hc = await pg.textContent('.hcard'); if (!hc || !/세션|메시지를 보내면|🤝 소통/.test(hc) || !/할 일/.test(hc)) fail('ui hover card: ' + hc)   // ⚠ 2026-10-02 · 오케스트레이터는 세션이 «🤝 소통» 하나뿐일 수 있다(«세션 N» 줄이 안 선다)
+        await pg.hover('.side.left .brow[data-id="orch"]'); await wait(600); const hc = await pg.textContent('.hcard'); if (!hc || !/세션|메시지를 보내면|🤝 소통/.test(hc) || !/할 일/.test(hc)) fail('ui hover card: ' + hc)   // ⚠ 2026-10-02 · 오케스트레이터는 세션이 «🤝 소통» 하나뿐일 수 있다(«세션 N» 줄이 안 선다)
         await pg.mouse.move(700, 300); await wait(200); if (await pg.$('.hcard')) fail('ui hover card stuck')
         /**
          * 🔴 **검색 ⌘K** (2026-10-02 Dave · 시안 A) — 왼쪽 메뉴 맨 위 · 폴더봇이 먼저, 고른 봇 아래에 그 봇의 세션 · ⏎ 로 들어간다.
@@ -3605,7 +3615,7 @@ try {
          */
         {
           const navs = await pg.$$eval('.col.side.left .nav > span:nth-child(2)', (r) => r.map((x) => x.textContent))
-          if (navs[0] !== '오늘' || navs[1] !== '할 일' || navs[2] !== '찾기' || navs.includes('알림') || navs.includes('세션 정리')) fail('🔴 메뉴: «오늘»·«할 일»·검색이 맨 위가 아니거나 «알림»·«세션 정리» 줄이 남았다(CJ — 네 칸이 흡수) ' + JSON.stringify(navs))
+          if (navs[0] !== '플래너' || navs[1] !== '찾기' || navs.length !== 2 || navs.includes('알림') || navs.includes('세션 정리')) fail('🔴 메뉴: «플래너»·검색이 맨 위가 아니거나 «알림»·«세션 정리» 줄이 남았다(CJ — 네 칸이 흡수) ' + JSON.stringify(navs))
           const back = await pg.evaluate(() => location.hash)
           await pg.keyboard.press('Meta+k'); await pg.waitForSelector('.modal.srch', { timeout: 3000 }).catch(() => {})
           if (!(await pg.$('.modal.srch'))) fail('🔴 검색: ⌘K 로 안 열린다')
@@ -3852,7 +3862,7 @@ try {
           ok('세션 창 좁은 화면 — 390·600·1440px 에서 옆 넘침 0 · 폰은 줄마다 카드(폴더·종류·시각 / 이름 / 상태) · 닫기·지우기 화면 안·오른쪽 끝 · 모두 고르기')
         }
         // 폴더 선택 = 트리: 1단계 폴더가 뜨고 활성 폴더는 펼쳐져 있다 · Resources 를 펼치면 하위가 보인다
-        await pg.click('.col.side.left .nav:has-text("폴더 선택")'); await pg.waitForSelector('.pk [data-rel]', { timeout: 5000 }); await wait(500)
+        await pg.click('.side.left .lhead .ladd'); await pg.waitForSelector('.pk [data-rel]', { timeout: 5000 }); await wait(500)
         const top = await pg.$$eval('.pk [data-rel]', (r) => r.map((x) => x.getAttribute('data-rel'))); if (!top.includes('4. Resources') || !top.includes('3. Area/제품_Rondo')) fail('ui picker tree: ' + top.join(','))
         await pg.click('.pk [data-rel="4. Resources"] .cv'); await wait(500); const top2 = await pg.$$eval('.pk [data-rel]', (r) => r.map((x) => x.getAttribute('data-rel'))); if (!top2.includes('4. Resources/2026_브랜딩-DAVE')) fail('ui picker expand: ' + top2.join(','))
         const ft = await pg.evaluate(() => { const f = document.querySelector('.pk .modal-f'); return f.getBoundingClientRect().height }); if (ft > 70) fail('ui picker footer wraps ' + ft)
@@ -3878,8 +3888,8 @@ try {
           await kp.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
           let askedAt = 0, release; const held = new Promise((r) => { release = r })
           await kp.route('**/api/bots/orch/dirs*', async (rt) => { askedAt ||= Date.now(); await held; await rt.continue() })
-          await kp.goto(base + `/#bot=${bot.id}`); await kp.waitForSelector('.col.side.left .nav:has-text("폴더 선택")', { timeout: 8000 })
-          await kp.click('.col.side.left .nav:has-text("폴더 선택")'); await kp.waitForSelector('.pk .search input', { timeout: 5000 }); await wait(300)
+          await kp.goto(base + `/#bot=${bot.id}`); await kp.waitForSelector('.side.left .lhead .ladd', { timeout: 8000 })
+          await kp.click('.side.left .lhead .ladd'); await kp.waitForSelector('.pk .search input', { timeout: 5000 }); await wait(300)
           const typedAt = Date.now()
           await kp.fill('.pk .search input', '트레바리'); await wait(500)
           if (!askedAt || askedAt > typedAt) fail('CD: 폴더 색인을 글자를 친 뒤에야 요청했다 (창을 열 때 받아야 한다)')
@@ -3896,7 +3906,7 @@ try {
           // 두 번째로 열 때는 기다리지 않는다 — 지난 색인을 바로 쓴다
           await kp.click('.pk .modal-h .ib'); await wait(200)
           await kp.route('**/api/bots/orch/dirs*', async (rt) => { await wait(3000); await rt.continue().catch(() => {}) })
-          await kp.click('.col.side.left .nav:has-text("폴더 선택")'); await kp.waitForSelector('.pk .search input', { timeout: 5000 })
+          await kp.click('.side.left .lhead .ladd'); await kp.waitForSelector('.pk .search input', { timeout: 5000 })
           await kp.fill('.pk .search input', '트레바리'); await wait(300)
           if (!(await rels()).includes('5. Archive/2025-04_트레바리-북클럽')) fail('CD: 두 번째 열 때 지난 색인을 안 쓰고 다시 기다렸다')
           await kp.close()
@@ -4841,8 +4851,9 @@ try {
             // 왼쪽 목록 A안(2026-11-14) — 네 칸(`.sbtiles .mcards`)은 봇 목록 아래 숫자 줄(`.numrow .ncell`)이 됐고, «폴더봇» 칸은 목록 머리의 «폴더 N»(`.lhead .lf`)이 됐다.
             //    상황판 띠는 «내 답을 기다림» 띠(`.side.left .wband`)만 남았고, 판 상태 글(«아직 메인 판 없음» 등)은 목록 아래 상황판 한 줄(`.cx-line .s`)이 말한다
             const labels = await pg.$$eval('.side.left .numrow .ncell .l', (r) => r.map((x) => x.textContent ?? ''))
-            for (const want of ['세션', '알림', '할 일']) if (!labels.some((l) => l.includes(want))) fail(`레일 숫자 줄: «${want}» 칸이 없다 · ` + JSON.stringify(labels))
-            { const lf = (await pg.textContent('.side.left .lhead .lf').catch(() => null)) ?? ''; if (!/폴더\s*\d+/.test(lf)) fail('레일 목록 머리: «폴더 N» 이 없다 · ' + JSON.stringify(lf)) }
+            for (const want of ['세션', '알림', '루틴']) if (!labels.some((l) => l.includes(want))) fail(`레일 숫자 줄: «${want}» 칸이 없다 · ` + JSON.stringify(labels))
+            if (labels.some((l) => l.includes('할 일'))) fail('PL: «할 일» 칸이 남았다 — 맨 위 «플래너» 와 같은 입구가 둘이다 · ' + JSON.stringify(labels))
+            if (!(await foldN(pg, '.side.left'))) fail('레일 정렬 메뉴: «폴더 현황 · N개» 가 없다')
             const dnR = (await api('/bots')).find((b) => b.id === bot.id)?.displayName ?? '제품_Rondo'
             const rowOf = (sid) => pg.evaluate((sid) => { const r = document.querySelector(`.side.left .wband .cx-it[data-kind="waiting"][data-sid="${sid}"]`); return r ? { f: r.querySelector('.cx-f')?.textContent ?? '', acts: [...r.querySelectorAll('.cx-a .btn')].map((b) => b.textContent ?? ''), line: document.querySelector('.side.left .cx-line .s')?.textContent ?? '' } : null }, sid)
             const waitRow = async (sid) => { for (let i = 0; i < 60; i++) { const r = await rowOf(sid); if (r) return r; await wait(250) } return null }
@@ -4917,28 +4928,23 @@ try {
            *    레일 «알림»·«세션 정리» 줄은 칸이 흡수했다.
            */
           {
-            const p2 = (n) => String(n).padStart(2, '0'), ymdL = (d) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`
-            const dueEndT = (d) => !d || d.precision === 'none' || !d.date ? null : d.precision === 'day' ? d.date.slice(0, 10) : d.precision === 'month' ? (() => { const [y, m] = d.date.split('-').map(Number); return `${y}-${p2(m)}-${p2(new Date(y, m, 0).getDate())}` })() : `${d.date.slice(0, 4)}-12-31`
-            const keyT = (b) => { const f = dueEndT(b.due), t = b.todoDue ?? null; return f === null ? t : t === null ? f : t < f ? t : f }
             const want = async () => {
               // 왼쪽 목록 A안(2026-11-14) — 뜻이 바뀐 숫자: 세션 = **안 읽은 채팅 세션 수**(종전: 모든 세션 수) · 루틴 = **문제 수**(실패 · 놓침 · 모름 — 종전 루틴 줄의 수는 재지 않았다).
-              //    알림(읽지 않은 수) · 할 일(마감 7일 안 폴더의 열린 수) · 폴더 수는 그대로다. 판정은 `test/left-rail.mjs` 의 `hostNums` 와 같다
+              //    알림(읽지 않은 수) · 폴더 수는 그대로다. 할 일 칸은 플래너로 합쳤다(PL). 판정은 `test/left-rail.mjs` 의 `hostNums` 와 같다
               const bots = await api('/bots'); let sess = 0
               for (const b of bots) for (const x of await api(`/bots/${b.id}/sessions`)) if (!(!x.adopted && (x.comm || x.exComm || x.channel || x.exChannel || x.routine || x.delegated)) && (x.lastReplyAt ?? 0) > (x.readAt ?? 0)) sess++
-              const now = new Date(); const edge = ymdL(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7))
-              const todos = await api('/todos')
-              const wk = todos.rows.filter((r) => { const b = bots.find((x) => x.id === r.botId); const k = b && keyT(b); return r.open > 0 && k && k <= edge }).reduce((a, r) => a + r.open, 0)
               const rt = await api('/routines/overview')
-              return { fold: String(bots.filter((b) => !b.orchestrator).length), sess: String(sess), note: String((await api('/notifications')).filter((n) => !n.read).length), todo: String(wk), rt: String(rt.counts.fail + rt.counts.missed + rt.counts.unknown), all: todos.open }
+              return { fold: String(bots.filter((b) => !b.orchestrator).length), sess: String(sess), note: String((await api('/notifications')).filter((n) => !n.read).length), rt: String(rt.counts.fail + rt.counts.missed + rt.counts.unknown) }
             }
             // 칸의 숫자는 `.ncell .v b` 다. 🔴 0 이면 `b` 가 없고 그림(`.v svg`)만 선다 — 그때만 '0' 으로 읽는다(숫자도 그림도 없으면 '' 이라 호스트의 0 과도 안 맞는다)
-            const got = () => pg.evaluate(() => ({
+            const fold = await foldN(pg, '.side.left')
+            const got = () => pg.evaluate((fold) => ({
               ...Object.fromEntries([...document.querySelectorAll('.side.left .numrow .ncell')].map((b) => [(b.className.match(/t-(\w+)/) ?? [])[1], b.querySelector('.v b')?.textContent ?? (b.querySelector('.v svg') ? '0' : '')])),
-              fold: document.querySelector('.side.left .lhead .lf b')?.textContent ?? ''
-            }))
-            const sameN = (g, w) => g.fold === w.fold && g.sess === w.sess && g.note === w.note && g.todo === w.todo && g.rt === w.rt
+              fold
+            }), fold)
+            const sameN = (g, w) => g.fold === w.fold && g.sess === w.sess && g.note === w.note && g.rt === w.rt
             // 앞 검사들이 API 로 바로 읽음 처리·세션 지우기를 해서 화면 저장소가 호스트보다 뒤처져 있다 — 새로 받은 판끼리 견준다
-            await pg.reload(); await pg.waitForSelector('.side.left .numrow .t-todo', { timeout: 8000 }); await wait(800)
+            await pg.reload(); await pg.waitForSelector('.side.left .numrow .t-sess', { timeout: 8000 }); await wait(800)
             let w = null, g = null
             for (let i = 0; i < 30; i++) { w = await want(); g = await got(); if (sameN(g, w)) break; await wait(300) }
             if (!sameN(g, w)) fail('🔴 CJ 숫자 줄: 칸 숫자가 호스트와 다르다 · ' + JSON.stringify({ got: g, want: w }))
@@ -4952,31 +4958,30 @@ try {
               const r409 = await fetch(base + '/api/bots/' + bot.id + '/todo/toggle', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ line: l0.line, done: true, title: '다른 줄' }) })
               if (r409.status !== 409 || (await api(`/bots/${bot.id}/todo`)).find((t) => t.title === '보드 검사용 줄')?.done) fail('🔴 CJ 보드: 제목이 다른데 그 줄 번호를 끝냈다 · ' + r409.status)
             }
-            // TS · 칸을 누르면 «할 일» 화면(2026-12-25 · 옛 보드 창 자리). 화면의 나머지는 `test/tasks.mjs`
+            // PL · 맨 위 «플래너» 가 모든 할 일의 화면이다(2026-12-26 · «할 일» 화면과 «오늘» 이 합쳐졌다). 화면의 나머지는 `test/tasks.mjs`
             const backB = await pg.evaluate(() => location.hash)
-            await pg.click('.side.left .numrow .t-todo'); const t0T = Date.now(); await pg.waitForSelector('.tk-rail .tk-nav[data-list=today]', { timeout: 6000 }).catch(() => {}); console.log('  · 할 일 화면이 서기까지', Date.now() - t0T, 'ms')
-            if (!(await pg.$('.tk-rail .tk-nav[data-list=today]'))) fail('🔴 TS: 할 일 칸을 눌렀는데 «할 일» 화면(왼쪽 목록)이 안 선다 · ' + await pg.evaluate(() => location.hash))
-            await pg.fill('.tk-rail .tk-find input', '보드 검사용'); let hitT = []; for (let i = 0; i < 30; i++) { hitT = await pg.$$eval('.tk-row .n', (r) => r.map((x) => x.textContent)); if (hitT.length === 1 && hitT[0] === '보드 검사용 줄') break; await wait(200) }
-            if (hitT.length !== 1 || hitT[0] !== '보드 검사용 줄') fail('TS: 찾기가 그 줄 하나만 남기지 않는다 · ' + JSON.stringify(hitT))
-            await pg.click('.tk-row .chk')
+            await pg.click('.side.left .td-top .nav >> nth=0'); await pg.waitForSelector('.planner .pl-v', { timeout: 6000 }).catch(() => fail('🔴 PL: 맨 위 «플래너» 를 눌렀는데 플래너가 안 선다'))
+            await pg.click('.pl-v button:has-text("계획")'); const rowT = pg.locator('.pl-row', { hasText: '보드 검사용 줄' }); await rowT.waitFor({ timeout: 6000 }).catch(() => fail('🔴 PL: 계획에 그 폴더의 할 일이 없다'))
+            if (!(await pg.$(`.side.left .curf .brow[data-id="${bot.id}"]`))) fail('🔴 PL: 플래너를 보는 동안 지금 폴더가 왼쪽 위에서 사라졌다')
+            await rowT.locator('.chk').click()
             let doneT = false
             for (let i = 0; i < 20; i++) { doneT = (await api(`/bots/${bot.id}/todo`)).some((t) => t.title === '보드 검사용 줄' && t.done); if (doneT) break; await wait(200) }
-            if (!doneT) fail('🔴 TS: 체크박스를 눌렀는데 todo.md 에서 안 끝났다')
+            if (!doneT) fail('🔴 PL: 체크박스를 눌렀는데 todo.md 에서 안 끝났다')
             const lineT = (await api(`/bots/${bot.id}/todo`)).find((t) => t.title === '보드 검사용 줄'); if (lineT) await api(`/bots/${bot.id}/todo/delete`, { line: lineT.line })
-            await pg.fill('.tk-rail .tk-find input', ''); await pg.click(`.tk-rail .tk-nav[data-list="${bot.id}"]`); await pg.waitForSelector('.tk-sub', { timeout: 4000 }); await pg.click('.tk-sub .btn:has-text("봇에게 가기")'); await wait(600)
-            const hB = await pg.evaluate(() => { const h = new URLSearchParams(location.hash.slice(1)); return h.get('todo') ? 'todo' : h.get('bot') })
-            if (hB !== bot.id) fail('TS: [봇에게 가기] 를 눌렀는데 그 폴더로 안 갔다 · ' + JSON.stringify(hB))
-            await pg.evaluate((x) => { location.hash = x }, backB); await pg.waitForSelector('.side.left .lhead .lf', { timeout: 4000 }); await wait(400)
+            await pg.click(`.side.left .curf .brow[data-id="${bot.id}"]`); await wait(600)
+            const hB = await pg.evaluate(() => (document.querySelector('.planner') ? 'planner' : new URLSearchParams(location.hash.slice(1)).get('bot')))
+            if (hB !== bot.id) fail('PL: 지금 폴더를 눌렀는데 그 폴더로 안 돌아갔다 · ' + JSON.stringify(hB))
+            await pg.evaluate((x) => { location.hash = x }, backB); await wait(400)
             // 폴더봇 칸 → 현황 시트 — 폴더 수만큼 줄(오래 쉼은 접혀 있어 묶음 머리의 수로 센다) · 줄을 누르면 그 대화
-            await pg.click('.side.left .lhead .lf'); await pg.waitForSelector('.modal.fsheet', { timeout: 4000 }).catch(() => {})   // 왼쪽 목록 A안(2026-11-14) — 폴더봇 칸(`.t-fold`) → 목록 머리의 «폴더 N»
-            if (!(await pg.$('.modal.fsheet'))) fail('🔴 CJ: 목록 머리의 «폴더 N» 을 눌렀는데 현황 시트가 안 열린다')
+            await sortOpen(pg, '.side.left'); await pg.click('.menu.sortm .lf'); await pg.waitForSelector('.modal.fsheet', { timeout: 4000 }).catch(() => {})   // PL(2026-12-26) — 목록 머리의 «폴더 N» → 정렬 메뉴의 «폴더 현황»
+            if (!(await pg.$('.modal.fsheet'))) fail('🔴 CJ: 정렬 메뉴의 «폴더 현황» 을 눌렀는데 현황 시트가 안 열린다')
             const sumG = await pg.$$eval('.modal.fsheet .gh .c', (r) => r.reduce((a, x) => a + Number(x.textContent), 0))
             if (String(sumG) !== w.fold) fail('CJ 현황 시트: 묶음 수의 합이 폴더봇 수와 다르다 · ' + JSON.stringify([sumG, w.fold]))
             if (await pg.$('.modal.fsheet .act, .modal.fsheet [aria-label="중단"]')) fail('CJ 현황 시트: [중단] 은 두지 않기로 했다(결정 ②)')
             await pg.keyboard.press('Escape'); await wait(200)
             if (await pg.$('.modal.fsheet')) fail('CJ 현황 시트: ⎋ 로 안 닫힌다')
             await (await pg.$('.sbtiles')).screenshot({ path: 'test/tmp/cj-tiles-rail.png' })
-            ok('CJ 숫자 줄 — 숫자가 호스트와 같다(세션 = 안 읽은 채팅 세션 · 알림 = 안 읽은 알림 · 할 일 = 마감 7일 안 · 루틴 = 문제 수 · 0 이면 그림만) · 레일 «알림»·«세션 정리» 줄 없음 · «할 일» 화면에서 찾기·체크박스·폴더로 · 현황 시트')
+            ok('CJ 숫자 줄 — 숫자가 호스트와 같다(세션 = 안 읽은 채팅 세션 · 알림 = 안 읽은 알림 · 루틴 = 문제 수 · 0 이면 그림만) · 레일 «알림»·«세션 정리» 줄 없음 · 플래너에서 체크박스 · 지금 폴더로 돌아가기 · 현황 시트')
           }
           /**
            * 🔴 **모델 목록 — 첫 목록은 짧게, 「더 많은 모델」에 옛 판** (2026-09-15 Dave 스크린샷).
@@ -5838,7 +5843,7 @@ try {
           for (let i = 0; i < 30 && (await pg.$('.toast')); i++) await wait(400)   // 10초 토스트가 뒤 검사의 화면을 가리지 않게
         }
         await pg.click(`.sstrip > .stab:has(.n:text-is("${keep}"))`); await wait(1000)
-        await pg.click('.col.side.left .nav:has-text("폴더 선택")'); await pg.waitForSelector('.pk [data-rel]', { timeout: 5000 }); await wait(300)
+        await pg.click('.side.left .lhead .ladd'); await pg.waitForSelector('.pk [data-rel]', { timeout: 5000 }); await wait(300)
 
         // 🔴 **라이트 테마에서 글자가 배경에 묻히지 않는다** (2026-09-13 Dave: «여기서 시작 이 안 보여»)
         //    `color:#111` 처럼 박아 두면 --w 가 #111 인 라이트에서 배경과 글자가 같은 색이 된다.
@@ -6188,7 +6193,7 @@ try {
          */
         {
           const secsOf = () => pg.evaluate(() => [...document.querySelectorAll('.sb-list .secl')].map((e) => e.textContent))
-          const namesOf = () => pg.evaluate(() => [...document.querySelectorAll('.sb-list .brow .n')].map((e) => e.textContent))
+          const namesOf = () => pg.evaluate(() => [...document.querySelectorAll('.side.left .brow .n')].map((e) => e.textContent))
           const before = await secsOf()
           // 왼쪽 목록 A안(2026-11-14) — 정렬 갈래 막대(`.sortbar`)는 목록 머리의 정렬 단추 하나(`.lhead .sortb`) + 메뉴가 됐다. 고르기는 `sortPick` 이 한다
           if (!(await pg.$(sortBtn('.side.left')))) fail('레일: 목록 머리에 정렬 단추가 없다')
@@ -6234,13 +6239,13 @@ try {
               if (sortOn !== '사용자') fail('A: 재정렬이 왔는데 정렬이 «사용자»(구 «직접») 로 안 바뀌었다 · ' + sortOn)
               const shown = await pg.evaluate(() => [...document.querySelectorAll('.sb-list .brow')].map((e) => e.dataset.id || e.getAttribute('data-id')).filter(Boolean))
               // 레일은 섹션(PARA)을 지키므로 **섹션 안의 상대 차례**만 본다
-              for (const sec of new Set(got.map((b) => b.section))) { const inSec = (id) => got.find((b) => b.id === id)?.section === sec; if (JSON.stringify(shown.filter(inSec)) !== JSON.stringify(want.filter(inSec))) fail('A: 레일이 새 차례를 안 그린다 · ' + sec + ' ' + JSON.stringify({ shown: shown.filter(inSec), want: want.filter(inSec) })) }
+              for (const sec of new Set(got.map((b) => b.section))) { const inSec = (id) => shown.includes(id) && got.find((b) => b.id === id)?.section === sec; if (JSON.stringify(shown.filter(inSec)) !== JSON.stringify(want.filter(inSec))) fail('A: 레일이 새 차례를 안 그린다 · ' + sec + ' ' + JSON.stringify({ shown: shown.filter(inSec), want: want.filter(inSec) })) }
               // ⑤ 끌어 놓은 봇의 메뉴에만 «순서 고정 해제»
-              await pg.evaluate((id) => { const el = document.querySelector(`.sb-list .brow[data-id="${id}"]`); el?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 60, clientY: 200 })) }, ids[1]); await wait(200)
+              await pg.evaluate((id) => { const el = document.querySelector(`.side.left .brow[data-id="${id}"]`); el?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 60, clientY: 200 })) }, ids[1]); await wait(200)
               if (!(await pg.$('.menu.ctx button.unfix'))) fail('A: 끌어 놓은 봇 메뉴에 «순서 고정 해제» 가 없다')
               await pg.click('.menu.ctx button.unfix'); await wait(400)
               if ((await api('/bots')).find((b) => b.id === ids[1]).orderedBy) fail('A: 고정 해제가 안 됐다')
-              await pg.evaluate((id) => { const el = document.querySelector(`.sb-list .brow[data-id="${id}"]`); el?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 60, clientY: 200 })) }, ids[0]); await wait(200)
+              await pg.evaluate((id) => { const el = document.querySelector(`.side.left .brow[data-id="${id}"]`); el?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 60, clientY: 200 })) }, ids[0]); await wait(200)
               if (await pg.$('.menu.ctx button.unfix')) fail('A: 도구가 놓은 봇에 «순서 고정 해제» 가 떴다')
               await pg.keyboard.press('Escape'); await wait(100)
               const r2 = await call({ restore: true }); if (r2.isError) fail('A: restore ' + r2.content[0].text)
@@ -6260,8 +6265,8 @@ try {
         {
           // ⚠ 첫 줄은 **관제(오케스트레이터)** 다 — 그 줄에는 지우기·은퇴가 없다(있으면 볼트를 지운다)
           // ⚠ 레일 맨 위 상황판 띠(2026-11-01)가 줄을 아래로 민다 — 먼저 보이는 자리로 굴려 둔다(우클릭 중 스크롤이 메뉴를 닫는다)
-          await pg.locator('.sb-list .brow:has-text("제품_Rondo")').scrollIntoViewIfNeeded(); await wait(300)
-          await pg.click('.sb-list .brow:has-text("제품_Rondo")', { button: 'right' }); await wait(300)
+          await pg.locator('.side.left .brow:has-text("제품_Rondo")').scrollIntoViewIfNeeded(); await wait(300)
+          await pg.click('.side.left .brow:has-text("제품_Rondo")', { button: 'right' }); await wait(300)
           const mtx = await pg.textContent('.menu.ctx')
           if (!/목록에서 빼기/.test(mtx ?? '')) fail('레일 우클릭: 지우기 항목이 없다 · ' + mtx)
           if (/폴더 삭제/.test(mtx ?? '')) fail('레일 우클릭: 폴더를 지우는 항목이 되살아났다 · ' + mtx)
@@ -6282,7 +6287,7 @@ try {
            */
           {
             const before = (await api('/bots')).find((b) => b.id === bot.id).color
-            await pg.click('.sb-list .brow:has-text("제품_Rondo")', { button: 'right' }); await wait(300)
+            await pg.click('.side.left .brow:has-text("제품_Rondo")', { button: 'right' }); await wait(300)
             await pg.click('.menu.ctx button:has-text("색 바꾸기")'); await pg.waitForSelector('.colsheet', { timeout: 3000 })
             const sh = await pg.evaluate(() => ({ n: document.querySelectorAll('.colsheet .cgrid .csw').length, lock: document.querySelector('.colsheet .clock')?.textContent ?? '', on: document.querySelector('.colsheet .csw.on')?.getAttribute('title') }))
             if (sh.n !== 12 || !/오케스트레이터 전용/.test(sh.lock)) fail('🔴 CN: 색 시트 — 12색 판과 잠긴 주황이 아니다 ' + JSON.stringify(sh))
@@ -6303,23 +6308,24 @@ try {
            *    고정은 볼트에 남는다 — 맥에서 고정한 것이 폰에서도 맨 위여야 한다.
            */
           {
-            await pg.click('.sb-list .brow:has-text("제품_Rondo")', { button: 'right' }); await wait(300)
+            await pg.click('.side.left .brow:has-text("제품_Rondo")', { button: 'right' }); await wait(300)
             const m1 = await pg.textContent('.menu.ctx')
             if (!/맨 위에 고정/.test(m1 ?? '')) fail('고정: 우클릭 메뉴에 «맨 위에 고정» 이 없다 · ' + m1)
             await pg.keyboard.press('Escape'); await wait(200)
-            await api('/bots/pin', { id: bot.id, on: true })
+            const pinB = (await api('/bots')).find((b) => !b.orchestrator && b.id !== bot.id)   // PL · 지금 폴더는 늘 위에 따로 서므로, «고정» 칸은 다른 폴더로 잰다
+            await api('/bots/pin', { id: bot.id, on: true }); await api('/bots/pin', { id: pinB.id, on: true })
             await wait(600)
             const secs = await pg.$$eval('.sb-list > div .secl', (r) => r.map((x) => x.textContent ?? ''))
             if (secs[0] !== '볼트' || secs[1] !== '고정') fail('고정: 「고정」 칸이 관제 바로 아래에 없다 · ' + JSON.stringify(secs))
             const inPin = await pg.evaluate(() => { const sec = [...document.querySelectorAll('.sb-list > div')].find((d) => d.querySelector('.secl')?.textContent === '고정'); return sec ? [...sec.querySelectorAll('.brow .n')].map((x) => x.textContent ?? '') : [] })
-            if (!inPin.some((n) => /제품_Rondo/.test(n))) fail('고정: 고정한 봇이 「고정」 칸에 없다 · ' + JSON.stringify(inPin))
+            if (inPin.length !== 1 || !inPin[0].includes(pinB.displayName || pinB.name)) fail('고정: 고정한 봇이 「고정」 칸에 없다 · ' + JSON.stringify(inPin))
             if (!(await api('/bots')).find((b) => b.id === bot.id)?.pinned) fail('고정: 호스트에 안 남았다')
             // 상한 — 셋을 넘기면 거절
-            const others = (await api('/bots')).filter((b) => !b.orchestrator && b.id !== bot.id).slice(0, 3)
-            for (const b of others.slice(0, 2)) await api('/bots/pin', { id: b.id, on: true })
+            const others = (await api('/bots')).filter((b) => !b.orchestrator && b.id !== bot.id && b.id !== pinB.id).slice(0, 3)
+            for (const b of others.slice(0, 1)) await api('/bots/pin', { id: b.id, on: true })
             const over = await fetch(base + '/api/bots/pin', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: others[2].id, on: true }) })
             if (over.ok) fail('고정: 넷째를 받아 줬다 — 상한이 없다')
-            for (const b of [bot, ...others]) await api('/bots/pin', { id: b.id, on: false })
+            for (const b of [bot, pinB, ...others]) await api('/bots/pin', { id: b.id, on: false })
             await wait(500)
             if ((await pg.$$eval('.sb-list > div .secl', (r) => r.map((x) => x.textContent ?? ''))).includes('고정')) fail('고정: 다 풀었는데 「고정」 칸이 남았다')
             ok('즐겨찾기 고정 — 「고정」 칸 · 볼트에 남음 · 3개 상한')
@@ -6578,19 +6584,16 @@ try {
         if (!/요청 · 할 일/.test((await pg.textContent('.panel')) ?? '')) fail('ui todo sections missing · 트리=' + JSON.stringify(await pg.$$eval('.secb button.trow', (r) => r.map((x) => x.textContent.trim()))) + ' · 패널=' + JSON.stringify(((await pg.textContent('.panel')) ?? '').slice(0, 300)))
         const withDesc = await pg.$('.todo .mk')
         if (!withDesc) fail('ui todo: row with desc should show a › mark')
-        if (await pg.$('.todo .dsc')) fail('ui todo: desc must be hidden until opened')
-        const rowEl = await pg.$('.todo:has(.mk)'); await rowEl.dblclick(); await wait(200)
-        if (!(await pg.$('.todo.on .dsc'))) fail('ui todo: double-click should reveal the description')
-        /* ⚠ 펼친 줄의 «가운데» 는 설명(.dsc)이라 진짜 클릭을 그 자리에 놓으면 **편집이 열린다**(설명·제목은 눌러서
-           고치는 자리다 — 의도된 동작). 여기서 재려는 것은 «두 번째 더블클릭이 접느냐» 하나이므로 줄에 직접 건다. */
-        await pg.evaluate(() => document.querySelector('.todo.on')?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))); await wait(250); if (await pg.$('.todo .dsc')) fail('ui todo: second double-click should collapse ' + JSON.stringify(await pg.evaluate(() => [...document.querySelectorAll('.todo')].map((r) => ({ c: r.className, t: (r.textContent ?? '').slice(0, 18) })))))
-        // 🔴 TP-3 · 펼친 줄 = 사진 · 봇에게 맡길 프롬프트(세부 파일 todo.assets/notes/<id>.md) · Haiku 가 짓는 프롬프트
+        if (await pg.$('.todo .dsc, .tkd')) fail('ui todo: desc must be hidden until opened')
+        const rowEl = await pg.$('.todo:has(.mk)'); await rowEl.dblclick(); await pg.waitForSelector('.tkd .cm-content', { timeout: 5000 }).catch(() => fail('🔴 TD: 두 번 눌렀는데 상세 창이 안 뜬다'))
+        await pg.keyboard.press('Escape'); await pg.waitForSelector('.tkd', { state: 'detached', timeout: 3000 }).catch(() => fail('TD: 상세 창이 ⎋ 로 안 닫힌다'))
+        // 🔴 TP-3 · 상세 창 = 사진 · 봇에게 맡길 프롬프트(세부 파일 todo.assets/notes/<id>.md) · Haiku 가 짓는 프롬프트
         {
           const rowT = await pg.$('.todo:has(.mk)'); const tTitle = (await rowT.$eval('.ttx', (e) => e.textContent.trim()))
-          await rowT.dblclick(); await wait(500)
-          if (!(await pg.$('.todo.on .textra .tx-prompt'))) fail('🔴 TP-3: 펼친 줄에 프롬프트 칸이 없다')
-          if (!(await pg.$('.todo.on .textra .tx-add'))) fail('🔴 TP-3: 펼친 줄에 사진 더하기가 없다')
-          await pg.fill('.todo.on .textra .tx-prompt', 'TP3 데스크톱 프롬프트'); await pg.evaluate(() => document.activeElement.blur()); await wait(900)
+          await rowT.dblclick(); await pg.waitForSelector('.tkd .cm-content', { timeout: 5000 })
+          if (!(await pg.$('.tkd [aria-label="파일 붙이기"]'))) fail('🔴 TP-3: 상세 창에 파일 붙이기가 없다')
+          await pg.click('.tkd [aria-label="더 보기"]'); await pg.click('.menu.tkd-m button:has-text("봇에게 맡길 글 쓰기")').catch(() => fail('🔴 TP-3: 상세 창에 «봇에게 맡길 글 쓰기» 가 없다'))
+          await pg.fill('.tkd .tkd-p textarea', 'TP3 데스크톱 프롬프트'); await pg.evaluate(() => document.activeElement.blur()); await wait(900)
           const b3 = (await api('/bots')).find((b) => b.rel === '3. Area/제품_Rondo')
           const it3 = (await api(`/bots/${b3.id}/todo`)).find((x) => x.title === tTitle)
           if (!it3?.note) fail('🔴 TP-3: 프롬프트를 적었는데 줄에 note 표식이 안 붙었다 ' + JSON.stringify(it3))
@@ -6601,8 +6604,8 @@ try {
           const n4 = await api(`/bots/${b3.id}/todo/image`, { line: it3.line, title: it3.title, name: '붙인 그림.png', data: png })
           const im = n4.images?.[0]
           if (!im || !existsSync(join(root, '3. Area/제품_Rondo', im.rel))) fail('🔴 TP-3: 사진이 todo.assets 에 안 들어갔다 ' + JSON.stringify(n4))
-          for (let i = 0; i < 30 && !(await pg.$('.todo.on .textra .tx-th img')); i++) await wait(200) // 화면은 파일 감시로 늦게 안다 — 맥미니 부하에서 0.5초를 넘긴 적이 있다(12/8)
-          if (!(await pg.$('.todo.on .textra .tx-th img'))) fail('🔴 TP-3: 올린 사진 썸네일이 펼친 줄에 안 보인다')
+          for (let i = 0; i < 30 && !(await pg.$('.tkd .tkd-a img')); i++) await wait(200) // 화면은 파일 감시로 늦게 안다 — 맥미니 부하에서 0.5초를 넘긴 적이 있다(12/8)
+          if (!(await pg.$('.tkd .tkd-a img'))) fail('🔴 TP-3: 올린 사진 썸네일이 상세 창에 안 보인다')
           await pg.screenshot({ path: 'test/tmp/tp3-desktop-extras.png' })
           await api(`/bots/${b3.id}/todo/image/delete`, { line: it3.line, title: it3.title, file: im.file })
           if (existsSync(join(root, '3. Area/제품_Rondo', im.rel))) fail('🔴 TP-3: 사진을 뺐는데 파일이 남았다')
@@ -6612,8 +6615,20 @@ try {
           // Haiku 프롬프트 — 저장된 게 있으면 그대로, 없으면 짓고 저장한다(스텁: «지시문:» 머리말은 걷힌다)
           const p1 = await api(`/bots/${b3.id}/todo/prompt`, { line: it3.line, title: it3.title })
           if (p1.generated || p1.prompt !== 'TP3 데스크톱 프롬프트') fail('🔴 TP-3: 저장된 프롬프트를 두고 새로 지었다 ' + JSON.stringify(p1))
+          // 🔴 상세 창이 열린 채 위에 새 줄이 생기면 창은 밀린 새 자리를 다시 읽는다. 옛 자리로 먼저 읽었으면 409 를 받고 화면은 그대로 둔다
+          const errT = errs.length, reads = []; const spyT = (r) => { const u = new URL(r.url()); if (u.pathname === '/api/todo/detail') reads.push({ s: r.status(), line: Number(u.searchParams.get('line')), title: u.searchParams.get('title') }) }; pg.on('response', spyT)
           await api(`/bots/${b3.id}/todo`, { title: 'TP3 프롬프트 없는 할 일', desc: '스모크' })
           const it5 = (await api(`/bots/${b3.id}/todo`)).find((x) => x.title === 'TP3 프롬프트 없는 할 일')
+          {
+            const nowL = (await api(`/bots/${b3.id}/todo`)).find((x) => x.title === tTitle)?.line
+            if (nowL === it3.line) fail('검사 전제: 새 줄이 위에 안 생겨 줄이 안 밀렸다 ' + JSON.stringify({ nowL, was: it3.line }))
+            const okT = () => reads.some((r) => r.s === 200 && r.line === nowL && r.title === tTitle)
+            for (let i = 0; i < 30 && !okT(); i++) await wait(200)
+            pg.off('response', spyT)
+            const nmT = await pg.inputValue('.tkd .nm').catch(() => null)
+            if (!okT() || nmT !== tTitle) fail('🔴 상세 창이 밀린 줄을 못 따라갔다 ' + JSON.stringify({ nowL, was: it3.line, reads, nmT }))
+            for (let i = errs.length - 1; i >= errT; i--) if (/status of 409 .*\/api\/todo\/detail\?/.test(errs[i])) errs.splice(i, 1)   // 따라간 것을 본 뒤에만 뺀다
+          }
           const t0 = Date.now(); const p2 = await api(`/bots/${b3.id}/todo/prompt`, { line: it5.line, title: it5.title })
           if (!p2.generated || !/^스모크 지시문/.test(p2.prompt) || !p2.prompt.includes('TP3 프롬프트 없는 할 일')) fail('🔴 TP-3: Haiku 로 프롬프트를 못 지었다 ' + JSON.stringify(p2))
           const p3 = await api(`/bots/${b3.id}/todo/prompt`, { line: it5.line, title: it5.title })
@@ -6631,12 +6646,12 @@ try {
             if (!h5.chips.includes('☐ TP3 프롬프트 없는 할 일') || !h5.t.includes(p2.prompt.slice(0, 24)) || h5.t.includes('#TP3')) fail('🔴 TP-5: # 로 고른 할 일이 칩·프롬프트로 안 들어왔다 ' + JSON.stringify(h5))
             await pg.screenshot({ path: 'test/tmp/tp5-hash-loaded.png' })
             await clear()
-            await pg.click('.todo.on .textra .tx-start'); await wait(1200)
+            await pg.click('.todo:has-text("' + tTitle + '")', { clickCount: 2 }); await pg.waitForSelector('.tkd .pl-give'); await pg.click('.tkd .pl-give'); await wait(1200)
             const s5 = await cinV()
-            if (!s5.chips.includes(`☐ ${tTitle}`) || !s5.t.includes('TP3 데스크톱 프롬프트')) fail('🔴 TP-5: 펼친 줄 «봇에게 맡기기» 가 칩·프롬프트로 안 불러온다 ' + JSON.stringify(s5))
+            if (!s5.chips.includes(`☐ ${tTitle}`) || !s5.t.includes('TP3 데스크톱 프롬프트')) fail('🔴 TP-5: 상세 창 «폴더 봇에게 맡기기» 가 칩·프롬프트로 안 불러온다 ' + JSON.stringify(s5))
             await clear()
           }
-          await pg.evaluate(() => document.querySelector('.todo.on')?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))); await wait(250)
+          if (await pg.$('.tkd')) fail('TD: 맡겼는데 상세 창이 남아 있다')
           // 🔴 TP-6 · 클립보드 흐린 칩 — 맥 앱 다리(clipPeek)를 흉내 낸다: 앱을 켤 때 있던 복사는 안 띄움 · 새로 복사한 글·그림만 · 비밀 복사 숨김 · 넣으면 다시 안 뜸
           {
             const SEL = `${process.platform === 'darwin' ? 'Meta' : 'Control'}+A`
@@ -6678,8 +6693,8 @@ try {
           if (cals.inline || cals.tools !== 1) fail('🔴 할 일 줄 달력이 하나가 아니다 · ' + JSON.stringify(cals))
         }
         await pg.hover('.todo:has(.mk)'); await pg.click('.todo:has(.mk) .tools button[title="고치기"]'); await wait(200)
-        if (!(await pg.$('.todo.edit .ein'))) fail('ui todo edit box'); const cur = await pg.inputValue('.todo.edit .ein'); if (!/:/.test(cur)) fail('ui todo edit value: ' + cur)
-        await pg.fill('.todo.edit .ein', `${cur.split(':')[0]} (편집됨):${cur.split(':').slice(1).join(':')}`); await pg.keyboard.press('Enter'); await wait(600)
+        await pg.waitForSelector('.tkd .cm-content', { timeout: 5000 }).catch(() => fail('ui todo edit box')); const cur = await pg.inputValue('.tkd .nm'); if (!cur) fail('ui todo edit value: ' + cur)
+        await pg.fill('.tkd .nm', `${cur} (편집됨)`); await pg.press('.tkd .nm', 'Enter'); await wait(600); await pg.keyboard.press('Escape'); await wait(300)
         if (!/편집됨/.test((await pg.textContent('.panel')) ?? '')) fail('ui todo edit save')
         if (!(await pg.$('.sech .ib.mdb'))) fail('ui todo: todo.md button missing')
         /**
@@ -6690,10 +6705,10 @@ try {
          */
         {
           // ⚠ 차례는 **절 안에서** 본다 — 절이 여럿이면 절 경계를 넘어 비교하는 순간 거짓 빨강이 난다
-          const t = await pg.evaluate(() => [...document.querySelectorAll('.tsec')].map((h) => ({
-            sec: h.textContent ?? '',
-            rows: [...(h.parentElement?.querySelectorAll('.todo:not(.add):not(.addbtn)') ?? [])].map((r) => ({ done: r.classList.contains('done'), tx: (r.textContent ?? '').slice(0, 24) })),
-            more: [...(h.parentElement?.querySelectorAll('.todo.addbtn.more') ?? [])].map((b2) => b2.textContent ?? ''),
+          const t = await pg.evaluate(() => [...document.querySelectorAll('.panel .tsg')].map((h) => ({   // 섹션 묶음으로 찾는다 — 머리 줄은 이름 있는 섹션(.sech2)과 나머지(.tsec)가 다르다
+            sec: h.getAttribute('data-sg') ?? '',
+            rows: [...h.querySelectorAll('.todo:not(.add):not(.addbtn)')].map((r) => ({ done: r.classList.contains('done'), tx: (r.textContent ?? '').slice(0, 24) })),
+            more: [...h.querySelectorAll('.todo.addbtn.more')].map((b2) => b2.textContent ?? ''),
           })))
           for (const sec of t) {
             const firstDone = sec.rows.findIndex((r) => r.done)
@@ -6730,6 +6745,25 @@ try {
           await pg.click('.menu.duem button:has-text("지우기")'); await wait(700)
           md = readFileSync(todoF, 'utf8'); if (!/- \[ \] 마감검사 줄: 설명 붙음\s*$/m.test(md)) fail('CK-1: 마감 지우기 뒤에도 📅 가 남았다\n' + md)
           ok('CK-1 할 일 마감 — 입력칸 «내일» 되읽기 · 📅 줄 끝 · 칩 · 날짜 고르기 · 지우기')
+        }
+        // 🔴 줄이 밀린 채 눌러도 내가 누른 그 할 일만 바뀐다 — 봇이 위에 한 줄을 쓰고 화면이 다시 읽기 전에 [지우기] 를 누른다
+        {
+          const todoF = join(root, '3. Area/제품_Rondo', 'todo.md')
+          await api(`/bots/${bot.id}/todo`, { title: '밀림 검사 줄', desc: '' })
+          await pg.waitForSelector('.todo:has-text("밀림 검사 줄")', { timeout: 8000 })
+          const was = readFileSync(todoF, 'utf8'), up = was.replace('- [ ] 밀림 검사 줄', '- [ ] 봇이 위에 쓴 줄\n- [ ] 밀림 검사 줄')
+          const errS = errs.length   // 첫 요청의 409 는 이 검사가 일부러 만든다
+          const seen = []; const spy = (r) => { if (r.url().includes('/todo/delete')) seen.push(r.status()) }; pg.on('response', spy)
+          writeFileSync(todoF, up)
+          await pg.evaluate(() => [...document.querySelectorAll('.todo')].find((x) => x.textContent.includes('밀림 검사 줄')).querySelector('[title="지우기"]').click())
+          const want = up.replace('- [ ] 밀림 검사 줄\n', ''); let now = ''
+          for (let i = 0; i < 25; i++) { now = readFileSync(todoF, 'utf8'); if (now === want) break; await wait(200) }
+          pg.off('response', spy)
+          if (now !== want) fail('🔴 줄이 밀린 채 지웠더니 다른 줄이 지워졌다 · ' + JSON.stringify(seen) + '\n' + now)
+          if (seen[0] !== 409) fail('밀림 검사가 밀린 요청을 못 만들었다(화면이 먼저 다시 읽었다) · ' + JSON.stringify(seen))
+          { const i = errs.findIndex((e, n) => n >= errS && /status of 409 .*\/todo\/delete/.test(e)); if (i >= 0) errs.splice(i, 1) }
+          writeFileSync(todoF, now.replace('- [ ] 봇이 위에 쓴 줄\n', '')); await wait(700)
+          ok('폴더 칸 할 일 — 줄이 밀린 채 지워도 누른 그 할 일만 지워진다')
         }
         /**
          * 🔴 **CK-3 · 봇은 제안하고 사람이 정한다** — `todo_propose` 는 «제안» 칸에 뜨고(파일엔 `<!-- bot:proposed -->`) [넣기] 하면 정식 봇 줄, [버리기] 하면 지워진다.
@@ -7250,8 +7284,8 @@ try {
           if (back) { await back.click(); await wait(600) }
           // 왼쪽 목록 A안(2026-11-14) — 폰 홈의 네 칸(`.mhome .mcards`)은 바닥 묶음(`.mhome .mbar`)의 숫자 줄이 됐고, «폴더봇» 칸은 목록 머리의 «폴더 N» 이 됐다
           const labels = await pg.$$eval('.mhome .mbar .numrow .ncell .l', (r) => r.map((x) => x.textContent ?? ''))
-          for (const want of ['세션', '알림', '오늘']) if (!labels.some((l) => l.includes(want))) fail(`폰 홈 숫자 줄: «${want}» 가 없다 · ` + JSON.stringify(labels))
-          { const lf = (await pg.textContent('.mhome .lhead .lf').catch(() => null)) ?? ''; if (!/폴더\s*\d+/.test(lf)) fail('폰 홈 목록 머리: «폴더 N» 이 없다 · ' + JSON.stringify(lf)) }
+          for (const want of ['세션', '알림', '플래너']) if (!labels.some((l) => l.includes(want))) fail(`폰 홈 숫자 줄: «${want}» 가 없다 · ` + JSON.stringify(labels))
+          if (!(await foldN(pg, '.mhome'))) fail('폰 홈 정렬 메뉴: «폴더 현황 · N개» 가 없다')
           /**
            * 🔴 **CJ · 폰 알약 = 폴더 찾기** (2026-10-16 Dave · 결정 ③ A안) — 조합 중인 «재ㅁ» 에 재무 폴더 한 줄 · 엔터는 맨 위 폴더로 ·
            *    맞는 폴더가 없으면 «오케스트레이터에게 보내기» 가 맨 위에 서고 엔터가 곧 보내기. 위쪽 종은 빠졌다(알림 칸과 같은 숫자).
@@ -7259,10 +7293,10 @@ try {
           {
             if (await pg.$('.mhome .mtop .rb[title="알림"]')) fail('CJ 폰: 위쪽 종이 남았다(알림 칸이 흡수)')
             const cfoB = (await api('/bots')).find((b) => b.name === '재무_CFO')
-            await pg.click('.mhome .mpill'); await pg.waitForSelector('.mhome .mpill.edit input', { timeout: 3000 }).catch(() => {})
-            if (!(await pg.$('.mhome .mpill.edit input'))) fail('🔴 CJ 폰 알약: 눌렀는데 입력칸이 안 된다')
+            await pg.click('.mhome .mfbar input'); await pg.waitForSelector('.mhome .mfbar.on input', { timeout: 3000 }).catch(() => {})
+            if (!(await pg.$('.mhome .mfbar.on input'))) fail('🔴 CJ 폰 폴더 찾기: 눌렀는데 찾는 화면이 안 된다')
             // 왼쪽 목록 A안(2026-11-14) — «네 칸이 접힌다» 는 «바닥 묶음(`.mbar`)이 접힌다» 가 됐다. «내 답을 기다림» 띠와 목록 머리도 함께 접힌다
-            { const left = await pg.evaluate(() => ['.mbar', '.wband', '.lhead'].filter((q) => document.querySelector('.mhome ' + q))); if (left.length) fail('CJ 폰 알약: 찾는 동안 바닥 묶음 · 띠 · 목록 머리가 안 접혔다 · ' + JSON.stringify(left)) }
+            { const left = await pg.evaluate(() => ['.mbar', '.wband', '.mcur', '.mplan'].filter((q) => document.querySelector('.mhome ' + q))); if (left.length) fail('CJ 폰 알약: 찾는 동안 바닥 묶음 · 띠 · 목록 머리가 안 접혔다 · ' + JSON.stringify(left)) }
             await pg.keyboard.type('재ㅁ'); await wait(300)
             const hitsP = await pg.$$eval('.mhome .mfind .mrow', (r) => r.map((x) => x.dataset.bot))
             if (hitsP.length !== 1 || hitsP[0] !== cfoB.id) fail('🔴 CJ 폰 알약: «재ㅁ» 에 재무 폴더 한 줄이 아니다 · ' + JSON.stringify(hitsP))
@@ -7274,7 +7308,7 @@ try {
             const backP = await pg.$('.chat-hdr .rb'); if (backP) { await backP.click(); await wait(600) }
             // 맞는 폴더가 없을 때 — 엔터가 오케스트레이터에게 보낸다
             const ask = '알약에서 보낸 시험 문장 ' + Date.now().toString(36)
-            await pg.click('.mhome .mpill'); await pg.waitForSelector('.mhome .mpill.edit input', { timeout: 3000 })
+            await pg.click('.mhome .mfbar input'); await pg.waitForSelector('.mhome .mfbar.on input', { timeout: 3000 })
             await pg.keyboard.type(ask); await wait(300)
             if (!(await pg.$('.mhome .mfind .orchrow.first'))) fail('🔴 CJ 폰 알약: 맞는 폴더가 없는데 «오케스트레이터에게 보내기» 가 맨 위가 아니다')
             await pg.keyboard.press('Enter')
@@ -7451,7 +7485,7 @@ try {
             if (!(await pg.$(sortBtn('.mhome')))) fail('🔴 폰 홈: 목록 머리에 정렬 단추가 없다')
             const sbH = await pg.$eval(sortBtn('.mhome'), (b) => b.getBoundingClientRect().height)
             await sortOpen(pg, '.mhome')
-            const sb = await pg.$$eval('.menu.sortm button', (b) => b.map((x) => ({ t: x.querySelector('b')?.textContent, k: x.dataset.sort, on: x.getAttribute('aria-checked') === 'true', h: x.getBoundingClientRect().height })))
+            const sb = await pg.$$eval('.menu.sortm button[data-sort]', (b) => b.map((x) => ({ t: x.querySelector('b')?.textContent, k: x.dataset.sort, on: x.getAttribute('aria-checked') === 'true', h: x.getBoundingClientRect().height })))
             if (sb.map((x) => x.t).join() !== '마감일,사용자,상태') fail('🔴 폰 홈: 정렬 메뉴가 없거나 라벨이 다르다 · ' + JSON.stringify(sb))
             if (sbH < 32 || sb.some((x) => x.h < 32)) fail('폰 홈: 정렬 단추 · 메뉴 줄이 손가락에 작다 · ' + JSON.stringify({ sbH, sb }))
             if (sb.filter((x) => x.on).length !== 1 || sb.find((x) => x.on).k !== (was || 'due')) fail('폰 홈: 정렬 메뉴에서 켜진 줄이 저장값과 다르다 · ' + JSON.stringify({ was, sb }))
@@ -7462,7 +7496,7 @@ try {
           }
           // 🔴 밀 수 있는 행도 서랍과 같은 바탕 — 종전에는 그 행들만 다른 색 띠로 떠 보였다(라이트에서 흰 띠 · 2026-09-25 디자인 검수)
           {
-            const bgs = await pg.evaluate(() => { const d = getComputedStyle(document.querySelector('.drawer.left')).backgroundColor; return { d, rows: [...document.querySelectorAll('.mhome .mrow')].map((r) => getComputedStyle(r).backgroundColor) } })
+            const bgs = await pg.evaluate(() => { const d = getComputedStyle(document.querySelector('.drawer.left')).backgroundColor; return { d, rows: [...document.querySelectorAll('.mhome .mrow')].filter((r) => !r.closest('.mcur')).map((r) => getComputedStyle(r).backgroundColor) } })   // PL · «보던 폴더» 는 일부러 상자다
             const odd = bgs.rows.filter((c) => c !== bgs.d && c !== 'rgba(0, 0, 0, 0)')
             if (!bgs.rows.length || odd.length) fail('🔴 폰 목록: 행 바탕이 서랍과 다르다(띠로 떠 보인다) · ' + JSON.stringify(bgs))
           }
@@ -7650,9 +7684,12 @@ try {
           if (one && (one.dy > 4 || one.h > 26)) fail('폰 할 일: ↳ 와 설명이 두 줄로 갈렸다(클래스 이름 겹침?) ' + JSON.stringify(one))
           // 탭하면 펼쳐지고 할 일거리가 나온다
           const withDesc = await pg.evaluate(() => { const r = [...document.querySelectorAll('.panel .ptodo')].find((x) => x.querySelector('.dsub')); if (!r) return null; r.click(); return r.querySelector('.tt').textContent })
-          await wait(400)
-          if (withDesc && !(await pg.$('.panel .ptodo.on .acts button'))) fail('폰 할 일: 탭해도 안 펼쳐진다 · ' + withDesc)
-          if (withDesc) { await pg.click('.panel .ptodo.on'); await wait(300) }
+          // TD(2026-12-26) — 종전엔 그 자리에서 펼쳤다. 이제 상세 편집이 전체 화면으로 열린다
+          if (withDesc) {
+            await pg.waitForSelector('.tkd.ph .cm-content', { timeout: 5000 }).catch(() => fail('🔴 폰 할 일: 탭해도 상세 화면이 안 열린다 · ' + withDesc))
+            const nmP = await pg.inputValue('.tkd.ph .nm'); if (nmP !== withDesc) fail('폰 할 일: 다른 할 일이 열렸다 · ' + JSON.stringify({ withDesc, nmP }))
+            await pg.click('.tkd.ph .tk-back'); await pg.waitForSelector('.tkd', { state: 'detached', timeout: 3000 }).catch(() => fail('폰 할 일: 뒤로를 눌러도 상세 화면이 안 닫힌다')); await wait(300)
+          }
           // 길게 눌러 끌어 옮기기 — 순서가 실제로 바뀐다
           const before = await pg.$$eval('.panel .ptodo .tt', (e) => e.map((x) => x.textContent.trim()))
           if (before.length >= 2) {
@@ -7829,7 +7866,7 @@ try {
         await pg.screenshot({ path: 'test/tmp/phone-320.png' })
         await pg.setViewportSize({ width: 390, height: 844 }); await wait(500)
 
-        await pg.evaluate(() => { document.querySelector('.mhome .mtop .rb[title="폴더에서 시작"]').click() })   // CN · 맨 끝은 이제 ⚙
+        await pg.evaluate(() => { document.querySelector('.mhome .mfbar .ladd').click() })   // PL · 폴더 더하기는 찾기 줄 끝으로 왔다
         await pg.waitForSelector('.pk.phone .ph-row', { timeout: 8000 }); await wait(400)
         const pf = await pg.evaluate(() => { const f = document.querySelector('.pk.phone .ph-f').getBoundingClientRect(); const g = document.querySelector('.pk.phone .ph-f .go').getBoundingClientRect(); const r = document.querySelector('.pk.phone .ph-row'); const rb = r.getBoundingClientRect(); const nm = r.querySelector('.n').getBoundingClientRect(); return { fw: f.width, iw: innerWidth, goH: g.height, goRight: g.right, rowH: rb.height, gapRight: rb.right - nm.right } })
         if (pf.goRight > pf.iw + 1) fail('폰 피커: 버튼이 화면을 넘는다 ' + JSON.stringify(pf))

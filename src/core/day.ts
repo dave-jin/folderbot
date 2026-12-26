@@ -26,6 +26,8 @@ export interface DayTodo {
   folder: string
   line: number
   title: string
+  /** 같은 파일에 제목이 같은 줄이 앞에 몇 개 있나 — 없으면 안 온다 */
+  nth?: number
   desc: string
   /** 설명에서 «약 N분 · 첫 행동» 을 뺀 나머지 */
   memo: string
@@ -73,7 +75,7 @@ export function readDesc(desc: string): { min: number; first: string; memo: stri
   const t = /약\s*(\d{1,3})\s*(분|시간)(?:\s*(반))?/.exec(desc)
   const n = t ? Number(t[1]) * (t[2] === '시간' ? 60 : 1) + (t[2] === '시간' && t[3] ? 30 : 0) : 0
   const min = n >= 1 ? Math.min(n, 600) : DEFAULT_MIN
-  const f = /첫 행동\s*:\s*(.+?)(?=\s+·\s|\s+—\s|$)/.exec(desc)
+  const f = /첫 행동\s*:\s*(.+?)(?=\s+·\s|\s+—\s|\s+→\s|$)/.exec(desc)
   const first = f ? f[1].trim().replace(/[.…]+$/, '') : ''
   let memo = desc
   if (f) memo = memo.replace(f[0], '')
@@ -105,7 +107,7 @@ export function onDay(t: Pick<TodoItem, 'done' | 'proposed' | 'sched' | 'due' | 
 export function toDayTodo(t: TodoItem, botId: string, folder: string, day: string): DayTodo {
   const d = readDesc(t.desc)
   const at = t.sched === day ? toMin(t.at) : undefined, wasAt = at === undefined && t.sched ? toMin(t.at) : undefined
-  return { botId, folder, line: t.line, title: t.title, desc: t.desc, memo: d.memo, min: d.min, first: d.first, done: t.done, ...(t.due ? { due: t.due } : {}), ...(t.sched ? { sched: t.sched } : {}), ...(at !== undefined ? { at } : {}), ...(wasAt !== undefined ? { wasAt } : {}) }
+  return { botId, folder, line: t.line, title: t.title, ...(t.nth ? { nth: t.nth } : {}), desc: t.desc, memo: d.memo, min: d.min, first: d.first, done: t.done, ...(t.due ? { due: t.due } : {}), ...(t.sched ? { sched: t.sched } : {}), ...(at !== undefined ? { at } : {}), ...(wasAt !== undefined ? { wasAt } : {}) }
 }
 
 /** 시간을 안 정한 일의 차례 — 끝난 것은 아래로, 마감이 이른 것부터, 나머지는 읽은 차례 그대로 */
@@ -188,9 +190,11 @@ export function addDays(day: string, n: number): string {
 /** 하루 뒤 날짜 — «내일로» */
 export const nextDay = (day: string): string => addDays(day, 1)
 
+/** 첫 행동에 든 « · » « — » « → » 는 줄에서 칸을 가르는 말이라 빈칸을 뗀다 — 안 그러면 그 뒤가 내용으로 넘어간다. «약 10분» 도 걸리는 시간으로 읽힌다 */
+export const calmFirst = (s: string): string => s.replace(/\s+([·—→])\s+/g, '$1').replace(/약\s*(?=\d{1,3}\s*(?:분|시간))/g, '').trim()
 /** 설명을 다시 짓는다 — `readDesc` 의 거꾸로. 걸리는 시간이 없으면(null) 안 적는다 */
 export function joinDesc(memo: string, first: string, min: number | null): string {
-  const tail = [min ? `약 ${min}분` : '', first.trim() ? `첫 행동: ${first.trim()}` : ''].filter(Boolean).join(' · ')
+  const tail = [min ? `약 ${min}분` : '', calmFirst(first) ? `첫 행동: ${calmFirst(first)}` : ''].filter(Boolean).join(' · ')
   const m = memo.replace(/\s+/g, ' ').trim()
   return m && tail ? `${m} — ${tail}` : m || tail
 }

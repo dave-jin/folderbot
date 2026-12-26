@@ -47,7 +47,6 @@ export interface NoteCtl {
   commit: (day: string, text: string) => void
   shift: (n: number) => void
   open: (day: string, line?: number, words?: string[]) => void
-  tab: 'note' | 'pick'; setTab: (t: 'note' | 'pick') => void
   /** 오른쪽 칸이 없을 때 노트가 가운데 칸을 다 쓰는가 */
   screen: boolean; setScreen: (on: boolean) => void
 }
@@ -56,7 +55,7 @@ export const noteKey = (day: string) => `note:${day}`
 export function useNote(say: Say, on: boolean, today: string, openCopy: (rel: string) => void): NoteCtl {
   const { s } = useStore()
   const [day, setDay] = useState(today)
-  const [tab, setTab] = useState<'note' | 'pick'>('note'); const [screen, setScreenS] = useState(false)
+  const [screen, setScreenS] = useState(false)
   const [notes, setNotesS] = useState<Seen>(() => readObj<NoteData>(SEEN)); const notesRef = useRef(notes)
   const [drafts, setDraftsS] = useState<Drafts>(() => readObj<Draft>(DRAFTS)); const draftsRef = useRef(drafts)
   /** 못 보낸 날 — 앱을 다시 켜면 남아 있던 글은 모두 여기서 시작한다 */
@@ -114,13 +113,13 @@ export function useNote(say: Say, on: boolean, today: string, openCopy: (rel: st
   useEffect(() => { if (!on) { setDay(prev.current); setScreenS(false) } }, [on])
   const cur = drafts[day], note = notes[day]
   return {
-    day, today, note, err, cut, tab, setTab, screen,
+    day, today, note, err, cut, screen,
     text: cur?.text ?? note?.text ?? '', ready: !!cur || !!note || !!err,
     state: !cur ? 'saved' : stuck.includes(day) ? 'held' : 'typing',
     waiting: stuck.length, peek: notePeek(drafts[today]?.text ?? notes[today]?.text ?? ''),
     edit, commit,
     shift: (n) => { const d = move(day, n); if (d <= today) setDay(d) },
-    open: (d, line, words) => { setDay(d); setTab('note'); setScreenS(true); if (line) askJump(noteKey(d), line, words ?? []) },
+    open: (d, line, words) => { setDay(d); setScreenS(true); if (line) askJump(noteKey(d), line, words ?? []) },
     setScreen: (v) => { setScreenS(v); if (!v) setDay(today) }
   }
 }

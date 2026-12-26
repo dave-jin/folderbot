@@ -100,7 +100,7 @@ describe('TS · 할 일 화면', () => {
     expect(one('그냥')!.sched).toBeUndefined(); expect(one('나중')).toMatchObject({ someday: true }); expect(one('회의 준비')).toMatchObject({ sched: tom, at: 0, botId: 'inbox' }); expect(one('말이 이긴다')!.sched).toBe(today)
   })
   it('#폴더 는 그 폴더로, 없는 폴더면 글에 남긴다', () => {
-    expect(day.add('자료 #강의', undefined, '', { day: null })).toMatchObject({ botId: 'b1', title: '자료' }); expect(day.add('자료 #없는곳', undefined, '', { day: null })).toMatchObject({ botId: 'inbox', title: '자료 #없는곳' })
+    expect(day.add('자료 #강의', undefined, '', { day: null })).toMatchObject({ botId: 'b1', title: '자료' }); expect(day.add('자료 #없는곳', undefined, '', { day: null })).toMatchObject({ botId: 'inbox', title: '자료' }); expect(md('0. Inbox')).toContain('자료 #없는곳')
   })
   it('날짜 없는 인박스 줄은 오늘에 안 서고 수만 센다', () => { day.add('언젠가 볼 것', undefined, '', { day: null }); expect(day.data().todos.some((t) => t.title === '언젠가 볼 것')).toBe(false); expect(day.data().inbox).toBe(1) })
   it('미루면 할 날과 시각이 빠지고, 날을 정하면 미룬 표식이 빠진다', () => {

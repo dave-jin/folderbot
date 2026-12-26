@@ -74,6 +74,7 @@ describe('GC · 캘린더', () => {
   })
   it('하나를 못 읽어도 나머지는 보이고 어느 것인지 안다', async () => { api.fail = (r: { path: string }) => (r.path.includes('work') ? 503 : 0); const v = await seen(); expect(v.state).toBe('ok'); expect(ids(v)).toEqual(['성탄절', '점심']); expect(v.cals!.find((c) => c.id === 'work@group')!.bad).toBe(true) })
   it('여러 쪽으로 나뉘어 와도 다 읽는다', async () => { api.page = 2; for (let i = 0; i < 5; i++) ev('work@group', `w${i}`, 800 + i, 10); expect((await seen()).events.filter((e) => e.cal === 'work@group')).toHaveLength(6) })
+  it('PL · 오늘을 새로 읽으면 플래너가 든 여러 날에도 옮긴다', async () => { await g.refreshSpan(day, 7); ev('work@group', '새 회의', 900, 30); await g.refresh(day); expect(ids(g.span(day, 7, clock).days[0])).toContain('새 회의') })
   it('한 주도 같은 캘린더로 읽는다', async () => { await g.refreshSpan(day, 7); expect(ids(g.span(day, 7, clock).days[0])).toEqual(['강의', '성탄절', '점심']) })
   it('같은 일정이 두 캘린더에 있으면 하나만 — 내가 고칠 수 있는 쪽으로', async () => { ev('kr@holiday', '점심', 720, 60); const v = await seen(); expect(v.events.filter((e) => e.id === '점심').map((e) => e.cal)).toEqual(['me@example.com']) })
 })

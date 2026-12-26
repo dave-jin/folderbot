@@ -1,10 +1,9 @@
-import { byDue, dueEnd, type Precision } from './botName'
-import { ymd } from './due'
+import { dueEnd, type Precision } from './botName'
 import { rank } from './search'
 
 /**
- * 🔴 **CJ · 홈 네 칸 = 관리 입구 넷** (2026-10-16 Dave «전부 추천대로» · 기획안 `01_기획/2026-10-16_기획_홈-네-칸-재설계와-폰-폴더-찾기.md`).
- * 칸 숫자와 보드 차례, 폰 알약의 폴더 찾기를 여기 한 곳에서 판정한다 — 맥 레일과 폰 홈이 같은 숫자를 보여야 한다.
+ * CJ · 폴더 찾기와 폴더 현황 묶음의 판정 (2026-10-16 Dave «전부 추천대로» · 기획안 `01_기획/2026-10-16_기획_홈-네-칸-재설계와-폰-폴더-찾기.md`).
+ * 할 일 칸의 숫자(`weekTodo`)는 «플래너» 가 그 자리를 맡으면서 뺐다(PL · 2026-12-26).
  */
 
 type DueBot = { id: string; name: string; displayName?: string; due?: { date: string; precision: Precision } | null; todoDue?: string }
@@ -13,22 +12,6 @@ type DueBot = { id: string; name: string; displayName?: string; due?: { date: st
 export function folderDue(b: Pick<DueBot, 'due' | 'todoDue'>): string | null {
   const f = dueEnd(b.due), t = b.todoDue ?? null
   return f === null ? t : t === null ? f : t < f ? t : f
-}
-
-export const WEEK_DAYS = 7
-
-/**
- * 할 일 칸의 큰 숫자 — **마감이 7일 안에 드는 폴더의 열린 할 일 수** (결정 ① ⓒ).
- * 🔴 전역 규칙 «압박하기 위한 숫자는 쓰지 않는다» — 볼트 전체(약 280건)는 보드 안에서만 보이고, 칸에는 이번 주에 손댈 만큼만 선다.
- * 지난 마감도 든다 — 아직 안 닫힌 일이라 레일 «마감일» 정렬에서도 맨 위다. 제안(`proposed`)은 정식 할 일이 아니라 세지 않는다(호스트가 뺀 `open`).
- * `nearest` 는 작은 줄 «이번 주 마감 · 폴더 D-1» 의 폴더 — 마감이 가장 이른 곳.
- */
-export function weekTodo<B extends DueBot>(bots: B[], rows: { botId: string; open: number }[], today = new Date()): { n: number; folders: number; nearest: B | null } {
-  const lim = new Date(today.getFullYear(), today.getMonth(), today.getDate() + WEEK_DAYS)
-  const edge = ymd(lim)
-  const open = new Map(rows.map((r) => [r.botId, r.open]))
-  const hit = bots.filter((b) => (open.get(b.id) ?? 0) > 0 && (() => { const k = folderDue(b); return k !== null && k <= edge })()).sort(byDue)
-  return { n: hit.reduce((a, b) => a + (open.get(b.id) ?? 0), 0), folders: hit.length, nearest: hit[0] ?? null }
 }
 
 /** 폴더 할 일 한 줄 — `/api/todos?items=1` 이 준다(«오늘» 의 찾기가 쓴다) */

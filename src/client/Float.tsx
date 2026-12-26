@@ -22,7 +22,7 @@ export function anchorOf(el: HTMLElement, opt: { right?: boolean; gap?: number }
   return { x: opt.right ? r.right : r.left, y: up ? r.top - gap : r.bottom + gap, right: opt.right, up }
 }
 
-export function Float({ at, onClose, children, className = 'menu', width = 200, by }: { at: Anchor; onClose: () => void; children: ReactNode; className?: string; width?: number; /** 기준이 되는 것 — 주면 스크롤이 와도 이것이 제자리에 있는 동안은 안 닫는다 */ by?: HTMLElement | null }) {
+export function Float({ at, onClose, children, className = 'menu', width = 200, by, keep }: { at: Anchor; onClose: () => void; children: ReactNode; className?: string; width?: number; /** 기준이 되는 것 — 주면 스크롤이 와도 이것이 제자리에 있는 동안은 안 닫는다 */ by?: HTMLElement | null; /** 글을 적는 창 — 스크롤이나 창 크기가 바뀌어도 안 닫는다(바깥을 누르거나 ⎋ 로만) */ keep?: boolean }) {
   const [el] = useState(() => (typeof document === 'undefined' ? null : document.createElement('div')))
   useEffect(() => {
     if (!el) return
@@ -40,10 +40,10 @@ export function Float({ at, onClose, children, className = 'menu', width = 200, 
     // 🔴 이 예외는 **scroll 에만** 건다 (2026-11-13) — 종전에는 mousedown 에도 걸려서, 채팅 본문(늘 data-autoscroll)을 눌러서는 어느 메뉴도 안 닫혔다
     // 🔴 **메뉴 자기 안의 scroll 로도 닫지 않는다** (2026-11-13 검토) — 화면보다 긴 메뉴(세션이 많은 세션 메뉴)는 안에서 스크롤하는데, 그 scroll 이 capture 로 여기까지 와서 메뉴를 닫았다
     // ⚠ 시간표처럼 자료가 바뀌며 저절로 조금 스크롤되는 칸(TS · 2026-12-25)은 `by` 를 준다 — 누른 칸이 그대로인데 메뉴만 사라졌다
-    const off = (e?: Event) => { const t = e?.target as Element | null; if (e?.type === 'scroll' && t && t !== (document as unknown as Element) && typeof t.closest === 'function' && (t.closest('[data-autoscroll]') || (box.current && box.current.contains(t)) || stayRef.current())) return; closeRef.current() }
+    // ⚠ 메뉴 안을 눌렀는데 그 순간 그 조각이 문서에서 빠지면(글 칸의 네모 — 누르면 다시 그린다) React 는 «안» 인 줄 모른다. 처음 지나온 길로 가린다 (TD · 2026-12-26)
+    const off = (e?: Event) => { const t = e?.target as Element | null; if (e?.type === 'mousedown' && box.current && e.composedPath().includes(box.current)) return; if (e?.type === 'scroll' && t && t !== (document as unknown as Element) && typeof t.closest === 'function' && (t.closest('[data-autoscroll]') || (box.current && box.current.contains(t)) || stayRef.current())) return; closeRef.current() }
     const offEsc = escPush(() => closeRef.current())
-    window.addEventListener('scroll', off, true)
-    window.addEventListener('resize', off)
+    if (!keep) { window.addEventListener('scroll', off, true); window.addEventListener('resize', off) }
     // 바깥을 누르면 닫힌다. ⚠ 여는 클릭이 그대로 이어져 바로 닫히지 않게 다음 틀에서 붙인다
     // 🔴 손가락은 따로 본다 (MA · 2026-12-10) — iPhone 은 누를 것이 없는 빈 곳을 만지면 mousedown 을 안 만들 수 있다. «취소» 줄을 뺐으니 빈 곳 누르기가 닫는 길이다.
     //    단추 위는 종전대로 mousedown 이 맡는다 — 여기서 먼저 닫으면 메뉴를 연 단추를 다시 눌렀을 때 닫혔다가 또 열린다.
@@ -66,7 +66,7 @@ export function Float({ at, onClose, children, className = 'menu', width = 200, 
   // 🔴 **메뉴 자리는 창 끌기 영역에서 뺀다** (FD · 2026-12-10 Dave 맥북: «새 주제» 의 Claude·Codex 가 안 눌리고, 누른 채 끌면 창이 움직였다).
   //    맥 앱은 끌기 영역을 쌓임 순서(z-index)와 상관없이 자리로만 셈한다 — 위에 떠 있어도 no-drag 가 없으면 macOS 가 클릭을 먼저 가져간다.
   //    머리줄 단추의 no-drag(`.app.desktop .hdr button`)는 body 에 그리는 이 메뉴에 안 닿는다. 검사 `test/float-drag.mjs`
-  const style: React.CSSProperties & { WebkitAppRegion?: 'no-drag' } = { WebkitAppRegion: 'no-drag', position: 'fixed', zIndex: 'var(--z-menu)', minWidth: width, maxWidth: 'min(320px, 92vw)', maxHeight: 'calc(100vh - 16px)', overflowY: 'auto' }
+  const style: React.CSSProperties & { WebkitAppRegion?: 'no-drag' } = { WebkitAppRegion: 'no-drag', position: 'fixed', zIndex: 'var(--z-menu)', minWidth: width, maxWidth: `min(${Math.max(320, width)}px, 92vw)`, maxHeight: 'calc(100vh - 16px)', overflowY: 'auto' }
   if (at.right) style.right = Math.min(Math.max(8, window.innerWidth - at.x), Math.max(8, window.innerWidth - width - 8)) - slide
   else style.left = Math.min(at.x, Math.max(8, window.innerWidth - width - 8)) + slide
   if (at.up) style.bottom = Math.max(8, window.innerHeight - at.y)

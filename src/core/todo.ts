@@ -1,4 +1,5 @@
 import { ymd } from './due'
+import { codeLines } from './fence'
 import type { ChatItem, TodoItem } from './types'
 
 const LINE = /^(\s*)- \[( |x|X)\] (.*)$/
@@ -8,7 +9,7 @@ export const isDoneSection = (s: string): boolean => /^(완료|done|completed)/i
 const BOT_MARK = /\s*<!--\s*bot\s*-->\s*$/
 /**
  * 줄 끝 표식 — 보이는 마감(`📅 날짜` · CK-1)과 보이지 않는 주석들(`<!-- ak:ID -->` 짝 · `<!-- bot -->`/`<!-- bot:proposed -->` 주인).
- * 쓰는 차례는 늘 `본문 📅 마감 ⏳ 할 날 ✅ 끝낸 날 <!-- someday --> <!-- at --> <!-- gcal --> <!-- t:ID --> <!-- ak:ID --> <!-- bot -->` 이고, 읽을 때는 주석 차례를 따지지 않는다(사람이 옵시디언에서 옮겨 적어도 읽힌다).
+ * 쓰는 차례는 늘 `본문 #태그 ⏫ 📅 마감 ⏳ 할 날 ✅ 끝낸 날 <!-- someday --> <!-- at --> <!-- gcal --> <!-- t:ID --> <!-- ak:ID --> <!-- bot -->` 이고, 읽을 때는 주석 차례를 따지지 않는다(사람이 옵시디언에서 옮겨 적어도 읽힌다).
  */
 export interface LineMeta {
   by: TodoItem['by']; due?: string; ak?: string; proposed?: boolean; /** 제안한 날(`<!-- bot:proposed YYYY-MM-DD -->`) — 7일 지난 제안을 접는다 */ proposedAt?: string
@@ -24,11 +25,26 @@ export interface LineMeta {
   id?: string
   /** TS · 나중으로 미룬 일 `<!-- someday -->` — 할 날이 생기면 뗀다 */
   someday?: boolean
+  /** TD · 중요 `⏫`(옵시디언 Tasks 표기) */
+  flag?: boolean
+  /** TD · 태그 — 본문 끝의 `#태그`. 표식이 아니라 글의 일부라 `splitMeta` 는 건드리지 않고(문서에서 늘 보인다) `splitTags` 가 읽는다 */
+  tags?: string[]
 }
+/** TD · 본문 끝에 이어진 `#태그` 들. 숫자뿐인 것(`#123`)과 본문이 통째로 태그인 것은 태그가 아니다 */
+export function splitTags(text: string): { text: string; tags: string[] } {
+  const tags: string[] = []; let t = text.trimEnd()
+  for (let m = TAIL_TAG.exec(t); m; m = TAIL_TAG.exec(t)) { tags.unshift(m[1]); t = t.slice(0, m.index).trimEnd() }
+  return { text: t, tags: [...new Set(tags)] }
+}
+const TAIL_TAG = /(?<=\S)\s+#(?![0-9]+$)([^\s#:·,()[\]]+)$/u
+/** 사람이 친 글 → 태그 하나. 빈칸은 `-` 로 */
+export const cleanTag = (s: string): string => { const t = s.trim().replace(/^#+/, '').replace(/[#:·,()[\]]/g, '').replace(/\s+/g, '-').slice(0, 30); return /^[0-9]*$/.test(t) ? '' : t }
+const tagTail = (tags?: readonly string[]): string => (tags?.length ? ` ${tags.map((t) => `#${t}`).join(' ')}` : '')
 /** CS · 새 줄 번호 — 소문자와 숫자 여덟 자 */
 export const newTodoId = (): string => Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join('')
 const TAIL_NOTE = /\s*<!--\s*([^>]*?)\s*-->\s*$/
 const TAIL_DUE = /\s*📅\s*(\d{4}-\d{2}-\d{2})\s*$/
+const TAIL_FLAG = /\s*⏫\uFE0F?\s*$/u
 const TAIL_DONE = /\s*✅\s*(\d{4}-\d{2}-\d{2})\s*$/
 /** ⏳(U+23F3) 뒤에 글꼴 표시자(U+FE0F)가 붙어 오기도 한다 — 폰 자판이 그렇게 넣는다 */
 const TAIL_SCHED = /\s*⏳\uFE0F?\s*(\d{4}-\d{2}-\d{2})\s*$/u
@@ -37,13 +53,15 @@ export function splitMeta(body: string): { text: string; meta: LineMeta } {
   const meta: LineMeta = { by: 'me' }
   let t = body
   // ⚠ 📅 가 표식 뒤에 와도 읽는다 — 옵시디언 Tasks 는 줄 맨 끝에 📅 를 붙인다(리뷰 10/16: 그때 짝 표식을 잃고 Akiflow 에 두 벌이 생겼다)
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 16; i++) {
     const d = !meta.due ? TAIL_DUE.exec(t) : null
     if (d) { meta.due = d[1]; t = t.slice(0, d.index); continue }
     const dn = !meta.doneAt ? TAIL_DONE.exec(t) : null
     if (dn) { meta.doneAt = dn[1]; t = t.slice(0, dn.index); continue }
     const sc = !meta.sched ? TAIL_SCHED.exec(t) : null
     if (sc) { meta.sched = sc[1]; t = t.slice(0, sc.index); continue }
+    const fl = !meta.flag ? TAIL_FLAG.exec(t) : null
+    if (fl) { meta.flag = true; t = t.slice(0, fl.index); continue }
     const m = TAIL_NOTE.exec(t); if (!m) break
     const v = m[1].trim()
     if (v === 'bot') meta.by = 'bot'
@@ -80,24 +98,25 @@ function stampProposed<T extends Partial<LineMeta>>(m: T, was?: boolean): T {
   return m.proposedAt || was ? m : { ...m, proposedAt: ymd(new Date()) }
 }
 export function metaTail(meta: Partial<LineMeta>): string {
-  return `${meta.due ? ` 📅 ${meta.due}` : ''}${meta.sched ? ` ⏳ ${meta.sched}` : ''}${meta.doneAt ? ` ✅ ${meta.doneAt}` : ''}${meta.someday ? ' <!-- someday -->' : ''}${meta.at ? ` <!-- at:${meta.at} -->` : ''}${meta.gcal ? ` <!-- gcal:${meta.gcal} -->` : ''}${meta.id ? ` <!-- t:${meta.id} -->` : ''}${meta.ak ? ` <!-- ak:${meta.ak} -->` : ''}${meta.note ? ` <!-- note:${meta.note} -->` : ''}${meta.by === 'bot' ? (meta.proposed ? ` <!-- bot:proposed${meta.proposedAt ? ` ${meta.proposedAt}` : ''} -->` : ' <!-- bot -->') : ''}`
+  return `${meta.flag ? ' ⏫' : ''}${meta.due ? ` 📅 ${meta.due}` : ''}${meta.sched ? ` ⏳ ${meta.sched}` : ''}${meta.doneAt ? ` ✅ ${meta.doneAt}` : ''}${meta.someday ? ' <!-- someday -->' : ''}${meta.at ? ` <!-- at:${meta.at} -->` : ''}${meta.gcal ? ` <!-- gcal:${meta.gcal} -->` : ''}${meta.id ? ` <!-- t:${meta.id} -->` : ''}${meta.ak ? ` <!-- ak:${meta.ak} -->` : ''}${meta.note ? ` <!-- note:${meta.note} -->` : ''}${meta.by === 'bot' ? (meta.proposed ? ` <!-- bot:proposed${meta.proposedAt ? ` ${meta.proposedAt}` : ''} -->` : ' <!-- bot -->') : ''}`
 }
 
 /** `- [ ] 제목: 설명 <!-- bot -->` 줄들을 읽는다. 중첩은 평평하게. 각 줄에 위쪽 `## 제목`(절)을 붙인다. */
 export function parseTodo(md: string): TodoItem[] {
   const out: TodoItem[] = []
   const lines = md.split(/\r?\n/)
-  let section = ''
+  let section = ''; const code = codeLines(lines), seen = new Map<string, number>()
   lines.forEach((raw, i) => {
-    const hm = HEAD.exec(raw)
+    const hm = code[i] ? null : HEAD.exec(raw)
     if (hm) { const t = hm[1].trim(); if (!/^todo$/i.test(t)) section = t; return } // 맨 위 «# todo» 는 문서 제목이지 절이 아니다
     const m = LINE.exec(raw)
     if (!m) return
-    const { text: body, meta } = splitMeta(m[3])
+    const { text: raw0, meta } = splitMeta(m[3]), { text: body, tags } = splitTags(raw0)
     const c = body.indexOf(':')
     const title = c > 0 ? body.slice(0, c).trim() : body
     const desc = c > 0 ? body.slice(c + 1).trim() : ''
-    out.push({ line: i, done: m[2] !== ' ', title, desc, by: meta.by, section, ...(meta.due ? { due: meta.due } : {}), ...(meta.ak ? { ak: meta.ak } : {}), ...(meta.proposed ? { proposed: true, ...(meta.proposedAt ? { proposedAt: meta.proposedAt } : {}) } : {}), ...(meta.note ? { note: meta.note } : {}), ...(meta.doneAt ? { doneAt: meta.doneAt } : {}), ...(meta.sched ? { sched: meta.sched } : {}), ...(meta.at ? { at: meta.at } : {}), ...(meta.gcal ? { gcal: meta.gcal } : {}), ...(meta.id ? { id: meta.id } : {}), ...(meta.someday ? { someday: true } : {}) })
+    const nth = seen.get(title) ?? 0; seen.set(title, nth + 1)
+    out.push({ line: i, done: m[2] !== ' ', title, desc, by: meta.by, section, ...(nth ? { nth } : {}), ...(meta.due ? { due: meta.due } : {}), ...(meta.ak ? { ak: meta.ak } : {}), ...(meta.proposed ? { proposed: true, ...(meta.proposedAt ? { proposedAt: meta.proposedAt } : {}) } : {}), ...(meta.note ? { note: meta.note } : {}), ...(meta.doneAt ? { doneAt: meta.doneAt } : {}), ...(meta.sched ? { sched: meta.sched } : {}), ...(meta.at ? { at: meta.at } : {}), ...(meta.gcal ? { gcal: meta.gcal } : {}), ...(meta.id ? { id: meta.id } : {}), ...(meta.someday ? { someday: true } : {}), ...(meta.flag ? { flag: true } : {}), ...(tags.length ? { tags } : {}) })
   })
   return out
 }
@@ -105,7 +124,7 @@ export function parseTodo(md: string): TodoItem[] {
 export function formatLine(title: string, desc: string, by: TodoItem['by'], done = false, meta: Omit<Partial<LineMeta>, 'by'> = {}): string {
   const t = title.trim().replace(/\s*:\s*$/, '')
   const body = desc.trim() ? `${t}: ${desc.trim()}` : t
-  return `- [${done ? 'x' : ' '}] ${body}${metaTail({ ...meta, by })}`
+  return `- [${done ? 'x' : ' '}] ${body}${tagTail(meta.tags)}${metaTail({ ...meta, by })}`
 }
 
 /**
@@ -133,9 +152,9 @@ export function editLine(md: string, line: number, title: string, desc: string, 
   const lines = md.split(/\r?\n/)
   const m = LINE.exec(lines[line] ?? '')
   if (!m || !title.trim()) return md
-  const { meta } = splitMeta(m[3])
+  const { text, meta } = splitMeta(m[3]), { tags } = splitTags(text)
   const next = due === undefined ? meta.due : due ?? undefined
-  lines[line] = `${m[1]}${formatLine(title, desc, meta.by, m[2] !== ' ', { ...meta, due: next })}`
+  lines[line] = `${m[1]}${formatLine(title, desc, meta.by, m[2] !== ' ', { ...meta, due: next, tags })}`
   return lines.join(nl)
 }
 /** CK-1 · 마감만 바꾼다 — 본문·표식은 바이트 그대로. `null` 이면 지운다 */
@@ -155,8 +174,8 @@ export function setMetaLine(md: string, line: number, patch: Partial<LineMeta>):
   const lines = md.split(/\r?\n/)
   const m = LINE.exec(lines[line] ?? '')
   if (!m) return md
-  const { text, meta } = splitMeta(m[3])
-  lines[line] = `${m[1]}- [${m[2]}] ${text}${metaTail(stampProposed({ ...meta, ...patch }, meta.proposed))}`
+  const { text, meta } = splitMeta(m[3]), body = patch.tags ? `${splitTags(text).text}${tagTail(patch.tags)}` : text
+  lines[line] = `${m[1]}- [${m[2]}] ${body}${metaTail(stampProposed({ ...meta, ...patch }, meta.proposed))}`
   return lines.join(nl)
 }
 /** 줄 삭제 — 그 줄만 지운다 (되돌리기는 화면이 addLine 으로) */
@@ -168,22 +187,25 @@ export function deleteLine(md: string, line: number): string {
   return lines.join(nl)
 }
 
-/** 새 항목 추가 — `section` 이 있으면 그 절의 마지막 항목 뒤, 없으면 첫 `## 완료` 절 앞 → 마지막 체크박스 뒤 → 파일 끝. */
-export function addLine(md: string, title: string, desc: string, by: TodoItem['by'], section = '', meta: Omit<Partial<LineMeta>, 'by'> = {}): string {
+/**
+ * 새 항목 추가 — `section` 이 있으면 그 절의 마지막 항목 뒤. 없으면 맨 앞의 `## 할 일`, 그것도 없이 섹션만 있으면 섹션 없는 자리(첫 섹션 앞),
+ * 섹션이 하나도 없으면 첫 `## 완료` 절 앞 → 마지막 체크박스 뒤 → 파일 끝. `done` 이면 끝낸 줄로 «완료» 절에.
+ */
+export function addLine(md: string, title: string, desc: string, by: TodoItem['by'], section = '', meta: Omit<Partial<LineMeta>, 'by'> = {}, done = false): string {
   const nl = md.includes('\r\n') ? '\r\n' : '\n'
   const lines = md.length ? md.split(/\r?\n/) : []
-  const entry = formatLine(title, desc, by, false, stampProposed(meta))
-  if (section) { // 그 절 안 마지막 항목 뒤 (절 끝의 빈 줄 위)
-    const start = lines.findIndex((l) => { const hm = HEAD.exec(l); return !!hm && hm[1].trim() === section })
+  const entry = formatLine(title, desc, by, done, stampProposed(meta)), secs = section ? [] : todoSections(md), base = baseSection(secs), code = codeLines(lines)
+  const want = done ? (h: string) => isDoneSection(h) : section || base ? (h: string) => h === (section || base) : null
+  if (want) { // 그 절 안 마지막 항목 뒤 (절 끝의 빈 줄 위)
+    const start = lines.findIndex((l, i) => { const hm = code[i] ? null : HEAD.exec(l); return !!hm && want(hm[1].trim()) })
     if (start >= 0) {
-      let end = lines.length
-      for (let i = start + 1; i < lines.length; i++) if (HEAD.test(lines[i])) { end = i; break }
-      let at = end
+      let at = endOf(lines, start)
       while (at > start + 1 && lines[at - 1].trim() === '') at--
       lines.splice(at, 0, entry)
       return lines.join(nl)
     }
   }
+  if (secs.length && !base) return moveToSection([...lines, entry].join(nl), lines.length, '')
   const doneIdx = lines.findIndex((l) => /^##\s*완료/.test(l))
   if (doneIdx >= 0) {
     let at = doneIdx
@@ -228,15 +250,92 @@ export function toggleAndMove(md: string, line: number, done: boolean, stamp?: s
   const next = toggleLine(md, line, done, stamp)
   if (!done || next === md) return next
   const lines = next.split(/\r?\n/)
-  let secStart = -1
-  for (let i = 0; i < lines.length; i++) { const hm = HEAD.exec(lines[i]); if (hm && isDoneSection(hm[1])) { secStart = i; break } }
+  const code = codeLines(lines), secStart = lines.findIndex((l, i) => { const hm = code[i] ? null : HEAD.exec(l); return !!hm && isDoneSection(hm[1]) })
   if (secStart < 0) return next // 완료 절이 없으면 제자리
-  if (line > secStart && !lines.slice(secStart + 1, line).some((l) => HEAD.test(l))) return next // 이미 완료 절 안
-  let end = lines.length
-  for (let i = secStart + 1; i < lines.length; i++) if (HEAD.test(lines[i])) { end = i; break }
-  let at = end
+  if (line > secStart && endOf(lines, secStart) > line) return next // 이미 완료 절 안
+  let at = endOf(lines, secStart)
   while (at > secStart + 1 && lines[at - 1].trim() === '') at--
   return moveLine(next, line, at)
+}
+
+/* ───────── TD · 섹션 — todo.md 의 `## 제목` ───────── */
+
+const DEEP = /^(#{2,6})\s+(.*)$/
+const split = (md: string) => ({ nl: md.includes('\r\n') ? '\r\n' : '\n', lines: md.split(/\r?\n/) })
+/** 제목 줄 찾기 — 코드 상자 안의 `#` 은 제목이 아니다 */
+const findHead = (lines: string[], is: (name: string) => boolean): number => { const code = codeLines(lines); return lines.findIndex((l, i) => { const m = code[i] ? null : DEEP.exec(l); return !!m && is(m[2].trim()) }) }
+const headAt = (lines: string[], name: string): number => findHead(lines, (h) => h === name)
+/** 제목 줄 다음부터 다음 제목 앞까지 */
+function endOf(lines: string[], from: number): number { const code = codeLines(lines); for (let i = from + 1; i < lines.length; i++) if (!code[i] && HEAD.test(lines[i])) return i; return lines.length }
+/**
+ * 섹션으로 세울 제목 — «완료» 와 체크박스 없이 글만 있는 절(«확인 필요» 같은 것)은 뺀다. 막 만든 빈 섹션은 넣는다.
+ * 맨 위 `# 제목` 은 문서 이름이라 섹션이 아니다.
+ */
+export function todoSections(md: string): string[] {
+  const { lines } = split(md), out: string[] = [], code = codeLines(lines)
+  lines.forEach((l, i) => {
+    const m = code[i] ? null : DEEP.exec(l); if (!m) return
+    const name = m[2].trim(), body = lines.slice(i + 1, endOf(lines, i)).filter((x) => x.trim())
+    if (!name || isDoneSection(name) || out.includes(name) || (body.length && !body.some((x) => LINE.test(x)))) return
+    out.push(name)
+  })
+  return out
+}
+/** TD · 맨 앞의 `## 할 일` 은 섹션이 아니라 목록 그 자체다 — 이름을 따로 보이지 않고, «섹션 없이» 가 여기를 가리킨다 */
+/** 붙들고 있던 할 일을 새 목록에서 다시 찾는다 — 그 줄이 그대로면 그 줄, 밀렸으면 이름이 같은 하나. 여럿이라 모르면 없다고 한다(엉뚱한 줄을 건드리지 않는다) */
+export const followItem = (list: TodoItem[], t: Pick<TodoItem, 'line' | 'title' | 'done'>): TodoItem | undefined => {
+  const at = list.find((x) => x.line === t.line && x.title === t.title); if (at) return at
+  const m = list.filter((x) => x.title === t.title && x.done === t.done); return m.length === 1 ? m[0] : undefined
+}
+export const baseSection = (secs?: string[]): string => (secs?.[0]?.trim() === '할 일' ? secs[0] : '')
+export const cleanSection = (s: string): string => s.replace(/[\r\n]+/g, ' ').replace(/^[#\s]+/, '').trim().slice(0, 60)
+const doneAtLine = (lines: string[]): number => findHead(lines, isDoneSection)
+/** 글을 `at` 에 넣는다 — 앞뒤로 빈 줄 하나씩 */
+const putBlock = (lines: string[], at: number, block: string[]): void => {
+  let a = at; while (a > 0 && !lines[a - 1].trim()) a--
+  let z = at; while (z < lines.length && !lines[z].trim()) z++
+  lines.splice(a, z - a, ...(a ? [''] : []), ...block, '')
+}
+/** 섹션 더하기 — «완료» 앞, 없으면 맨 끝 */
+export function addSection(md: string, name: string): string {
+  const { nl, lines } = split(md), n = cleanSection(name); if (!n || headAt(lines, n) >= 0) return md
+  if (!md.trim()) return `# todo${nl}${nl}## ${n}${nl}`
+  const d = doneAtLine(lines); putBlock(lines, d < 0 ? lines.length : d, [`## ${n}`]); return lines.join(nl)
+}
+export function renameSection(md: string, from: string, to: string): string {
+  const { nl, lines } = split(md), n = cleanSection(to), i = headAt(lines, from); if (!n || i < 0 || n === from || headAt(lines, n) >= 0) return md
+  lines[i] = `${DEEP.exec(lines[i])![1]} ${n}`; return lines.join(nl)
+}
+/** 섹션을 `before` 섹션 앞으로. null 이면 섹션들의 맨 뒤(«완료» 앞) */
+export function moveSection(md: string, name: string, before: string | null): string {
+  const { nl, lines } = split(md), i = headAt(lines, name); if (i < 0 || before === name) return md
+  const block = lines.splice(i, endOf(lines, i) - i); while (block.length > 1 && !block[block.length - 1].trim()) block.pop()
+  const b = before === null ? -1 : headAt(lines, before), d = doneAtLine(lines)
+  putBlock(lines, b >= 0 ? b : d < 0 ? lines.length : d, block); return lines.join(nl)
+}
+/** 섹션 지우기 — 제목만 없앤다. 그 안의 할 일과 글은 섹션 없는 자리(첫 섹션 앞)로 올라간다 */
+export function dropSection(md: string, name: string): string {
+  const { nl, lines } = split(md), i = headAt(lines, name); if (i < 0) return md
+  const block = lines.splice(i, endOf(lines, i) - i).slice(1); while (block.length && !block[0].trim()) block.shift(); while (block.length && !block[block.length - 1].trim()) block.pop()
+  if (!block.length) { if (lines[i] !== undefined && !lines[i].trim() && (!i || !lines[i - 1].trim())) lines.splice(i, 1); return lines.join(nl) }
+  let at = findHead(lines, () => true); if (at < 0) at = lines.length
+  let a = at; while (a > 0 && !lines[a - 1].trim()) a--
+  const loose = a > 0 && !HEAD.test(lines[a - 1])   // 섹션 없는 일이 이미 있으면 바로 아래에 잇는다
+  lines.splice(a, at - a, ...(loose || !a ? [] : ['']), ...block, ''); return lines.join(nl)
+}
+/** 할 일을 섹션으로 — 그 섹션 끝에. '' 은 섹션 없는 자리. `before` 를 주면 그 줄 앞. 밑에 들여 쓴 줄도 같이 간다 */
+export function moveToSection(md: string, line: number, name: string, before?: number): string {
+  const { nl, lines } = split(md); if (!LINE.test(lines[line] ?? '')) return md
+  let z = line + 1; while (z < lines.length && /^\s+\S/.test(lines[z]) && !LINE.test(lines[z])) z++
+  if (before !== undefined && before >= line && before <= z) return md
+  const mark = before === undefined ? -1 : before > line ? before - (z - line) : before, block = lines.splice(line, z - line)
+  let at: number
+  if (mark >= 0) at = mark
+  else if (name) { const h = headAt(lines, name); if (h < 0) return md; at = endOf(lines, h); while (at > h + 1 && !lines[at - 1].trim()) at-- }
+  else { at = findHead(lines, () => true); if (at < 0) at = lines.length; while (at > 0 && !lines[at - 1].trim()) at-- }
+  const under = at > 0 && !LINE.test(lines[at - 1]) && !/^\s+\S/.test(lines[at - 1]) && !name && mark < 0   // `# todo` 나 머리글 바로 밑이면 한 줄 띄운다
+  lines.splice(at, 0, ...(under ? [''] : []), ...block); if (HEAD.test(lines[at + block.length + (under ? 1 : 0)] ?? '')) lines.splice(at + block.length + (under ? 1 : 0), 0, '')
+  return lines.join(nl)
 }
 
 /**

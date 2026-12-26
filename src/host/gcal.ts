@@ -210,10 +210,12 @@ export class Gcal {
       } catch (e) { err = (e as Error).message; this.d.log?.(`캘린더 읽기 실패: ${err}`) }
       if (gen !== this.gen) return
       this.reading = null
-      const was = JSON.stringify([this.day, this.events, this.err, !!this.at])
-      if (events) this.events = events; else if (this.day !== day) this.events = []
+      const wide = () => JSON.stringify([...this.spans.values()].flatMap((c) => c.days.filter((d) => d.day === day)))
+      const was = JSON.stringify([this.day, this.events, this.err, !!this.at]), wideWas = wide()
+      // PL · 플래너는 여러 날을 따로 들고 있다 — 새로 읽은 하루는 거기에도 옮긴다(노트와 플래너가 다른 말을 하지 않게)
+      if (events) { const now = events; this.events = now; for (const c of this.spans.values()) c.days = c.days.map((d) => (d.day === day ? { day, events: now } : d)) } else if (this.day !== day) this.events = []
       this.day = day; this.at = this.now(); this.err = err ? '일정을 못 읽었어요' : ''
-      if (JSON.stringify([this.day, this.events, this.err, true]) !== was) this.d.changed()
+      if (JSON.stringify([this.day, this.events, this.err, true]) !== was || wide() !== wideWas) this.d.changed()
     })()
     this.reading = p
     return p

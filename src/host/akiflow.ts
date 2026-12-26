@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
-import { type AkFile, type AkLedger, type AkMode, type AkOp, type AkRemote, REOPEN, akKey, dueCandidates, emptyLedger, mapProjects, pairCandidates, planSync, pullRemote, seedLegacy } from '../core/akiflowSync'
+import { type AkFile, type AkLedger, type AkMode, type AkOp, type AkRemote, REOPEN, akKey, bare, dueCandidates, emptyLedger, mapProjects, pairCandidates, planSync, pullRemote, seedLegacy } from '../core/akiflowSync'
 import { addLine, editLine, parseTodo, setDueLine, setMetaLine, toggleAndMove } from '../core/todo'
 import type { Bot, RoutineDef } from '../core/types'
 import { atomicWrite } from './paths'
@@ -142,7 +142,7 @@ export class AkiflowSync {
         const t = f.items.find((x) => x.ak === op.akId); if (!t) continue
         const prev = l.pairs[op.akId]
         // 제목을 밀지 않은 짝(카드 대기)은 짝 기록의 제목을 그대로 둔다 — 고르기 전에 비교가 사라지지 않게
-        l.pairs[op.akId] = { rel: op.rel, title: op.op === 'update' && !op.title && prev ? prev.title : t.title, desc: t.desc, done: t.done, due: t.due ?? null, bot: t.by === 'bot', syncedAt: Date.now() }
+        l.pairs[op.akId] = { rel: op.rel, title: op.op === 'update' && op.title ? op.title.replace(/^🤖\s*/, '') : prev ? prev.title : t.title, desc: t.desc, done: t.done, due: t.due ?? null, bot: t.by === 'bot', syncedAt: Date.now() }
       } else if (op.op === 'delete') { delete l.pairs[op.akId]; delete l.gone[op.akId] }
     }
     if (l.runs?.[runId]) { const { [runId]: _done, ...rest } = l.runs; l.runs = rest }
@@ -159,7 +159,7 @@ export class AkiflowSync {
   legacyToProposed(): number {
     const l = this.ledger(); let n = 0
     for (const f of this.folders()) {
-      const want = new Set(l.legacy[f.rel] ?? []); if (!want.size) continue
+      const want = new Set((l.legacy[f.rel] ?? []).map(bare)); if (!want.size) continue
       const p = todoPath(f.abs); let md = readFileSync(p, 'utf8')
       for (const t of parseTodo(md)) if (t.by === 'bot' && !t.proposed && !t.ak && !t.done && want.has(t.title)) { md = setMetaLine(md, t.line, { proposed: true }); n++ }
       atomicWrite(p, md); this.onTodo(f.botId)
@@ -187,7 +187,7 @@ export class AkiflowSync {
       if (p && choice === 'local' && c.field === 'desc') p.desc = c.remote   // 다음 계획에서 todo.md 설명으로 Akiflow 를 고친다
       if (p && choice === 'remote') {
         const f = this.folders().find((x) => x.rel === c.rel); const t = f?.items.find((x) => x.ak === c.akId)
-        if (f && t) { const pth = todoPath(f.abs); atomicWrite(pth, editLine(readFileSync(pth, 'utf8'), t.line, c.field === 'desc' ? t.title : c.remote, c.field === 'desc' ? c.remote : t.desc)); this.onTodo(f.botId) }
+        if (f && t) { const pth = todoPath(f.abs); atomicWrite(pth, editLine(readFileSync(pth, 'utf8'), t.line, c.field === 'desc' ? t.title : bare(c.remote), c.field === 'desc' ? c.remote : t.desc)); this.onTodo(f.botId) }
         if (c.field === 'desc') p.desc = c.remote; else p.title = c.remote
       }
     }
@@ -195,7 +195,7 @@ export class AkiflowSync {
       const a = l.pairAsks.find((x) => x.id === id); if (!a) return
       l.pairAsks = l.pairAsks.filter((x) => x.id !== id)
       if (choice === 'pair') {
-        const f = this.folders().find((x) => x.rel === a.rel); const t = f?.items.find((x) => x.title === a.title && !x.ak)
+        const f = this.folders().find((x) => x.rel === a.rel); const t = f?.items.find((x) => x.title === bare(a.title) && !x.ak)
         if (f && t) {
           const pth = todoPath(f.abs); atomicWrite(pth, setMetaLine(readFileSync(pth, 'utf8'), t.line, { ak: a.akId })); this.onTodo(f.botId)
           // 짝 직후 한 번은 todo.md 쪽으로 Akiflow 를 맞춘다(제목의 🤖·출처 줄) — 짝 기록은 비교가 일어나게 비워 둔다

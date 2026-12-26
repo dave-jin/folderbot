@@ -37,7 +37,7 @@ export function GapBtns({ g }: { g: Gap }) {
 
 // ───────── 끌기 ─────────
 /** 끌고 있는 할 일 — 브라우저는 끄는 동안 dataTransfer 를 못 읽게 해서 여기 적어 둔다 */
-export const drag: { cur: { t: DayTodo; off: number } | null; /** GC · 끌고 있는 구글 일정 — 시간표 안에서만 옮긴다. 목록이나 종일 칸은 `cur` 만 받는다 */ ev: { e: CalEvent; day: string; off: number } | null } = { cur: null, ev: null }
+export const drag: { cur: { t: DayTodo; off: number } | null; /** GC · 끌고 있는 구글 일정 — 시간표 안에서만 옮긴다. 목록이나 종일 칸은 `cur` 만 받는다 */ ev: { e: CalEvent; day: string; off: number } | null; /** PL · 여러 개를 골라 놓고 그중 하나를 끌면 다 같이 간다 */ many: DayTodo[] | null } = { cur: null, ev: null, many: null }
 /** UN · 폴더 화면의 할 일 칸 — 시간표가 떠 있는 동안 목록의 줄을 시간표가 아는 할 일로 바꿔 준다 */
 export const book: { find: ((botId: string, line: number, title: string, rel?: string) => DayTodo | undefined) | null; unplace: ((t: DayTodo) => void) | null } = { find: null, unplace: null }
 /** 목록 줄을 집었다 — 시간표가 없으면 아무 일도 없다 */
@@ -45,8 +45,8 @@ export function lift(e: React.DragEvent, botId: string, t: { line: number; title
   const x = t.done ? undefined : book.find?.(botId, t.line, t.title, rel); if (!x) return
   drag.cur = { t: x, off: 0 }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', t.title)
 }
-export function dragProps(t: DayTodo, off = false) {
-  return { draggable: !off, onDragStart: (e: React.DragEvent) => { drag.cur = { t, off: 0 }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', t.title) }, onDragEnd: () => { drag.cur = null } }
+export function dragProps(t: DayTodo, off = false, many?: () => DayTodo[] | null) {
+  return { draggable: !off, onDragStart: (e: React.DragEvent) => { drag.cur = { t, off: 0 }; drag.many = many?.() ?? null; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', t.title) }, onDragEnd: () => { drag.cur = null; drag.many = null } }
 }
 /** 놓을 자리 — 레일 줄 · 종일 칸 · 목록. 끌고 있는 동안만 켜진다 */
 export function useDrop(onDrop: (t: DayTodo) => void, ok: (t: DayTodo) => boolean = () => true) {
@@ -100,6 +100,8 @@ export interface TimeGridP {
   onDay?: (day: string) => void
   /** 할 일 하나를 자세히 — 주면 종일 줄과 칸 메뉴의 제목, 메뉴가 없는 화면(폰)의 칸이 이것을 부른다 */
   onOpen?: (key: string) => void
+  /** PL · 여러 개를 끌어 놓았다 — 그 시각부터 차례로 */
+  onMany?: (l: DayTodo[], day: string, at: number) => void
   /** 빈 자리에 적기 */
   onAdd?: (text: string, day: string, at: number) => void
 }
@@ -134,7 +136,7 @@ export function TimeGrid(p: TimeGridP) {
     return { col: colOf(a), day: a.d.day, at, min, over }
   }
   const show = (g: Ghost | null) => setGhost((o) => (o && g && o.col === g.col && o.at === g.at ? o : g))
-  const put = (g: Ghost | null) => { const t = drag.cur?.t, v = drag.ev, a = g && days.find((d) => colOf(d) === g.col); drag.cur = null; drag.ev = null; setGhost(null); if (!a || !g) return; if (t) { if (!(t.sched === g.day && t.at === g.at)) void a.place(t, g.at) } else if (v) void sendEv(a, v.e, v.day, { ...slotOf(v.e, v.day), day: g.day, at: g.at }) }
+  const put = (g: Ghost | null) => { const t = drag.cur?.t, v = drag.ev, a = g && days.find((d) => colOf(d) === g.col); drag.cur = null; drag.ev = null; setGhost(null); if (!a || !g) return; if (t && p.onMany && (drag.many?.length ?? 0) > 1) { p.onMany(drag.many!, g.day, g.at); return } if (t) { if (!(t.sched === g.day && t.at === g.at)) void a.place(t, g.at) } else if (v) void sendEv(a, v.e, v.day, { ...slotOf(v.e, v.day), day: g.day, at: g.at }) }
   // GC · 구글 일정 — 옮기거나 늘리면 보내는 동안 새 자리에 흐리게 서 있고, 거절되면 제자리로 돌아온다
   const [going, setGoing] = useState<Going | null>(null), [card, setCard] = useState<{ at: Anchor; id: string; col: string; by: HTMLElement } | null>(null)
   const sendEv = async (a: Acts, e: CalEvent, day: string, to: EvTo) => { const was = slotOf(e, day); if (to.day === was.day && to.at === was.at && to.min === was.min) return; setCard(null); const g = { ...to, id: e.id }; setGoing(g); await editEvent(a.c, e, was, to, a.today); setGoing((x) => (x === g ? null : x)) }
@@ -235,7 +237,7 @@ function DayCol({ a, p, win, ppm, ghost, end, going, sendEv, onEv }: { a: Acts; 
         draggable={!phone && !t.done} onDragStart={(e) => { if (rzOn.current) { e.preventDefault(); return } drag.cur = { t, off: e.clientY - e.currentTarget.getBoundingClientRect().top }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', t.title) }} onDragEnd={() => { drag.cur = null; end() }}
         onTouchStart={phone && !p.near ? (e) => hold(e, t) : undefined}>
         <label className="hit"><input type="checkbox" className="chk" checked={t.done} onChange={() => a.done(t)} aria-label={`«${t.title}» 끝냄`} /></label>
-        <button className="bb" onClick={(e) => open(x, e.currentTarget.parentElement!)}><span className="el">{plainTitle(t.title)}</span><span className="s el">{hm(t.at!)} · {minText(min)}{many || p.mine === t.botId ? '' : ` · ${t.folder}`}</span></button>
+        <button className="bb" onClick={(e) => open(x, e.currentTarget.parentElement!)} onDoubleClick={() => { if (!p.menu || !p.onOpen) return; setMenu(null); p.onOpen(key) }}><span className="el">{plainTitle(t.title)}</span><span className="s el">{hm(t.at!)} · {minText(min)}{many || p.mine === t.botId ? '' : ` · ${t.folder}`}</span></button>
         {t.cal ? many || q.cols > 1 || t.cal === 'ok' ? <span className={`cs i ${t.cal}`} aria-label={`캘린더 ${CAL_TEXT[t.cal]}`}>{t.cal === 'ok' ? <Icon n="check" size={12} /> : null}</span> : <Cs cal={t.cal} /> : null}
         {phone || t.done ? null : <i className="rz" onPointerDown={(e) => grip(e, t, keyOf(t), (n) => a.len(t, n))} title="끌어서 길이 바꾸기" />}
       </div>

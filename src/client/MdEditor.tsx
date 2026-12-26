@@ -11,7 +11,7 @@ import { syntaxTree, syntaxHighlighting, defaultHighlightStyle, HighlightStyle }
 import { tags as t } from '@lezer/highlight'
 import { BARE_URL_RE } from '../core/favicon'
 import { GLOBE, faviconNow, onFavicon } from './favicons'
-import { cycleHeading, formatKeymap, selectionBar, setCite, type CiteApi, setListKind, setWikiFiles, slashMenu, toggleWrap } from './mdFormat'
+import { cycleHeading, formatKeymap, selectionBar, type CiteApi, type MdEnv, mdEnv, setListKind, slashMenu, toggleWrap } from './mdFormat'
 import { RaiseWidget, WhenWidget, chipText, number, onWhen, setLine, todoExt, todoMode, toggleAt, waiting, type OnWhen, type TodoMode } from './mdTodo'
 import { hasId, isTask, tailAt } from '../core/docTodo'
 import { Icon } from './FolderBot'
@@ -669,9 +669,8 @@ const HIDE = Decoration.replace({})
  *    걸리는데 그동안 화면에 아무 일도 안 일어나면 사람이 한 번 더 붙여넣는다.
  * ⚠ 실패하면 자리표시자를 **지운다** — 남겨 두면 문서에 «올리는 중…» 이 박혀 저장된다.
  */
-const pasteRef: { current?: ((f: File) => Promise<string | null>) | undefined } = {}
 async function putImages(view: EditorView, files: File[], at: number): Promise<void> {
-  const up = pasteRef.current
+  const up = view.state.facet(mdEnv).paste
   if (!up) return
   for (const f of files) {
     const mark = `![올리는 중… ${f.name}]()`
@@ -691,16 +690,20 @@ async function putImages(view: EditorView, files: File[], at: number): Promise<v
 function imageDrop(): Extension {
   return EditorView.domEventHandlers({
     paste(e, view) {
+      const { paste, grab } = view.state.facet(mdEnv), all = Array.from(e.clipboardData?.files ?? [])
+      if (grab && all.length) { e.preventDefault(); e.stopPropagation(); grab(all); return true }
       const imgs = Array.from(e.clipboardData?.items ?? []).filter((i) => i.type.startsWith('image/')).map((i) => i.getAsFile()).filter((f): f is File => !!f)
-      if (!imgs.length || !pasteRef.current) return false
+      if (!imgs.length || !paste) return false
       e.preventDefault()
       const d = new Date()
       void putImages(view, imgs.map((f, i) => new File([f], `스크린샷_${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}_${d.getHours()}${String(d.getMinutes()).padStart(2, '0')}${i ? `-${i + 1}` : ''}.${(f.type.split('/')[1] ?? 'png').replace('jpeg', 'jpg')}`, { type: f.type })), view.state.selection.main.from)
       return true
     },
     drop(e, view) {
+      const { paste, grab } = view.state.facet(mdEnv), all = Array.from(e.dataTransfer?.files ?? [])
+      if (grab && all.length) { e.preventDefault(); e.stopPropagation(); grab(all); return true }
       const imgs = Array.from(e.dataTransfer?.files ?? []).filter((f) => f.type.startsWith('image/'))
-      if (!imgs.length || !pasteRef.current) return false
+      if (!imgs.length || !paste) return false
       e.preventDefault()
       const at = view.posAtCoords({ x: e.clientX, y: e.clientY }) ?? view.state.selection.main.from
       void putImages(view, imgs, at)
@@ -721,13 +724,9 @@ const hitField = StateField.define<DecorationSet>({
   provide: (f) => EditorView.decorations.from(f)
 })
 
-interface BuildOpts { onOpen?: (t: string) => void; look?: (el: HTMLElement) => void; rawUrl?: (rel: string) => string }
-let opts: BuildOpts = {}
-export function setEditorOpts(o: BuildOpts): void { opts = o }
-
 interface Atom { from: number; to: number; block?: boolean }
 function build(state: EditorState): { deco: DecorationSet; atoms: Atom[] } {
-  const active = activeLines(state)
+  const active = activeLines(state), opts = state.facet(mdEnv)
   const marks: Range<Decoration>[] = []
   const atoms: Atom[] = []
   const tree = syntaxTree(state)
@@ -1018,6 +1017,8 @@ export interface MdEditorProps {
   cite?: CiteApi
   /** 빈 문서에 옅게 보이는 말 */
   hint?: string
+  /** TD · 붙여넣거나 놓은 파일을 글에 넣지 않고 넘긴다 — 할 일 상세에서는 첨부가 된다 */
+  onFiles?: (files: File[]) => void
   /** 이미지 경로 → 실제로 받을 수 있는 주소 */
   rawUrl?: (rel: string) => string
   /** DW · 열 때 맨 위에 둘 자리(줄 번호 · 그 줄 안 글자) — 지난번에 읽던 곳 (`docPos.ts`) */
@@ -1054,15 +1055,12 @@ function scrollToPos(v: EditorView, p: { l: number; c?: number }): void {
  */
 function eolOf(s: string): '\r\n' | '\n' { return /\r\n/.test(s) && !/(^|[^\r])\n/.test(s) ? '\r\n' : '\n' }
 
-export default function MdEditor({ value, onCommit, onChange, readOnly, onOpen, look, cite, hint, todo, onTodo, rawUrl, files, onPasteImage, onReady, pos, onPos, bar }: MdEditorProps) {
+export default function MdEditor({ value, onCommit, onChange, readOnly, onOpen, look, cite, hint, todo, onTodo, rawUrl, files, onPasteImage, onFiles, onReady, pos, onPos, bar }: MdEditorProps) {
   const onTodoRef = useRef(onTodo); onTodoRef.current = onTodo
   const [typing, setTyping] = useState(false); const barRef = useRef(bar); barRef.current = bar; const pic = useRef<HTMLInputElement>(null)
-  setEditorOpts({ onOpen, look, rawUrl })
-  setCite(cite)
-  // ⚠ 자동완성·붙여넣기는 CodeMirror 확장 안에서 돈다 — React 클로저가 아니라 **모듈 한 곳**을 본다
+  const env = useRef<MdEnv>({}); Object.assign(env.current, { onOpen, look, rawUrl, cite, files, paste: onPasteImage, grab: onFiles })
+  // ⚠ 자동완성·붙여넣기는 CodeMirror 확장 안에서 돈다 — React 클로저가 아니라 **이 편집기의 `env`** 를 본다
   //    (편집기는 한 번만 만들어지므로, 여기서 최신 것을 계속 갈아 끼워야 한다)
-  setWikiFiles(files)
-  pasteRef.current = onPasteImage
   const box = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | null>(null)
   const commitRef = useRef(onCommit); commitRef.current = onCommit
@@ -1091,6 +1089,7 @@ export default function MdEditor({ value, onCommit, onChange, readOnly, onOpen, 
     const stampNew = () => { const v = viewRef.current; if (!v || v.composing) return; const t = number(v.state); if (t) v.dispatch(t) }
     const flush = () => { if (!pending) return; stampNew(); emit() }
     const ext: Extension[] = [
+      mdEnv.of(env.current),
       /**
        * ⏎ 는 목록·체크박스·인용을 **이어 쓴다**, 빈 항목에서 ⏎ 는 목록을 끝낸다 (`markdownKeymap`, 2026-09-16).
        * ⚠ `defaultKeymap` 보다 **앞**에 둔다 — 같은 ⏎ 를 기본 키맵이 먼저 먹으면 그냥 줄바꿈이다.

@@ -1,7 +1,7 @@
 import { syntaxTree } from '@codemirror/language'
 import { atQuery } from '../core/cite'
-import { autocompletion, type Completion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete'
-import { EditorSelection, type Extension } from '@codemirror/state'
+import { autocompletion, closeCompletion, completionStatus, type Completion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete'
+import { EditorSelection, Facet, Prec, type Extension } from '@codemirror/state'
 import { EditorView, ViewPlugin, keymap, type ViewUpdate } from '@codemirror/view'
 
 /**
@@ -141,22 +141,25 @@ function slashSource(ctx: CompletionContext): CompletionResult | null {
 
 /* ── `[[` 위키링크 자동완성 (Rondo 이식 B5) ─────────────────────────────────
    🔴 **목록은 편집기가 모른다** — 어느 폴더의 문서인지는 문서 열(Doc)이 안다. 그래서 여기는
-      «불러다 주는 함수» 한 개만 들고 있는다(`setWikiFiles`).
+      «불러다 주는 함수» 한 개만 들고 있는다(`mdEnv.files`).
    ⚠ 목록은 **한 번만 받아 캐시한다** — 글자를 칠 때마다 트리를 다시 훑으면 두 글자째부터 버벅인다.
       문서 탭이 바뀌면 Doc 이 새 함수를 넣어 주므로 캐시도 함께 버려진다. */
-let wikiGet: (() => Promise<string[]>) | undefined
-let wikiCache: Promise<string[]> | null = null
-export function setWikiFiles(f?: () => Promise<string[]>): void { if (f !== wikiGet) { wikiGet = f; wikiCache = null } }
+/**
+ * TD · 편집기 하나가 쥔 것들 — 전에는 모듈 전역이라 편집기가 둘이면(오늘 노트와 할 일 상세) 나중에 그린 쪽 것을 둘 다 썼다.
+ * 편집기마다 자기 것을 갖고, React 가 그릴 때마다 속만 갈아 끼운다.
+ */
+export interface MdEnv { onOpen?: (t: string) => void; look?: (el: HTMLElement) => void; rawUrl?: (rel: string) => string; cite?: CiteApi; files?: () => Promise<string[]>; cache?: { of: unknown; list: Promise<string[]> }; paste?: (f: File) => Promise<string | null>; /** 붙여넣거나 놓은 파일을 글에 넣지 않고 넘긴다 */ grab?: (f: File[]) => void }
+export const mdEnv = Facet.define<MdEnv, MdEnv>({ combine: (v) => v[0] ?? {} })
 
 /** `[[…` 안에서 문서 이름을 고른다. ⚠ `from` 은 **여는 괄호 다음** (슬래시 메뉴와 같은 이유) */
 function wikiSource(ctx: CompletionContext): Promise<CompletionResult | null> | null {
   const line = ctx.state.doc.lineAt(ctx.pos)
   const head = line.text.slice(0, ctx.pos - line.from)
   const m = /\[\[([^\]|[]*)$/.exec(head)
-  if (!m || !wikiGet) return null
+  const env = ctx.state.facet(mdEnv); if (!m || !env.files) return null
   const from = line.from + m.index + 2
-  if (!wikiCache) wikiCache = wikiGet().catch(() => [])
-  return wikiCache.then((all): CompletionResult | null => {
+  if (env.cache?.of !== env.files) env.cache = { of: env.files, list: env.files().catch(() => []) }
+  return env.cache!.list.then((all): CompletionResult | null => {
     if (!all.length) return null
     const options: Completion[] = all.slice(0, 400).map((rel) => {
       const name = (rel.split('/').pop() ?? rel).replace(/\.md$/i, '')
@@ -180,13 +183,11 @@ function wikiSource(ctx: CompletionContext): Promise<CompletionResult | null> | 
 /* ── UN · `@` 로 다른 문서 인용 (docs/PRD.md §4.9) ─────────────────────────
    볼트 전체라 목록을 통째로 받지 않고 **칠 때마다 메인에 묻는다**(차례와 거르기는 `core/cite`). 그래서 CodeMirror 의 거르기는 끈다 —
    켜면 조합 중인 한글(«사저» → «사전»)이 여기서 다시 걸러져 사라진다. */
-export interface CiteItem { name: string; dir: string; tier: 0 | 1 | 2; /** `[[ ]]` 안에 적을 글 */ write: string }
+export interface CiteItem { name: string; dir: string; tier: 0 | 1 | 2; /** `[[ ]]` 안에 적을 글 */ write: string; /** 볼트에서 본 경로 */ vrel?: string }
 export interface CiteApi { find: (q: string) => Promise<CiteItem[]>; /** 없는 이름 — 새 문서를 만들고 적을 글을 돌려준다 */ make: (name: string) => Promise<string | null> }
-let cite: CiteApi | undefined
-export function setCite(c?: CiteApi): void { cite = c }
 const CITE_SEC = [{ name: '이 폴더', rank: 0 }, { name: '볼트', rank: 1 }, { name: '보관', rank: 2 }], CITE_NEW = { name: '새로 만들기', rank: 3 }
 async function citeSource(ctx: CompletionContext): Promise<CompletionResult | null> {
-  if (!cite) return null
+  const { cite } = ctx.state.facet(mdEnv); if (!cite) return null
   const line = ctx.state.doc.lineAt(ctx.pos); const hit = atQuery(line.text.slice(0, ctx.pos - line.from)); if (!hit) return null
   const at = line.from + hit.at
   for (let n: { name: string; parent: unknown } | null = syntaxTree(ctx.state).resolveInner(ctx.pos, -1); n; n = n.parent as typeof n) if (/Code/.test(n.name)) return null   // 코드 안의 @ 는 글자다
@@ -200,7 +201,9 @@ async function citeSource(ctx: CompletionContext): Promise<CompletionResult | nu
 }
 
 export function slashMenu(): Extension {
-  return autocompletion({ override: [slashSource, wikiSource, citeSource], optionClass: (c) => (c.type && c.type !== 'keyword' ? `cite-${c.type}` : ''), icons: false, defaultKeymap: true, activateOnTyping: true })
+  // 글을 친 직후에는 목록이 안 떴어도 «찾는 중» 이라 ⎋ 를 먹는다 — 보이는 목록이 없으면 그 ⎋ 는 창을 닫는 데 쓴다 (TD · 2026-12-26)
+  const esc = Prec.highest(keymap.of([{ key: 'Escape', run: (v) => { if (completionStatus(v.state) === 'pending') closeCompletion(v); return false } }]))
+  return [esc, autocompletion({ override: [slashSource, wikiSource, citeSource], optionClass: (c) => (c.type && c.type !== 'keyword' ? `cite-${c.type}` : ''), icons: false, defaultKeymap: true, activateOnTyping: true })]
 }
 
 export const formatKeymap = keymap.of([

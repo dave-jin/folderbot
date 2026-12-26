@@ -9,6 +9,16 @@
  * ```
  * # 강의 슬라이드 검토
  *
+ * ## 내용
+ * ### 정할 것
+ * - [ ] 회차와 주제
+ *
+ * ## 링크
+ * - [트랙 소개](https://…)
+ *
+ * ## 첨부
+ * - [초안.pdf](<../../02_작업/초안.pdf>)
+ *
  * ## 프롬프트
  * PARA AI 2회차 슬라이드 뒷부분을 읽고 …
  *
@@ -18,23 +28,37 @@
  * ## 지난 경위
  * 11/20 … (봇이 줄에서 덜어 낸 설명)
  * ```
- * ⚠ 모르는 절은 그대로 둔다(`rest`) — 사람이 손으로 적은 것을 잃지 않는다.
+ * 내용 · 링크 · 첨부는 TD(2026-12-26 상세 편집)에서 생겼다. 내용 안의 제목은 `###` 부터다 — `##` 는 이 파일의 절이라 부딪친다.
+ * ⚠ 모르는 절은 그대로 둔다(`rest`) — 사람이 손으로 적은 것을 잃지 않는다. 링크 · 첨부 · 사진 절 안의 모르는 줄(`extra`)과 줄 뒤에 붙인 말(`tails`)도 같다.
+ * ⚠ 안 닫힌 코드 상자는 쓸 때 우리가 닫고(`SHUT`) 읽을 때 뗀다 — 안 그러면 뒤의 절이 모두 코드로 읽힌다.
  */
+
+import { codeLines, openFence } from './fence'
 
 export const NOTE_DIR = 'todo.assets/notes'
 export const ASSET_DIR = 'todo.assets'
 
+export interface NoteLink { url: string; title: string }
 export interface TodoNote {
   title: string
   prompt: string
   /** `todo.assets/` 안 파일 이름들 */
   images: string[]
   history: string
+  /** TD · 긴 내용 — 마크다운. 짧은 한 줄이면 비어 있고 줄의 설명이 그 자리를 한다 */
+  body: string
+  links: NoteLink[]
+  /** TD · 첨부 — 봇 폴더 기준 경로. 우리가 복사해 둔 것은 `todo.assets/<id>-이름`, 볼트 안 파일은 제자리 경로 */
+  files: string[]
   /** 우리가 모르는 절들 — 원문 그대로 */
   rest: string
+  /** 링크 · 첨부 · 사진 절에서 우리가 못 읽은 줄들 */
+  extra: Partial<Record<'links' | 'files' | 'images', string[]>>
+  /** 링크 주소나 첨부 경로 → 그 줄 뒤에 붙어 있던 말 */
+  tails: Record<string, string>
 }
 
-export const emptyNote = (title = ''): TodoNote => ({ title, prompt: '', images: [], history: '', rest: '' })
+export const emptyNote = (title = ''): TodoNote => ({ title, prompt: '', images: [], history: '', body: '', links: [], files: [], rest: '', extra: {}, tails: {} })
 export const noteRel = (id: string): string => `${NOTE_DIR}/${id}.md`
 export const validNoteId = (id: string): boolean => /^[a-z0-9-]{3,40}$/i.test(id)
 
@@ -43,48 +67,91 @@ export function newNoteId(now = Date.now(), rnd = Math.random): string {
   return `${now.toString(36)}${Math.floor(rnd() * 1296).toString(36).padStart(2, '0')}`
 }
 
-const SEC = { prompt: '프롬프트', images: '사진', history: '지난 경위' } as const
+const SEC = { body: '내용', links: '링크', files: '첨부', prompt: '프롬프트', images: '사진', history: '지난 경위' } as const
+type Key = keyof typeof SEC
+/** 우리가 닫은 코드 상자라는 표시 — 읽을 때 닫은 줄째 뗀다 */
+const SHUT = '<!-- 코드 닫음 -->'
+const shut = (md: string): string => { const on = openFence(md); return on ? `${md}\n${on}\n${SHUT}` : md }
+const unshut = (md: string): string => (md.endsWith(`\n${SHUT}`) ? md.slice(0, -SHUT.length - 1).replace(/\n[^\n]*$/, '') : md)
+/** 내용 안의 큰 제목은 `###` 로 내린다 — `#` · `##` 는 이 파일이 쓴다 */
+export const calmHeads = (md: string): string => { const l = md.split('\n'), code = codeLines(l, true); return l.map((x, i) => (code[i] ? x : x.replace(/^#{1,2}(?=\s)/, '###'))).join('\n') }
+const un = (s: string): string => { try { return decodeURIComponent(s) } catch { return s } }
+/** `- [이름](주소) 뒤에 붙인 말` — 주소는 `<…>` 로 두르거나, 안 두르면 짝이 맞는 괄호까지 */
+const LINK = /^\s*[-*]\s*\[((?:\\.|[^\]\\])*)\]\((?:<([^>]+)>|((?:[^()]|\([^()]*\))+))\)(.*)$/, BARE = /^\s*[-*]\s*<?(https?:\/\/[^\s<>]+)>?(.*)$/
 
 export function parseNote(md: string): TodoNote {
   const n = emptyNote()
-  const lines = md.replace(/\r\n/g, '\n').split('\n')
-  let cur: 'prompt' | 'images' | 'history' | 'rest' | null = null
-  const buf: Record<'prompt' | 'images' | 'history' | 'rest', string[]> = { prompt: [], images: [], history: [], rest: [] }
-  for (const l of lines) {
-    const h1 = /^#\s+(.*)$/.exec(l)
+  const buf: Record<Key | 'rest', string[]> = { body: [], links: [], files: [], prompt: [], images: [], history: [], rest: [] }
+  let cur: Key | 'rest' | null = null
+  const lines = md.replace(/\r\n/g, '\n').split('\n'), inCode = codeLines(lines)
+  for (const [i, l] of lines.entries()) {
+    const code = inCode[i], h1 = code ? null : /^#\s+(.*)$/.exec(l)
     if (h1 && !n.title && cur === null) { n.title = h1[1].trim(); continue }
-    const h2 = /^##\s+(.*)$/.exec(l)
+    const h2 = code ? null : /^##\s+(.*)$/.exec(l)
     if (h2) {
       const t = h2[1].trim()
-      cur = t === SEC.prompt ? 'prompt' : t === SEC.images ? 'images' : t === SEC.history ? 'history' : 'rest'
+      cur = (Object.keys(SEC) as Key[]).find((k) => SEC[k] === t) ?? 'rest'
       if (cur === 'rest') buf.rest.push(l)
       continue
     }
-    if (cur) buf[cur].push(l)
+    buf[cur ?? 'body'].push(l)   // 첫 절보다 앞에 적은 글도 내용이다
   }
   const trim = (a: string[]) => a.join('\n').replace(/^\n+|\n+$/g, '')
-  n.prompt = trim(buf.prompt)
-  n.history = trim(buf.history)
-  n.rest = trim(buf.rest)
+  const text = (a: string[]) => unshut(trim(a)); n.body = text(buf.body); n.prompt = text(buf.prompt); n.history = text(buf.history); n.rest = trim(buf.rest)
+  const odd = (k: 'links' | 'files' | 'images', l: string) => { if (l.trim()) (n.extra[k] ??= []).push(l) }, tail = (k: string, s: string) => { if (s.trim()) n.tails[k] = s.trimEnd() }
   for (const l of buf.images) {
-    const m = /!\[[^\]]*\]\(([^)]+)\)/.exec(l) ?? /!\[\[([^\]|]+)/.exec(l)
-    if (!m) continue
-    const name = decodeURI(m[1].trim()).replace(/^\.\.\//, '').replace(/^todo\.assets\//, '')
-    if (name && !name.includes('/') && !n.images.includes(name)) n.images.push(name)
+    const m = /!\[[^\]]*\]\(((?:[^()]|\([^()]*\))+)\)/.exec(l) ?? /!\[\[([^\]|]+)/.exec(l)
+    if (!m) { odd('images', l); continue }
+    const name = un(m[1].trim()).replace(/^\.\.\//, '').replace(/^todo\.assets\//, '')
+    if (!name || name.includes('/')) odd('images', l); else if (!n.images.includes(name)) n.images.push(name)
+  }
+  for (const l of buf.links) {
+    const m = LINK.exec(l), b = m ? null : BARE.exec(l), url = m?.[2] ?? m?.[3] ?? b?.[1] ?? ''
+    if (!isUrl(url)) { odd('links', l); continue }
+    if (!n.links.some((x) => x.url === url)) { n.links.push({ url, title: m ? m[1].replace(/\\(.)/g, '$1') : url }); tail(url, m?.[4] ?? b?.[2] ?? '') }
+  }
+  for (const l of buf.files) {
+    const m = LINK.exec(l), to = m ? m[2] ?? m[3] : '', rel = to && !/^[a-z][a-z0-9+.-]*:/i.test(to) ? fromNote(un(to)) : ''
+    if (!rel) { odd('files', l); continue }
+    if (!n.files.includes(rel)) { n.files.push(rel); tail(rel, m![4]) }
   }
   return n
 }
+/** 세부 파일(`todo.assets/notes/`)에서 본 경로 ↔ 봇 폴더에서 본 경로 */
+const fromNote = (p: string): string => norm(`${NOTE_DIR}/${p}`)
+const toNote = (rel: string): string => (rel.startsWith(`${ASSET_DIR}/`) ? `../${rel.slice(ASSET_DIR.length + 1)}` : `../../${rel}`)
+/** `a/../b` 를 편다. 폴더 밖으로 나가는 `../` 는 앞에 남는다 */
+export function norm(p: string): string { const out: string[] = []; for (const s of p.split('/')) { if (!s || s === '.') continue; if (s === '..' && out.length && out[out.length - 1] !== '..') out.pop(); else out.push(s) } return out.join('/') }
+/** 폴더가 바뀔 때 — 볼트 기준 폴더 `from` 에서 본 경로를 `to` 에서 본 경로로 */
+export function rebase(rel: string, from: string, to: string): string {
+  const a = norm(`${from}/${rel}`).split('/'), b = norm(to).split('/').filter(Boolean); let i = 0; while (i < b.length && i < a.length - 1 && a[i] === b[i]) i++
+  return [...b.slice(i).map(() => '..'), ...a.slice(i)].join('/')
+}
+/** 링크로 받는 주소 — 웹만 */
+export const isUrl = (s: string): boolean => /^https?:\/\/[^\s/$.?#][^\s]*$/i.test(s.trim())
+const esc = (s: string): string => s.replace(/\s+/g, ' ').replace(/([\\[\]])/g, '\\$1').trim()
 
 export function formatNote(n: TodoNote): string {
   const out: string[] = [`# ${n.title.trim() || '할 일'}`, '']
-  if (n.prompt.trim()) out.push(`## ${SEC.prompt}`, n.prompt.trim(), '')
-  if (n.images.length) out.push(`## ${SEC.images}`, ...n.images.map((f) => `![](../${encodeURI(f)})`), '')
-  if (n.history.trim()) out.push(`## ${SEC.history}`, n.history.trim(), '')
+  const list = (k: 'links' | 'files' | 'images', l: string[]) => { const x = [...l, ...(n.extra[k] ?? [])]; if (x.length) out.push(`## ${SEC[k]}`, ...x, '') }, end = (k: string) => n.tails[k] ?? ''
+  // 주소에 괄호가 있으면 `<…>` 로 두른다. 경로의 % 는 풀 때 다른 글자가 되지 않게 적는다
+  const url = (u: string) => { const s = u.replace(/[<>]/g, encodeURIComponent); return /[()]/.test(s) ? `<${s}>` : s }, path = (p: string) => p.replace(/[%<>]/g, encodeURIComponent)
+  if (n.body.trim()) out.push(`## ${SEC.body}`, shut(calmHeads(n.body.replace(/^\n+|\s+$/g, ''))), '')
+  list('links', n.links.map((l) => `- [${esc(l.title) || l.url}](${url(l.url)})${end(l.url)}`))
+  list('files', n.files.map((f) => `- [${esc(f.split('/').pop()!)}](<${path(toNote(f))}>)${end(f)}`))
+  if (n.prompt.trim()) out.push(`## ${SEC.prompt}`, shut(n.prompt.trim()), '')
+  list('images', n.images.map((f) => `![](../${encodeURI(f).replace(/\(/g, '%28').replace(/\)/g, '%29')})`))
+  if (n.history.trim()) out.push(`## ${SEC.history}`, shut(n.history.trim()), '')
   if (n.rest.trim()) out.push(n.rest.trim(), '')
   return out.join('\n')
 }
 
-export const isEmptyNote = (n: TodoNote): boolean => !n.prompt.trim() && !n.images.length && !n.history.trim() && !n.rest.trim()
+export const isEmptyNote = (n: TodoNote): boolean => !n.prompt.trim() && !n.images.length && !n.history.trim() && !n.rest.trim() && !n.body.trim() && !n.links.length && !n.files.length && !Object.keys(n.extra).length
+/** TD · 우리가 복사해 둔 첨부의 이름 — `<id>-원래이름`. 같은 이름이 있으면 번호 */
+export function fileName(id: string, original: string, taken: readonly string[]): string {
+  const base = original.normalize('NFC').replace(/[/\\:*?"<>|\x00-\x1f#[\]()]/g, ' ').replace(/\s+/g, ' ').replace(/^\.+/, '').trim().slice(-80) || '파일', dot = base.lastIndexOf('.'), stem = dot > 0 ? base.slice(0, dot) : base, ext = dot > 0 ? base.slice(dot) : ''
+  for (let i = 1; ; i++) { const f = `${id}-${stem}${i > 1 ? `-${i}` : ''}${ext}`; if (!taken.includes(f)) return f }
+}
 
 /** 사진 파일 이름 — `<id>-<n>.<ext>`. 확장자는 그림 것만 받는다 */
 export const IMAGE_EXT = /\.(png|jpe?g|gif|webp|heic|heif)$/i

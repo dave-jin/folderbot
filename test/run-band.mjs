@@ -51,18 +51,18 @@ try {
   out.expand = { three: !!three, went: !!went, ok: !!three && !!went }
   // ── ② 맥 레일 거르기 ──
   await pg.goto(base + `/#bot=${bot.id}&s=${a.id}`); await pg.waitForSelector('.composer .cin', { timeout: 15000 }); await wait(300)
-  const before = await pg.$$eval('.side.left .brow', (l) => l.length)
-  await pg.click('.side.left .lhead .lflt')
-  const focused = await until(() => pg.evaluate(() => document.activeElement?.getAttribute('aria-label') === '폴더 거르기' || null))
+  const before = await pg.$$eval('.side.left .sb-list .brow', (l) => l.length)
+  await pg.click('.side.left .lfind input')
+  const focused = await until(() => pg.evaluate(() => document.activeElement?.getAttribute('aria-label') === '폴더 찾기' || null))
   await pg.keyboard.type('독서'); await wait(250)
-  const left = await pg.$$eval('.side.left .brow', (l) => l.map((b) => b.dataset.id))
+  const left = await pg.$$eval('.side.left .sb-list .brow', (l) => l.map((b) => b.dataset.id))
   if (SHOTS) await pg.screenshot({ path: join(SHOTS, 'ef-02_맥-레일-폴더-거르기.png'), clip: { x: 0, y: 0, width: 420, height: 560 } })
   await pg.keyboard.press('Enter')
   const goClub = await until(() => pg.evaluate((id) => location.hash.includes(`bot=${id}`), club.id))
-  await pg.click('.side.left .rflt input'); await pg.keyboard.press('Escape'); await wait(250)
-  const after = await pg.$$eval('.side.left .brow', (l) => l.length)
-  const closed = !(await pg.$('.side.left .rflt'))
-  out.filter = { before, focused: !!focused, left, goClub: !!goClub, after, closed, ok: before >= 3 && !!focused && left.length === 1 && left[0] === club.id && !!goClub && after === before && closed }
+  await pg.click('.side.left .lfind input'); await pg.keyboard.type('독서'); await pg.keyboard.press('Escape'); await wait(250)
+  const after = await pg.$$eval('.side.left .sb-list .brow', (l) => l.length)
+  const closed = (await pg.inputValue('.side.left .lfind input')) === ''
+  out.filter = { before, focused: !!focused, left, goClub: !!goClub, after, closed, ok: before >= 2 && !!focused && left.length === 1 && left[0] === club.id && !!goClub && after === before && closed }
   // ── ③ 할 일 · 파일 돋보기 ──
   await pg.goto(base + `/#bot=${bot.id}&s=${a.id}`); await pg.waitForSelector('.composer .cin', { timeout: 15000 })
   await until(() => pg.$('.tsec'))
@@ -90,7 +90,7 @@ try {
   await ph.goto(base + '/'); await ph.waitForSelector('.mhome', { timeout: 15000 })
   const pb = await until(() => ph.evaluate(() => { const b = document.querySelector('.mhome .rband'); if (!b) return null; const r = b.querySelector('.cx-it').getBoundingClientRect(); return { head: b.querySelector('.cx-gl')?.textContent, h: r.height, n: b.querySelectorAll('.cx-it').length } }))
   if (SHOTS) await ph.screenshot({ path: join(SHOTS, 'ef-04_폰-홈-진행중-띠.png') })
-  await ph.tap('.mhome .lhead .lflt')
+  await ph.tap('.mhome .lfind input')
   const pill = await until(() => ph.evaluate(() => document.activeElement?.getAttribute('aria-label') === '폴더 찾기' || null))
   out.phone = { pb, pill: !!pill, ok: !!pb && /진행 중/.test(pb.head) && pb.h >= 44 && pb.n === 2 && !!pill }
   await ph.screenshot({ path: join(data, 'phone.png') })

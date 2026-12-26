@@ -1,14 +1,17 @@
 /**
- * ═══ 왼쪽 목록 A안 (2026-11-12 Dave 카드 «A안» · 11/13 «이대로 만든다» · 가안 셋째 묶음) ══════════════════
+ * ═══ 왼쪽 목록 — 지금 폴더는 위에, 나머지는 아래에 (PL · 2026-12-26 Dave 카드 «이대로 만들기») ══════════════════
+ *  앞 판은 A안(2026-11-12) — 요약과 숫자는 목록 아래 한 줄이라는 뼈대는 그대로다.
  *
- * 봇 목록이 가장 큰 자리를 쓴다. 위에는 «내 답을 기다림» 띠만(있을 때만), 요약은 목록 아래 한 줄과 숫자 줄.
- *   L1 데스크톱 — 위에서부터 찾기 · 폴더 선택 → 목록 머리 → 봇 목록 → 상황판 한 줄 → 숫자 줄 → 발 · 옛 네 칸 · 루틴 줄 · 정렬 줄 · 설정 줄이 없다
- *   L2 숫자 줄 — 숫자가 호스트와 같다(세션 = 안 읽은 세션 · 알림 = 안 읽은 알림 · 할 일 = 이번 주 마감 폴더의 열린 수) · 0 이면 숫자가 없다 · 칸마다 그 창
- *   L3 목록 머리 — 정렬 단추 하나가 메뉴 셋을 띄운다 · 고르면 단추 글자와 저장값 · 같은 단추 · ⎋ · 바깥으로 닫힌다 · «폴더 N» 은 폴더 현황
+ *   L1 데스크톱 — 플래너 · 찾기 → 지금 폴더(이름 + 파일) → 사이 선 → 폴더 찾기 → 나머지 폴더 → 상황판 한 줄 → 숫자 줄 → 발 · 지금 폴더는 아래에 또 없다
+ *   L2 숫자 줄 — 숫자가 호스트와 같다 · 0 이면 숫자가 없다 · 칸마다 그 창 · «할 일» 칸은 없다(플래너가 위에 있다)
+ *   L3 정렬 단추 하나가 메뉴 셋 + 폴더 현황 · 고르면 저장값 · 같은 단추 · ⎋ · 바깥으로 닫힌다
  *   L4 상황판 한 줄 — 누르면 상황판 창
- *   L5 «내 답을 기다림» 띠 — 기다림이 없으면 없다 · 생기면 줄마다 [허용]·[답하기] · 넷이면 세 줄 + «외 1 — 상황판에서»
- *   L6 답 대기가 셋이어도 봇 목록이 레일의 절반을 넘게 쓰고 봇 줄이 모두 보인다(창 높이 900)
- *   L7 폰 홈 — 제목 → 띠 → 목록 머리 → 봇 목록 · 띠가 가장 클 때(세 줄 + 외 N)도 첫 화면에 봇 줄 둘 이상 · 바닥에 상황판 한 줄 + 숫자 줄(44px 이상) · 알약은 그 위 · 찾는 중에는 접힌다
+ *   L5 «내 답을 기다림» 띠 — 없으면 없다 · 생기면 줄마다 [허용]·[답하기] · 넷이면 세 줄 + «외 1 — 상황판에서»
+ *   L6 답 대기가 넷이어도, 파일이 많아도 나머지 폴더가 보인다(창 높이 900 · 700) · 파일을 접으면 폴더 줄이 모두 보인다
+ *   L8 폴더를 누르면 위로 올라가고 보던 폴더는 제자리로 · 아래 목록과 찾기 칸은 안 움직인다 · 플래너를 봐도 지금 폴더는 그 자리 · 누르면 돌아온다
+ *   L9 파일이 많으면 제 칸 안에서만 굴러간다 · 사이 선을 끌면 높이가 바뀌고 다시 열어도 그대로 · 화살표 키 · 두 번 누르면 처음 높이
+ *   L10 폴더 찾기 — 치는 대로 거르고 묶음은 그대로 · ↑ ↓ Enter 로 간다 · Esc 는 지운다 · 아직 시작 안 한 폴더는 아래에 · 없으면 없다고
+ *   L7 폰 홈 — 플래너 → 띠 → 보던 폴더 → 폴더 찾기 → 나머지 · 찾기 칸은 굴려도 붙어 있다 · 바닥에 상황판 한 줄 + 숫자 줄(44px 이상) · 찾는 중에는 접힌다
  *
  * 제 호스트를 따로 띄운다(임시 볼트 · 제 포트 · 인증 끔). 스모크가 불러 쓰고(`leftRail`), 혼자서도 돈다(`node test/left-rail.mjs` · 먼저 `npm run build`).
  */
@@ -28,6 +31,8 @@ export async function leftRail({ br, check, port = 7487, shots = '' }) {
   const RELS = ['2. Projects/해커톤-제안', '2. Projects/PARA-AI', '3. Area/제품_Rondo', '3. Area/재무_CFO', '3. Area/사업_자문']
   for (const d of ['1. Inbox', '2. Projects', '3. Area', '4. Resources', '5. Archive', ...RELS]) mkdirSync(join(root, d), { recursive: true })
   for (const r of RELS) { writeFileSync(join(root, r, 'CLAUDE.md'), '# x\n'); writeFileSync(join(root, r, 'readme.md'), '# 읽어 보기\n') }
+  mkdirSync(join(root, '3. Area/제품_Rondo/자료'), { recursive: true }); for (let i = 1; i <= 40; i++) writeFileSync(join(root, '3. Area/제품_Rondo', `메모-${p2(i)}.md`), '# x\n')
+  mkdirSync(join(root, '3. Area/모임_독서'), { recursive: true })   // 아직 시작 안 한 폴더
   const soon = new Date(); soon.setDate(soon.getDate() + 3)
   writeFileSync(join(root, '3. Area/제품_Rondo/todo.md'), `- [ ] PRD 확정: 답 받기 📅 ${ymd(soon)}\n- [ ] 가격표 확정\n- [x] 끝난 일\n`)
   const env = { ...process.env, FOLDERBOT_QA: '1', FOLDERBOT_NO_AUTH: '1', FOLDERBOT_HOME: fbHome, FOLDERBOT_DATA: data, FOLDERBOT_CLI_BIN: join(process.cwd(), 'test/fixtures/stub-claude.mjs'), FOLDERBOT_CODEX_BIN: join(process.cwd(), 'test/fixtures/no-such-codex'), CLAUDE_CONFIG_DIR: claudeCfg }
@@ -66,18 +71,22 @@ export async function leftRail({ br, check, port = 7487, shots = '' }) {
     const modalTitle = () => pg.evaluate(() => { const m = [...document.querySelectorAll('.modal')].pop(); return m ? `${m.getAttribute('aria-label') ?? ''} ${m.querySelector('.modal-h')?.textContent ?? ''}`.replace(/\s+/g, ' ').trim() : '' })
     const escAll = async () => { for (let i = 0; i < 3 && await pg.$('.modal'); i++) { await pg.keyboard.press('Escape'); await wait(300) } }
 
-    await check('L1 데스크톱 — 찾기 · 폴더 선택 → 목록 머리 → 봇 목록 → 상황판 한 줄 → 숫자 줄 → 발 · 옛 네 칸 · 루틴 줄 · 정렬 줄 · 설정 줄이 없다', async () => {
-      const o = await pg.evaluate(() => {
-        const sb = document.querySelector('.side.left'); const top = (s) => sb.querySelector(s)?.getBoundingClientRect().top ?? -1
-        return { nav: [...sb.querySelectorAll('.nav')].map((n) => (n.querySelector('span')?.textContent ?? '').trim()), navT: top('.nav'), band: !!sb.querySelector('.wband'), head: top('.lhead'), list: top('.sb-list'), line: top('.cx-line'), nums: top('.numrow'), foot: top('.sb-foot'),
-          cells: [...sb.querySelectorAll('.numrow .ncell .l')].map((x) => x.textContent), old: ['.mcards', '.rtline', '.sortbar', '.cx-fold', '.cx-sbody', '.t-fold'].filter((q) => sb.querySelector(q)), rows: sb.querySelectorAll('.sb-list .brow').length,
-          sw: sb.scrollWidth, cw: sb.clientWidth, docSw: document.documentElement.scrollWidth, vw: innerWidth }
-      })
-      must(JSON.stringify(o.nav) === JSON.stringify(['오늘', '할 일', '찾기', '폴더 선택 · 시작']), '맨 위 줄 ' + JSON.stringify(o.nav))
+    const rail = () => pg.evaluate(() => {
+      const sb = document.querySelector('.side.left'); const box = (s) => { const r = sb.querySelector(s)?.getBoundingClientRect(); return r ? { t: Math.round(r.top), b: Math.round(r.bottom), h: Math.round(r.height) } : null }
+      const l = sb.querySelector('.sb-list'), lr = l.getBoundingClientRect()
+      return { nav: [...sb.querySelectorAll('.nav')].map((n) => (n.querySelector('span')?.textContent ?? '').trim()), navB: box('.nav'), band: !!sb.querySelector('.wband'), cur: box('.curf'), files: box('.curf .rfiles .secb'), spl: box('.rspl'), find: box('.lhead'), list: box('.sb-list'), line: box('.cx-line'), nums: box('.numrow'), foot: box('.sb-foot'),
+        curId: sb.querySelector('.curf .brow')?.dataset.id, curOn: !!sb.querySelector('.curf .brow.on'), ids: [...l.querySelectorAll('.brow')].map((x) => x.dataset.id ?? x.dataset.rel), seen: [...l.querySelectorAll('.brow')].filter((r) => { const b = r.getBoundingClientRect(); return b.top >= lr.top - 1 && b.bottom <= lr.bottom + 1 }).length, secs: [...l.querySelectorAll('.secl')].map((x) => x.textContent), kb: l.querySelector('.kb')?.dataset.id ?? l.querySelector('.kb')?.dataset.rel ?? null, scroll: l.scrollTop,
+        cells: [...sb.querySelectorAll('.numrow .ncell .l')].map((x) => x.textContent), sbH: Math.round(sb.getBoundingClientRect().height), sw: sb.scrollWidth, cw: sb.clientWidth, docSw: document.documentElement.scrollWidth, vw: innerWidth }
+    })
+    const toFolder = (id) => pg.click(`.side.left .brow[data-id="${id}"]`)
+
+    await check('L1 데스크톱 — 플래너 · 찾기 → 지금 폴더 → 사이 선 → 폴더 찾기 → 나머지 폴더 → 상황판 한 줄 → 숫자 줄 → 발', async () => {
+      const o = await rail()
+      must(JSON.stringify(o.nav) === JSON.stringify(['플래너', '찾기']), '맨 위 줄 ' + JSON.stringify(o.nav))
       must(!o.band, '기다리는 세션이 없는데 띠가 섰다')
-      must(o.navT > 0 && o.navT < o.head && o.head < o.list && o.list < o.line && o.line < o.nums && o.nums < o.foot, '순서 ' + JSON.stringify(o))
-      must(JSON.stringify(o.cells) === JSON.stringify(['세션', '알림', '할 일', '루틴', '설정']), '숫자 줄 칸 ' + JSON.stringify(o.cells))
-      must(!o.old.length && o.rows === 6, '옛 것이 남았거나 봇 줄 수가 다르다 ' + JSON.stringify(o))
+      must(o.cur && o.spl && o.navB.t < o.cur.t && o.cur.b <= o.spl.t + 1 && o.spl.b <= o.find.t + 1 && o.find.b <= o.list.t + 1 && o.list.b <= o.line.t + 1 && o.line.b <= o.nums.t + 1 && o.nums.b <= o.foot.t + 1, '순서 ' + JSON.stringify(o))
+      must(o.curId === rondo.id && o.curOn && !o.ids.includes(rondo.id) && o.ids.length === 5, '지금 폴더가 위에 하나만 있지 않다 ' + JSON.stringify({ cur: o.curId, on: o.curOn, ids: o.ids }))
+      must(JSON.stringify(o.cells) === JSON.stringify(['세션', '알림', '루틴', '설정']), '숫자 줄 칸 ' + JSON.stringify(o.cells))
       must(o.sw <= o.cw + 1 && o.docSw <= o.vw, '가로 넘침 ' + JSON.stringify(o))
       if (shots) await pg.screenshot({ path: join(shots, 'lr-1-평소-desktop.png') })
     })
@@ -86,7 +95,7 @@ export async function leftRail({ br, check, port = 7487, shots = '' }) {
       const h = await hostNums()
       must(h.sess === 1 && h.note >= 1, '검사 전제 — 안 읽은 세션 1 · 알림 1 이상이어야 한다 ' + JSON.stringify(h))
       const ui = () => pg.evaluate(() => Object.fromEntries([...document.querySelectorAll('.side.left .numrow .ncell')].map((c) => [c.querySelector('.l').textContent, { n: c.querySelector('.v b')?.textContent ?? null, icon: !!c.querySelector('.v svg'), h: Math.round(c.getBoundingClientRect().height), aria: c.getAttribute('aria-label') }])))
-      await until(async () => { const u = await ui(); return u['세션'].n === String(h.sess) && u['알림'].n === String(h.note) && u['할 일'].n === '2' }, '숫자가 호스트와 다르다 ' + JSON.stringify({ h, ui: await ui() }))
+      await until(async () => { const u = await ui(); return u['세션'].n === String(h.sess) && u['알림'].n === String(h.note) && !u['할 일'] }, '숫자가 호스트와 다르다 ' + JSON.stringify({ h, ui: await ui() }))
       const u = await ui()
       must(u['루틴'].n === null && u['루틴'].icon && u['설정'].n === null && u['설정'].icon, '0 인 칸에 숫자가 섰다 ' + JSON.stringify(u))
       must(u['세션'].aria === '세션 1' && u['루틴'].aria === '루틴', '읽어 주는 이름 ' + JSON.stringify(u))
@@ -96,27 +105,24 @@ export async function leftRail({ br, check, port = 7487, shots = '' }) {
         must(t.includes(title), `«${title}» 칸이 다른 창을 열었다 — ${t}`)
         must(shut, `«${title}» 창이 안 닫힌다`)
       }
-      // TS · «할 일» 은 창이 아니라 화면이다 — 왼쪽 칸이 목록으로 바뀌고, «폴더 봇 목록으로» 가 되돌린다
-      await pg.click('.side.left .numrow .t-todo'); await pg.waitForSelector('.tk-rail .tk-nav[data-list=today]', { timeout: 4000 }); must(!(await pg.$('.modal')), '할 일 칸이 창을 띄웠다')
-      await pg.click('.tk-bots'); await pg.waitForSelector('.side.left .numrow', { timeout: 4000 }); await wait(300)
     })
 
-    await check('L3 목록 머리 — 정렬 단추 하나가 메뉴 셋 · 고르면 단추 글자와 저장값 · 같은 단추 · ⎋ · 바깥으로 닫힌다 · «폴더 N» 은 폴더 현황', async () => {
-      const btn = '.side.left .lhead .sortb'
-      must((await pg.textContent(btn)).includes('마감일'), '처음 정렬이 마감일이 아니다 ' + await pg.textContent(btn))
+    await check('L3 정렬 단추 하나가 메뉴 셋 + 폴더 현황 · 고르면 저장값 · 같은 단추 · ⎋ · 바깥으로 닫힌다', async () => {
+      const btn = '.side.left .lhead .sortb', name = () => pg.getAttribute(btn, 'aria-label')
+      must((await name()).includes('마감일'), '처음 정렬이 마감일이 아니다 ' + await name())
       await pg.click(btn); await pg.waitForSelector('.menu.sortm button', { timeout: 3000 }); await wait(250)
-      const m = await pg.evaluate(() => { const el = document.querySelector('.menu.sortm'); const r = el.getBoundingClientRect(); return { opts: [...el.querySelectorAll('button')].map((b) => ({ k: b.dataset.sort, t: b.querySelector('b')?.textContent, on: b.getAttribute('aria-checked') })), inVw: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight } })
+      const m = await pg.evaluate(() => { const el = document.querySelector('.menu.sortm'); const r = el.getBoundingClientRect(); return { opts: [...el.querySelectorAll('button[data-sort]')].map((b) => ({ k: b.dataset.sort, t: b.querySelector('b')?.textContent, on: b.getAttribute('aria-checked') })), inVw: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight } })
       must(JSON.stringify(m.opts.map((x) => x.t)) === JSON.stringify(['마감일', '사용자', '상태']) && m.opts[0].on === 'true' && m.inVw, '정렬 메뉴 ' + JSON.stringify(m))
       if (shots) await pg.screenshot({ path: join(shots, 'lr-3-정렬-desktop.png') })
       await pg.click('.menu.sortm button[data-sort="state"]'); must(await closed('.menu.sortm'), '고른 뒤에도 메뉴가 남았다')
-      const st = await pg.evaluate((b) => ({ t: document.querySelector(b).textContent, saved: localStorage.getItem('fb:railsort') }), btn)
+      const st = await pg.evaluate((b) => ({ t: document.querySelector(b).getAttribute('aria-label'), saved: localStorage.getItem('fb:railsort') }), btn)
       must(st.t.includes('상태') && st.saved === 'state', '고른 정렬이 단추 · 저장값에 안 남았다 ' + JSON.stringify(st))
       await pg.click(btn); await pg.waitForSelector('.menu.sortm'); await wait(200); await pg.click(btn); must(await closed('.menu.sortm'), '같은 단추로 안 닫힌다')
       await pg.click(btn); await pg.waitForSelector('.menu.sortm'); await wait(200); await pg.keyboard.press('Escape'); must(await closed('.menu.sortm'), '⎋ 로 안 닫힌다')
       await pg.click(btn); await pg.waitForSelector('.menu.sortm'); await wait(200); await pg.mouse.click(700, 400); must(await closed('.menu.sortm'), '바깥을 눌러도 안 닫힌다')
       await pg.click(btn); await pg.waitForSelector('.menu.sortm'); await wait(200); await pg.click('.menu.sortm button[data-sort="due"]'); await wait(200)
-      const lf = await pg.textContent('.side.left .lhead .lf'); must(/폴더\s*5/.test(lf), '«폴더 N» 의 수 ' + lf)
-      await pg.click('.side.left .lhead .lf'); await pg.waitForSelector('.modal.fsheet', { timeout: 3000 }); await wait(250)
+      await pg.click(btn); await pg.waitForSelector('.menu.sortm'); await wait(200); const lf = await pg.textContent('.menu.sortm .lf'); must(/폴더 현황 · 5개/.test(lf), '«폴더 현황» 의 수 ' + lf)
+      await pg.click('.menu.sortm .lf'); await pg.waitForSelector('.modal.fsheet', { timeout: 3000 }); await wait(250)
       await escAll(); must(await closed('.modal'), '폴더 현황이 안 닫힌다')
     })
 
@@ -133,11 +139,11 @@ export async function leftRail({ br, check, port = 7487, shots = '' }) {
       const w1 = await askPerm(cfo.id, '승인 하나'); const w2 = await askPerm(hack.id, '승인 둘')
       await pg.waitForSelector('.side.left .wband .cx-it', { timeout: 6000 })
       const band = () => pg.evaluate(() => { const b = document.querySelector('.side.left .wband'); if (!b) return null; const top = (s) => document.querySelector('.side.left ' + s)?.getBoundingClientRect().top ?? -1
-        return { n: b.querySelector('.cx-gl .c')?.textContent, head: (b.querySelector('.cx-gl')?.firstChild?.textContent ?? ''), rows: [...b.querySelectorAll('.cx-it')].map((r) => ({ sid: r.dataset.sid, f: r.querySelector('.cx-f .fo')?.textContent, allow: !!r.querySelector('.cx-allow'), reply: !!r.querySelector('.cx-reply') })), more: b.querySelector('.cx-more')?.textContent ?? null, bt: Math.round(b.getBoundingClientRect().top), navB: Math.round([...document.querySelectorAll('.side.left .nav')].pop().getBoundingClientRect().bottom), headT: Math.round(top('.lhead')), bb: Math.round(b.getBoundingClientRect().bottom) } })
+        return { n: b.querySelector('.cx-gl .c')?.textContent, head: (b.querySelector('.cx-gl')?.firstChild?.textContent ?? ''), rows: [...b.querySelectorAll('.cx-it')].map((r) => ({ sid: r.dataset.sid, f: r.querySelector('.cx-f .fo')?.textContent, allow: !!r.querySelector('.cx-allow'), reply: !!r.querySelector('.cx-reply') })), more: b.querySelector('.cx-more')?.textContent ?? null, bt: Math.round(b.getBoundingClientRect().top), navB: Math.round([...document.querySelectorAll('.side.left .nav')].pop().getBoundingClientRect().bottom), headT: Math.round(top('.curf')), bb: Math.round(b.getBoundingClientRect().bottom) } })
       await until(async () => (await band())?.rows.length === 2, '띠에 두 줄이 안 선다 ' + JSON.stringify(await band()))
       const b2 = await band()
       must(b2.n === '2' && b2.head === '내 답 기다림' && b2.rows.every((r) => r.allow && r.reply) && !b2.more, '띠 두 줄 ' + JSON.stringify(b2))
-      must(b2.bt >= b2.navB && b2.bb <= b2.headT + 1, '띠가 찾기 · 폴더 선택과 목록 머리 사이에 없다 ' + JSON.stringify(b2))
+      must(b2.bt >= b2.navB && b2.bb <= b2.headT + 1, '띠가 찾기와 지금 폴더 사이에 없다 ' + JSON.stringify(b2))
       if (shots) await pg.screenshot({ path: join(shots, 'lr-5-답-대기-둘-desktop.png') })
       // [허용] — 그 줄이 빠진다
       await pg.click(`.side.left .wband .cx-it[data-sid="${w1.id}"] .cx-allow`)
@@ -153,15 +159,57 @@ export async function leftRail({ br, check, port = 7487, shots = '' }) {
       await escAll(); must(await closed('.modal'), '상황판이 안 닫힌다')
     })
 
-    await check('L6 답 대기가 넷이어도 봇 목록이 레일의 절반을 넘게 쓰고, 파일을 접으면 봇 줄이 모두 보인다(창 높이 900)', async () => {
-      if (await pg.$('.rfiles .trow')) { await pg.click('.rfiles button.sech'); await wait(300) }
-      const g = await pg.evaluate(() => { const sb = document.querySelector('.side.left').getBoundingClientRect(); const l = document.querySelector('.side.left .sb-list'); const lr = l.getBoundingClientRect(); const rows = [...l.querySelectorAll('.brow')]; return { sbH: Math.round(sb.height), listH: Math.round(lr.height), rows: rows.length, seen: rows.filter((r) => { const b = r.getBoundingClientRect(); return b.top >= lr.top - 1 && b.bottom <= lr.bottom + 1 }).length, band: Math.round(document.querySelector('.side.left .wband').getBoundingClientRect().height) } })
-      must(g.listH >= g.sbH * 0.5 && g.seen === g.rows && g.rows === 6, '봇 목록 자리 ' + JSON.stringify(g))
+    await check('L6 답 대기가 넷이어도, 파일이 많아도 나머지 폴더가 보인다(창 높이 900 · 700) · 파일을 접으면 폴더 줄이 모두 보인다', async () => {
+      await toFolder(rondo.id); await pg.waitForSelector('.curf .rfiles .trow'); await wait(500)
+      const a = await rail(); must(a.list.h >= 250 && a.seen >= 4 && a.foot.b <= 901, '900 — 나머지 폴더 자리 ' + JSON.stringify(a))
+      await pg.setViewportSize({ width: 1440, height: 700 }); await wait(300)
+      const b = await rail(); must(b.list.h >= 166 && b.seen >= 3 && b.foot.b <= 701 && b.foot.h >= a.foot.h - 1, '700 — 나머지 폴더 자리 ' + JSON.stringify(b))
+      if (shots) await pg.screenshot({ path: join(shots, 'lr-6-낮은-창-desktop.png') })
+      await pg.setViewportSize({ width: 1440, height: 900 }); await wait(200)
+      await pg.click('.rfiles button.sech'); await wait(300)
+      const c = await rail(); must(c.list.h >= c.sbH * 0.4 && c.seen === c.ids.length && c.ids.length === 5, '파일을 접었는데 폴더가 다 안 보인다 ' + JSON.stringify(c))
+      await pg.click('.rfiles button.sech'); await wait(300)
+    })
+
+    await check('L8 폴더를 누르면 위로 올라가고 보던 폴더는 제자리로 · 아래 칸은 안 움직인다 · 플래너를 봐도 지금 폴더는 그 자리', async () => {
+      await toFolder(rondo.id); await wait(500); const a = await rail()
+      await toFolder(cfo.id); await pg.waitForFunction((id) => location.hash.includes(id), cfo.id, { timeout: 4000 }); await wait(500); const b = await rail()
+      must(b.curId === cfo.id && !b.ids.includes(cfo.id) && b.ids.includes(rondo.id), '위아래가 안 바뀐다 ' + JSON.stringify(b))
+      must(b.find.t === a.find.t && b.list.t === a.list.t && b.cur.h === a.cur.h, '파일이 적은 폴더로 옮기니 아래 칸이 움직였다 ' + JSON.stringify({ a: [a.cur, a.find, a.list], b: [b.cur, b.find, b.list] }))
+      await toFolder(rondo.id); await wait(500); const c = await rail(); must(JSON.stringify(c.ids) === JSON.stringify(a.ids), '보던 폴더가 제자리로 안 돌아간다 ' + JSON.stringify({ a: a.ids, c: c.ids }))
+      await pg.click('.side.left .td-nav'); await pg.waitForSelector('.pl-cols', { timeout: 4000 }); await wait(500); const d = await rail()
+      must(d.curId === rondo.id && !d.curOn && d.list.t === a.list.t && JSON.stringify(d.ids) === JSON.stringify(a.ids), '플래너를 열었더니 왼쪽 목록이 바뀌었다 ' + JSON.stringify(d))
+      if (shots) await pg.screenshot({ path: join(shots, 'lr-8-플래너-desktop.png') })
+      await pg.click('.curf .brow'); await pg.waitForSelector('.composer', { timeout: 4000 }); must((await rail()).curOn, '지금 폴더를 눌러도 안 돌아온다')
+    })
+
+    await check('L9 파일은 제 칸 안에서만 굴러간다 · 사이 선을 끌면 높이가 바뀌고 다시 열어도 그대로 · 화살표 · 두 번 누르면 처음 높이', async () => {
+      await wait(400); const f = await pg.evaluate(() => { const e = document.querySelector('.curf .rfiles .secb'), l = document.querySelector('.side.left .sb-list'); const y = l.scrollTop; e.scrollTop = 200; return { over: e.scrollHeight > e.clientHeight + 40, top: e.scrollTop, moved: l.scrollTop !== y } }); must(f.over && f.top === 200 && !f.moved, '파일 칸이 따로 안 굴러간다 ' + JSON.stringify(f))
+      const h = async () => (await rail()).cur.h, h0 = await h()
+      const r = await pg.locator('.rspl').boundingBox(); await pg.mouse.move(r.x + 60, r.y + 4); await pg.mouse.down(); await pg.mouse.move(r.x + 60, r.y - 26, { steps: 6 }); await pg.mouse.up(); await wait(200)
+      const h1 = await h(); must(Math.abs(h0 - h1 - 30) <= 4, '끈 만큼 안 줄었다 ' + JSON.stringify({ h0, h1 }))
+      await pg.reload(); await pg.waitForSelector('.curf .rfiles .trow'); await wait(500); must(Math.abs(await h() - h1) <= 1, '다시 열었더니 높이가 달라졌다 ' + JSON.stringify({ h1, now: await h() }))
+      await pg.focus('.rspl'); await pg.keyboard.press('ArrowUp'); await wait(100); must(h1 - await h() === 24, '화살표로 안 줄어든다 ' + await h())
+      await pg.dblclick('.rspl'); await wait(200); must(Math.abs(await h() - h0) <= 1, '두 번 눌러도 처음 높이가 아니다 ' + JSON.stringify({ h0, now: await h() }))
+    })
+
+    await check('L10 폴더 찾기 — 치는 대로 거르고 묶음은 그대로 · ↑ ↓ Enter 로 간다 · Esc 는 지운다 · 아직 시작 안 한 폴더는 아래에', async () => {
+      const inp = '.side.left .lfind input'
+      await pg.click(inp); await pg.keyboard.type('재무'); await wait(250)
+      let o = await rail(); must(o.ids.length === 1 && o.ids[0] === cfo.id && o.kb === cfo.id && o.secs.length === 1, '«재무» 로 안 걸러진다 ' + JSON.stringify(o))
+      await pg.keyboard.press('Escape'); await wait(200); o = await rail(); must(o.ids.length === 5 && await pg.inputValue(inp) === '', 'Esc 로 안 지워진다 ' + JSON.stringify(o.ids))
+      await pg.keyboard.type('제'); await wait(250); o = await rail(); must(o.ids.includes(rondo.id) && o.ids.includes(hack.id), '지금 폴더도 찾기에는 나와야 한다 ' + JSON.stringify(o.ids))
+      if (shots) await pg.screenshot({ path: join(shots, 'lr-10-찾기-desktop.png') })
+      const was = o.kb; await pg.keyboard.press('ArrowDown'); await wait(120); o = await rail(); must(o.kb && o.kb !== was, '↓ 로 안 움직인다 ' + JSON.stringify({ was, now: o.kb }))
+      const to = o.kb === rondo.id ? (await pg.keyboard.press('ArrowDown'), await wait(120), (await rail()).kb) : o.kb
+      await pg.keyboard.press('Enter'); await pg.waitForFunction((id) => location.hash.includes(id), to, { timeout: 4000 }); await wait(300); o = await rail(); must(o.curId === to && await pg.inputValue(inp) === '' && o.ids.length === 5, 'Enter 로 안 간다 ' + JSON.stringify(o))
+      await pg.click(inp); await pg.keyboard.type('독서'); await wait(250); o = await rail(); must(o.ids.length === 1 && o.ids[0] === '3. Area/모임_독서' && o.secs[0] === '아직 시작 안 한 폴더' && o.kb === '3. Area/모임_독서', '아직 시작 안 한 폴더가 안 나온다 ' + JSON.stringify(o))
+      await pg.keyboard.press('Escape'); await pg.keyboard.type('없는이름zz'); await wait(250); must(await pg.$('.side.left .rnohit'), '없을 때 말이 없다'); await pg.keyboard.press('Escape')
       must(!perrs.length, '화면 오류 ' + perrs.join(' | '))
     })
     await pg.close()
 
-    await check('L7 폰 홈 — 제목 → 띠 → 목록 머리 → 봇 목록 · 띠가 가장 클 때(세 줄 + 외 N)도 첫 화면에 봇 줄 둘 이상 · 바닥에 상황판 한 줄 + 숫자 줄 · 알약은 그 위 · 찾는 중에는 접힌다', async () => {
+    await check('L7 폰 홈 — 플래너 → 띠 → 보던 폴더 → 폴더 찾기 → 나머지 · 찾기 칸은 굴려도 붙어 있다 · 바닥에 상황판 한 줄 + 숫자 줄 · 찾는 중에는 접힌다', async () => {
       const ctx = await br.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true })
       const ph = await ctx.newPage(); const errs = []; ph.on('pageerror', (e) => errs.push(e.message))
       try {
@@ -169,27 +217,29 @@ export async function leftRail({ br, check, port = 7487, shots = '' }) {
         await ph.goto(base + '/'); await ph.waitForSelector('.mhome .numrow', { timeout: 10000 }); await ph.waitForSelector('.mhome .wband .cx-it', { timeout: 6000 }); await wait(600)
         const g = () => ph.evaluate(() => {
           const h = document.querySelector('.mhome'); const top = (s) => h.querySelector(s)?.getBoundingClientRect().top ?? -1; const bot = (s) => h.querySelector(s)?.getBoundingClientRect().bottom ?? -1
-          const pill = h.querySelector('.mpill').getBoundingClientRect(); const rows = [...h.querySelectorAll('.mscroll .mrow')]
+          const mb = h.querySelector('.mbar').getBoundingClientRect(); const rows = [...h.querySelectorAll('.mscroll .mrow')]
           const cells = [...h.querySelectorAll('.numrow .ncell')].map((c) => { const r = c.getBoundingClientRect(); return { l: c.querySelector('.l').textContent, w: Math.round(r.width), h: Math.round(r.height) } })
           const bandBtn = [...h.querySelectorAll('.wband .cx-a .btn')].map((b) => Math.round(b.getBoundingClientRect().height)); const bandRow = [...h.querySelectorAll('.wband .cx-it')].map((b) => Math.round(b.getBoundingClientRect().height))
-          return { title: top('.mtitle'), band: top('.wband'), head: top('.lhead'), firstRow: rows[0]?.getBoundingClientRect().top ?? -1, seen: rows.filter((r) => { const b = r.getBoundingClientRect(); return b.top >= 0 && b.bottom <= pill.top }).length, rows: rows.length,
-            line: top('.mbar .cx-line'), nums: top('.mbar .numrow'), barB: Math.round(bot('.mbar')), pillB: Math.round(pill.bottom), pillT: Math.round(pill.top), barT: Math.round(top('.mbar')), vh: innerHeight, cells, bandBtn, bandRow, sortH: Math.round(h.querySelector('.sortb').getBoundingClientRect().height),
+          return { plan: top('.mplan'), band: top('.wband'), cur: top('.mcur .mrow'), find: top('.mfbar'), firstRow: [...h.querySelectorAll('.mscroll .mrow')].find((x) => !x.closest('.mcur'))?.getBoundingClientRect().top ?? -1, seen: rows.filter((r) => { const b = r.getBoundingClientRect(); return b.top >= 0 && b.bottom <= mb.top }).length, rows: rows.length,
+            line: top('.mbar .cx-line'), nums: top('.mbar .numrow'), barB: Math.round(bot('.mbar')), barT: Math.round(top('.mbar')), findH: Math.round(h.querySelector('.mfbar .lfind').getBoundingClientRect().height), vh: innerHeight, cells, bandBtn, bandRow, sortH: Math.round(h.querySelector('.sortb').getBoundingClientRect().height),
             old: ['.mcards', '.rtline', '.sortbar', '.ustrip', '.cx-fold'].filter((q) => h.querySelector(q)), sw: document.documentElement.scrollWidth, vw: innerWidth }
         })
         const a = await g()
         if (shots) await ph.screenshot({ path: join(shots, 'lr-7-홈-phone.png') })
-        must(a.title > 0 && a.title < a.band && a.band < a.head && a.head < a.firstRow, '순서 ' + JSON.stringify(a))
-        must(a.seen >= 2 && a.rows === 6 && a.firstRow < a.vh * 0.62, '첫 화면에 보이는 봇 줄 ' + JSON.stringify({ seen: a.seen, rows: a.rows }))
-        must(a.line > 0 && a.line < a.nums && Math.abs(a.barB - a.vh) <= 1 && a.pillB <= a.barT && a.barT - a.pillB <= 12, '바닥 묶음과 알약 ' + JSON.stringify(a))
-        must(JSON.stringify(a.cells.map((c) => c.l).slice(0, 4)) === JSON.stringify(['세션', '알림', '오늘', '루틴']) && a.cells.every((c) => c.h >= 44 && c.w >= 44) && !a.cells.some((c) => c.l === '설정'), '숫자 줄 칸(폰의 설정은 머리줄 ⚙ 가 연다) ' + JSON.stringify(a.cells))
-        must(a.bandRow.every((x) => x >= 44) && a.bandBtn.every((x) => x >= 32) && a.sortH >= 32, '손가락 크기 — 띠 줄 44 · 줄 안 단추 32 · 정렬 단추 ' + JSON.stringify({ bandRow: a.bandRow, bandBtn: a.bandBtn, sortH: a.sortH }))
+        must(a.plan > 0 && a.plan < a.band && a.band < a.cur && a.cur < a.find && a.find < a.firstRow, '순서 ' + JSON.stringify(a))
+        must(a.seen >= 2 && a.rows === 6 && a.firstRow < a.barT, '첫 화면에 보이는 봇 줄 ' + JSON.stringify({ seen: a.seen, rows: a.rows }))
+        must(a.line > 0 && a.line < a.nums && Math.abs(a.barB - a.vh) <= 1, '바닥 묶음 ' + JSON.stringify(a))
+        must(JSON.stringify(a.cells.map((c) => c.l).slice(0, 4)) === JSON.stringify(['세션', '알림', '플래너', '루틴']) && a.cells.every((c) => c.h >= 44 && c.w >= 44) && !a.cells.some((c) => c.l === '설정'), '숫자 줄 칸(폰의 설정은 머리줄 ⚙ 가 연다) ' + JSON.stringify(a.cells))
+        must(a.bandRow.every((x) => x >= 44) && a.bandBtn.every((x) => x >= 32) && a.sortH >= 44 && a.findH >= 44, '손가락 크기 — 띠 줄 44 · 줄 안 단추 32 · 정렬 · 찾기 44 ' + JSON.stringify({ findH: a.findH, bandRow: a.bandRow, bandBtn: a.bandBtn, sortH: a.sortH }))
         must(!a.old.length && a.sw <= a.vw, '옛 것이 남았거나 가로 넘침 ' + JSON.stringify(a))
-        // 안전영역은 한 번만 — 바닥 묶음이 품고, 알약은 묶음 위에 뜬다
+        // 굴려도 찾기 칸은 위에 붙어 있다
+        { const y = await ph.evaluate(async () => { const s = document.querySelector('.mhome .mscroll'); s.scrollTop = 9999; await new Promise((r) => setTimeout(r, 100)); const r = { top: s.scrollTop, gap: Math.round(document.querySelector('.mfbar').getBoundingClientRect().top - s.getBoundingClientRect().top), find: document.querySelector('.mfbar').offsetTop }; s.scrollTop = 0; return r }); must(y.top > 0 && (y.gap === 0 || y.top < y.find), '굴리니 찾기 칸이 따라 올라갔다 ' + JSON.stringify(y)) }
+        // 안전영역은 한 번만 — 바닥 묶음이 품는다
         await ph.evaluate(() => document.documentElement.style.setProperty('--sab', '34px')); await wait(300)
         const s = await g(); await ph.evaluate(() => document.documentElement.style.removeProperty('--sab')); await wait(300)
-        must(Math.abs(s.barB - s.vh) <= 1 && s.barT - s.pillB <= 12 && (a.barT - s.barT) >= 32 && (a.barT - s.barT) <= 36, '안전영역 34px 을 한 번만 세지 않는다 ' + JSON.stringify({ a: { barT: a.barT, pillB: a.pillB }, s: { barT: s.barT, pillB: s.pillB, barB: s.barB } }))
+        must(Math.abs(s.barB - s.vh) <= 1 && (a.barT - s.barT) >= 32 && (a.barT - s.barT) <= 36, '안전영역 34px 을 한 번만 세지 않는다 ' + JSON.stringify({ a: a.barT, s: s.barT, barB: s.barB }))
         // 정렬 메뉴(폰)
-        await ph.click('.mhome .sortb'); await ph.waitForSelector('.menu.sortm button', { timeout: 3000 }); await wait(300)
+        await ph.click('.mhome .mfbar .sortb'); await ph.waitForSelector('.menu.sortm button', { timeout: 3000 }); await wait(300)
         const sm = await ph.evaluate(() => { const r = document.querySelector('.menu.sortm').getBoundingClientRect(); return { inVw: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight, minH: Math.min(...[...document.querySelectorAll('.menu.sortm button')].map((b) => b.getBoundingClientRect().height)) } })
         must(sm.inVw && sm.minH >= 44, '폰 정렬 메뉴 ' + JSON.stringify(sm))
         if (shots) await ph.screenshot({ path: join(shots, 'lr-7-정렬-phone.png') })
@@ -197,10 +247,13 @@ export async function leftRail({ br, check, port = 7487, shots = '' }) {
         // 숫자 칸 → 창
         await ph.click('.mhome .numrow .t-note'); await ph.waitForSelector('.modal', { timeout: 4000 }); await wait(300)
         await ph.keyboard.press('Escape'); await wait(400)
-        // 찾는 중에는 바닥 묶음이 접히고 알약이 내려온다
-        await ph.click('.mhome .mpill'); await ph.waitForSelector('.mhome .mpill.edit input', { timeout: 3000 }); await wait(400)
-        const f = await ph.evaluate(() => ({ bar: !!document.querySelector('.mhome .mbar'), band: !!document.querySelector('.mhome .wband'), head: !!document.querySelector('.mhome .lhead') }))
-        must(!f.bar && !f.band && !f.head, '찾는 중인데 묶음 · 띠 · 목록 머리가 남았다 ' + JSON.stringify(f))
+        // 찾는 중에는 바닥 묶음 · 띠 · 보던 폴더가 접히고, 같은 칸에 그대로 친다
+        await ph.tap('.mhome .mfbar input'); await wait(400)
+        const f = await ph.evaluate(() => ({ left: ['.mbar', '.wband', '.mcur', '.mplan'].filter((q) => document.querySelector('.mhome ' + q)), focus: document.activeElement?.closest('.mfbar') !== null, top: Math.round(document.querySelector('.mfbar').getBoundingClientRect().top) }))
+        must(!f.left.length && f.focus && f.top < 120, '찾는 중인데 남은 것이 있거나 초점을 잃었다 ' + JSON.stringify(f))
+        await ph.keyboard.type('독서'); await wait(300); must(await ph.$('.mfind .mrow.cand'), '폰 — 아직 시작 안 한 폴더가 안 나온다')
+        if (shots) await ph.screenshot({ path: join(shots, 'lr-7-찾기-phone.png') })
+        await ph.keyboard.press('Escape'); await wait(300); must(await ph.$('.mhome .mcur'), 'Esc 로 홈이 안 돌아온다')
         must(!errs.length, '화면 오류 ' + errs.join(' | '))
       } finally { await ctx.close() }
     })

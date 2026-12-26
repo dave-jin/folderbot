@@ -1,19 +1,21 @@
-import { appendFileSync, existsSync, readFileSync, readdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { appendFileSync, existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
+import { basename, join, relative, sep } from 'node:path'
 import type { Op, Slot, Want } from '../core/calSync'
 import { INBOX_ID, addDays, onDay, readDesc, readTask, setMin, toDayTodo, toHhmm, toMin, type DayProposal, type DayTodo, type TodayData } from '../core/day'
 import { ymd } from '../core/due'
 import { focusFileName } from '../core/focus'
 import { HABITS_HEAD, HABITS_REL, formatHabit, habitsForFolder, habitsOn, parseHabitInput, parseHabits, readHabitLog, type Habit, type HabitLog } from '../core/habit'
 import { findFolders } from '../core/home'
-import { toTaskRow, type TaskFolder, type TaskRow, type TasksData } from '../core/tasks'
-import { newTodoId, parseTodo, setMetaLine, type LineMeta } from '../core/todo'
+import { toTaskRow, type TaskDetail, type TaskFolder, type TaskHas, type TaskPatch, type TaskRow, type TasksData } from '../core/tasks'
+import { readText, writeText } from '../core/taskText'
+import { addSection, cleanSection, cleanTag, dropSection, moveSection, moveToSection, newTodoId, parseTodo, renameSection, setMetaLine, splitTags, todoSections, type LineMeta } from '../core/todo'
+import { ASSET_DIR, isUrl, noteRel, type NoteLink } from '../core/todoNote'
 import type { Bot, Frame, TodoItem } from '../core/types'
 import { CalSync, type Scan } from './calSync'
 import { Gcal, GcalError } from './gcal'
 import { atomicWrite, ensureDir } from './paths'
 import { DocTodos } from './docTodos'
-import { docInsert, docToggle, readTodo, todoAdd, todoDelete, todoEdit, todoMeta, todoPath, todoToggle } from './todoStore'
+import { assetSweep, docInsert, docToggle, noteCopy, noteDrop, noteFileAdd, noteRead, noteWrite, readTodo, todoAdd, todoDelete, todoEdit, todoMeta, todoPath, todoRewrite, todoToggle, type NotePatch } from './todoStore'
 import { docItems } from '../core/docTodo'
 
 /**
@@ -104,20 +106,31 @@ export class DayService {
 
   /** TS · «할 일» 화면의 자료 — 모든 폴더의 열린 줄 · 한 달 안에 끝낸 줄 · 폴더마다의 수 · `from` 부터 `n` 일의 일정 */
   tasks(from: string, n: number, day = ymd(new Date(this.d.now?.() ?? Date.now()))): TasksData {
-    const todos: TaskRow[] = [], proposals: DayProposal[] = [], folders: TaskFolder[] = [], ids = new Set<string>(this.sync.gids()), old = addDays(day, -30)
+    const todos: TaskRow[] = [], proposals: DayProposal[] = [], folders: TaskFolder[] = [], ids = new Set<string>(this.sync.gids()), old = addDays(day, -30); let inboxSections: string[] = []
     const bots = new Map(this.d.bots().map((b) => [b.id, b]))
     for (const p of this.places()) {
-      let open = 0, done = 0
+      let open = 0, done = 0; const secs = this.sections(p)
       for (const { p: at, t } of this.each(p)) {
         if (t.gcal && !(t.id && this.sync.link(t.id)?.apart)) ids.add(t.gcal)
         if (t.proposed && !t.done) { proposals.push({ botId: p.id, folder: p.name, line: t.line, title: t.title, desc: readDesc(t.desc).memo }); continue }
         if (t.done) done++; else open++
-        if (!t.done || (t.doneAt && t.doneAt >= old)) todos.push(this.withCal(toTaskRow(row(t, at, day), t), t, day))
+        if (!t.done || (t.doneAt && t.doneAt >= old)) todos.push(this.withCal(toTaskRow(row(t, at, day), t, { section: !at.rel && secs.includes(t.section) ? t.section : '', has: this.has(at, t) }), t, day))
       }
-      const b = bots.get(p.id); if (p.id !== INBOX_ID) folders.push({ id: p.id, name: p.name, group: b?.orchestrator ? '' : b?.section ?? '', open, done })
+      const b = bots.get(p.id); if (p.id !== INBOX_ID) folders.push({ id: p.id, name: p.name, group: b?.orchestrator ? '' : b?.section ?? '', open, done, ...(secs.length ? { sections: secs } : {}) }); else inboxSections = secs
     }
     const { days, ...cal } = this.gcal.span(from, n)
-    return { day, todos, proposals, folders, days: days.map((d) => ({ day: d.day, events: d.events.filter((e) => !ids.has(e.id)) })), cal: { ...cal, ...this.syncView(this.gcal.on ? this.d.calOwner?.() : undefined) } }
+    return { day, todos, proposals, folders, ...(inboxSections.length ? { inboxSections } : {}), days: days.map((d) => ({ day: d.day, events: d.events.filter((e) => !ids.has(e.id)) })), cal: { ...cal, ...this.syncView(this.gcal.on ? this.d.calOwner?.() : undefined) } }
+  }
+  /** TD · 폴더의 섹션 — todo.md 의 `## 제목`(`core/todo` 의 todoSections) */
+  sections(p: Place): string[] { try { return todoSections(readFileSync(todoPath(p.abs), 'utf8')) } catch { return [] } }
+  /** 줄에 아이콘을 달려고 세부 파일을 매번 읽지 않는다 — 파일이 그대로면 기억한 것을 쓴다 */
+  private seenNotes = new Map<string, { at: number; has: TaskHas | undefined }>()
+  private has(p: Place, t: TodoItem): TaskHas | undefined {
+    if (!t.note) return undefined
+    const f = join(p.abs, noteRel(t.note)); let at = 0; try { at = statSync(f).mtimeMs } catch { return undefined }
+    const was = this.seenNotes.get(f); if (was?.at === at) return was.has
+    const n = noteRead(p.abs, t.note), h: TaskHas = { ...(n.body ? { text: true } : {}), ...(n.links.length ? { links: n.links.length } : {}), ...(n.files.length + n.images.length ? { files: n.files.length + n.images.length } : {}) }, has = Object.keys(h).length ? h : undefined
+    this.seenNotes.set(f, { at, has }); return has
   }
   /** 칸에 «넣는 중 · 들어감 · 아직 안 들어감 · 연결 안 됨» 을 단다 */
   private withCal<T extends DayTodo>(d: T, t: TodoItem, day = ''): T {
@@ -150,14 +163,15 @@ export class DayService {
     const at = r.at ?? def.at, base = def.day === undefined ? today : def.day
     let sched = r.day ?? base ?? (at !== undefined ? today : undefined); if (sched && r.day && sched < today) sched = today
     const someday = !!def.someday && !sched
-    const c = r.text.search(/:\s/); const t = (c > 0 ? r.text.slice(0, c) : r.text).trim(); let desc = c > 0 ? r.text.slice(c + 1).trim() : ''
+    const c = r.text.search(/:\s/); let t = (c > 0 ? r.text.slice(0, c) : r.text).trim(), desc = c > 0 ? r.text.slice(c + 1).trim() : ''
+    const g = splitTags(desc ? `${t}: ${desc}` : t); if (desc) desc = g.text.slice(t.length + 1).trim(); else t = g.text   // 끝의 #말은 태그다 — 돌려주는 이름에는 안 든다
     const out = { ...(sched ? { sched } : {}), folder: p.name, title: t, botId: p.id }
     if (qid && this.seen.includes(qid)) return out
     if (!t) throw new DayError(400, '무엇을 할지 적어 주세요')
     if (r.min) desc = setMin(desc, r.min)
     if (!existsSync(p.abs)) ensureDir(p.abs)
     this.d.noteTitle(p.id, t)
-    this.sent(p, todoAdd(p.abs, t, desc, 'me', '', { ...(sched ? { sched } : {}), ...(sched && at !== undefined ? { at: toHhmm(at), id: newTodoId() } : {}), ...(r.due ? { due: r.due } : {}), ...(someday ? { someday } : {}) }))
+    this.sent(p, todoAdd(p.abs, t, desc, 'me', '', { ...(sched ? { sched } : {}), ...(sched && at !== undefined ? { at: toHhmm(at), id: newTodoId() } : {}), ...(r.due ? { due: r.due } : {}), ...(someday ? { someday } : {}), ...(g.tags.length ? { tags: g.tags } : {}) }))
     if (qid) this.seen = [...this.seen, qid].slice(-200)
     this.sync.kick()
     return out
@@ -187,8 +201,104 @@ export class DayService {
     const { p, t } = this.at(id, line, title), clean = (s: string) => s.replace(/<!--|-->/g, '').replace(/\s+/g, ' ').trim()
     const name = to.title === undefined ? t.title : clean(to.title).replace(/:/g, '：'); if (!name) throw new DayError(400, '무엇을 할지 적어 주세요')
     this.d.noteTitle(p.id, name)
-    this.sent(p, todoEdit(p.abs, line, name, to.desc === undefined ? t.desc : clean(to.desc), to.due, p.rel)); this.sync.kick()
-    return name
+    const items = todoEdit(p.abs, line, name, to.desc === undefined ? t.desc : clean(to.desc), to.due, p.rel); this.sent(p, items); this.sync.kick()
+    return this.named(p, items, line, name)
+  }
+
+  /** 다 쓴 뒤 그 줄의 진짜 제목 — 이름 끝의 `#말` 은 태그가 되어 제목에서 빠진다. 화면은 이 이름으로 그 줄을 다시 찾는다 */
+  private named(p: Place, items: TodoItem[] | undefined, line: number, name: string): string { const got = items?.find((v) => v.line === line)?.title ?? name; if (got !== name) this.d.noteTitle(p.id, got); return got }
+
+  // ── 상세 편집 (TD · 2026-12-26) ──
+  /** 폴더의 할 일 칸이 줄 말고 더 알아야 하는 것 — 섹션(빈 것까지)과 줄마다 든 것 */
+  side(id: string): { sections: string[]; has: Record<number, TaskHas> } {
+    const p = this.place(id); if (!p) throw new DayError(404, '폴더를 찾지 못했어요')
+    const has: Record<number, TaskHas> = {}; let md = ''; try { md = readFileSync(todoPath(p.abs), 'utf8') } catch { /* 아직 todo.md 가 없다 */ }
+    for (const t of parseTodo(md)) { const h = this.has(p, t); if (h) has[t.line] = h }
+    return { sections: this.sections(p), has }
+  }
+  /** 할 일 하나를 다 읽는다 — 긴 내용 · 지난 경위 · 링크 · 첨부는 세부 파일에 있다 */
+  detail(id: string, line: number, title: string): TaskDetail {
+    const { p, t } = this.at(id, line, title), n = noteRead(p.abs, t.note, t.title), x = readText(t.desc, n), base = relative(this.d.root, p.abs).split(sep).join('/'), secs = p.rel ? [] : this.sections(p)
+    const info = (rel: string) => { let size: number | undefined, dir = false; try { const st = statSync(join(p.abs, rel)); size = st.size; dir = st.isDirectory() } catch { /* 없어진 파일 */ } return { rel, name: this.nameOf(rel, t.note), own: rel.startsWith(`${ASSET_DIR}/`), ...(size === undefined ? { gone: true } : { size }), ...(dir ? { dir } : {}) } }
+    return { title: t.title, line: t.line, base, body: x.body, first: x.first, min: x.hasMin ? x.min : null, past: x.past, links: n.links, files: [...n.images.map((f) => ({ ...info(`${ASSET_DIR}/${f}`), image: true })), ...n.files.map(info)], prompt: n.prompt, flag: !!t.flag, tags: t.tags ?? [], section: secs.includes(t.section) ? t.section : '', sections: secs, ...(t.due ? { due: t.due } : {}) }
+  }
+  private nameOf(rel: string, note?: string): string { const b = basename(rel); return note && rel.startsWith(`${ASSET_DIR}/${note}-`) ? b.slice(note.length + 1) : b }
+  /** 고친 칸만 보낸다. 줄의 글 · 세부 파일 · 표식을 한 번에 쓴다. 돌려주는 것은 바뀐 제목 */
+  save(id: string, line: number, title: string, to: TaskPatch): string {
+    const { p, t } = this.at(id, line, title), clean = (s: string) => s.replace(/<!--|-->/g, '').replace(/\s+/g, ' ').trim(), n = noteRead(p.abs, t.note, t.title)
+    const name = to.name === undefined ? t.title : clean(to.name).replace(/:/g, '：'); if (!name) throw new DayError(400, '무엇을 할지 적어 주세요')
+    if (to.min !== undefined && to.min !== null && !(Number.isInteger(to.min) && to.min >= 5 && to.min <= 600)) throw new DayError(400, '걸리는 시간은 10시간까지예요')
+    const patch: NotePatch = {}; let desc = t.desc
+    if (to.body !== undefined || to.first !== undefined || to.min !== undefined) {
+      const w = writeText(t.desc, n, { ...(to.body !== undefined ? { body: to.body.slice(0, 200_000) } : {}), ...(to.first !== undefined ? { first: clean(to.first) } : {}), ...(to.min !== undefined ? { min: to.min } : {}) })
+      desc = clean(w.desc); if (w.body !== n.body) patch.body = w.body; if (w.history !== n.history) patch.history = w.history
+    }
+    if (to.links) patch.links = this.links(to.links)
+    const dropped: string[] = []
+    if (to.files) {
+      const own = (f: string) => f.startsWith(`${ASSET_DIR}/`), had = [...n.images.map((f) => `${ASSET_DIR}/${f}`), ...n.files], next = [...new Set(to.files)].filter((f) => had.includes(f) || this.inVault(p, f))
+      const img = (f: string) => own(f) && (n.images.includes(basename(f)) || (!n.files.includes(f) && /^[^/]+-\d+\.(png|jpe?g|gif|webp|heic|heif)$/i.test(basename(f)))); patch.images = next.filter(img).map((f) => basename(f)); patch.files = next.filter((f) => !img(f)); dropped.push(...had.filter((f) => own(f) && !next.includes(f)).map((f) => basename(f)))
+    }
+    // 새로 줄 것이 없으면 세부 파일을 만들지 않는다 — 이름만 고쳐도 파일이 하나씩 생기지 않게
+    const some = Object.values(patch).some((v) => (typeof v === 'string' ? v.trim() : (v as unknown[] | undefined)?.length)); let items: TodoItem[] | undefined, note = t.note
+    if (t.note ? Object.keys(patch).length : some) { const r = noteWrite(p.abs, line, patch, p.rel); if (r) { items = r.items; note = r.id } }
+    if (name !== t.title || desc !== t.desc || to.due !== undefined) { this.d.noteTitle(p.id, name); items = todoEdit(p.abs, line, name, desc, to.due, p.rel) }
+    if (to.flag !== undefined || to.tags) items = todoMeta(p.abs, line, { ...(to.flag !== undefined ? { flag: to.flag || undefined } : {}), ...(to.tags ? { tags: [...new Set(to.tags.map(cleanTag).filter(Boolean))].slice(0, 12) } : {}) }, p.rel)
+    const got = this.named(p, items, line, name)
+    if (items) { this.sent(p, items); if (Object.keys(patch).length) this.d.broadcast({ ev: 'files', botId: p.id }); this.sync.kick() }
+    if (note) for (const f of dropped) this.sweep(p.abs, note, f)
+    return got
+  }
+  private links(l: NoteLink[]): NoteLink[] { const out: NoteLink[] = []; for (const x of l) { const url = String(x?.url ?? '').trim(); if (isUrl(url) && !out.some((y) => y.url === url)) out.push({ url: url.slice(0, 2000), title: String(x?.title ?? '').replace(/\s+/g, ' ').trim().slice(0, 200) }) } return out.slice(0, 50) }
+  /** 볼트 안에 정말 있는 것만 첨부로 가리킨다 — `../` 로 밖을 읽지 못하게. 링크를 따라간 자리로 판정한다 */
+  private inVault(p: Place, rel: string): boolean { try { const a = realpathSync(join(p.abs, rel)), r = realpathSync(this.d.root); return a.startsWith(r + sep) } catch { return false } }
+  /** 떼어 낸 사본은 바로 안 지운다 — 되돌리기가 살아 있는 동안은 파일도 살아 있다 */
+  private sweep(abs: string, note: string, file: string): void { const t = setTimeout(() => assetSweep(abs, note, file), 10 * 60_000); t.unref?.() }
+  /** 첨부 더하기 — 볼트 밖 파일은 복사해 두고, 볼트 안 파일(`path`)은 베끼지 않고 가리킨다 */
+  attach(id: string, line: number, title: string, x: { name: string; data: Buffer } | { path: string }): void {
+    const { p } = this.at(id, line, title); let r: ReturnType<typeof noteWrite>
+    if ('path' in x) {
+      const abs = x.path.startsWith('/') ? x.path : join(this.d.root, x.path); let real = '', root = ''; try { real = realpathSync(abs); root = realpathSync(this.d.root) } catch { throw new DayError(404, '그 파일을 찾지 못했어요') }
+      if (!real.startsWith(root + sep)) throw new DayError(400, '볼트 안의 파일만 가리킬 수 있어요')
+      const rel = relative(realpathSync(p.abs), real).split(sep).join('/').normalize('NFC'), base = noteWrite(p.abs, line, {}, p.rel); if (!base) throw new DayError(409, STALE)
+      r = base.note.files.includes(rel) ? base : noteWrite(p.abs, line, { files: [...base.note.files, rel] }, p.rel)
+    } else r = noteFileAdd(p.abs, line, x.name, x.data, p.rel)
+    if (!r) throw new DayError(409, STALE)
+    this.sent(p, r.items); this.d.broadcast({ ev: 'files', botId: p.id })
+  }
+
+  // ── 섹션 (TD) ──
+  /** 할 일을 섹션으로 — '' 은 섹션 없는 자리. `before` 는 그 줄 앞 */
+  toSection(id: string, line: number, title: string, name: string, before?: number): string {
+    const { p } = this.at(id, line, title); if (p.rel) throw new DayError(400, '문서에 적은 일은 그 문서의 자리에 있어요')
+    if (name && !this.sections(p).includes(name)) throw new DayError(404, '그 섹션을 찾지 못했어요')
+    return this.rewrite(p, (md) => moveToSection(md, line, name, before))
+  }
+  /** 섹션 더하기 · 이름 · 차례 · 지우기. 지워도 할 일은 섹션 없는 자리에 남는다 */
+  section(id: string, op: { k: 'add'; name: string } | { k: 'name'; from: string; name: string } | { k: 'move'; name: string; before: string | null } | { k: 'drop'; name: string }): string {
+    const p = this.place(id); if (!p) throw new DayError(404, '폴더를 찾지 못했어요')
+    const have = this.sections(p)
+    if (op.k === 'add' || op.k === 'name') {
+      const n = cleanSection(op.name); if (!n) throw new DayError(400, '섹션 이름을 적어 주세요')
+      if (/^(완료|done|completed)/i.test(n)) throw new DayError(400, '«완료» 는 끝낸 일이 모이는 자리예요. 다른 이름을 적어 주세요')
+      if (have.includes(n) && !(op.k === 'name' && op.from === n)) throw new DayError(409, `«${n}» 섹션은 이미 있어요`)
+      if (op.k === 'add') { if (!existsSync(p.abs)) ensureDir(p.abs); return this.rewrite(p, (md) => addSection(md, n)) }
+      if (!have.includes(op.from)) throw new DayError(409, STALE)
+      return this.rewrite(p, (md) => renameSection(md, op.from, n))
+    }
+    if (!have.includes(op.name)) throw new DayError(409, STALE)
+    return this.rewrite(p, (md) => (op.k === 'drop' ? dropSection(md, op.name) : moveSection(md, op.name, op.before)))
+  }
+  /** todo.md 를 통째로 고치고 앞뒤를 기억한다 — 그사이 아무도 안 고쳤을 때만 통째로 되돌린다 */
+  private rewrite(p: Place, f: (md: string) => string): string {
+    const r = todoRewrite(p.abs, f); if (!r) return ''
+    const key = newTodoId(); this.pages = [...this.pages, { key, place: p.id, before: r.before, after: r.after }].slice(-50); this.sent(p, r.items); return key
+  }
+  private pages: { key: string; place: string; before: string; after: string }[] = []
+  private back(key: string): boolean {
+    const x = this.pages.find((v) => v.key === key), p = x && this.place(x.place); if (!x || !p) return false
+    this.pages = this.pages.filter((v) => v !== x); const r = todoRewrite(p.abs, (md) => (md === x.after ? x.before : md)); if (!r) throw new DayError(409, '그사이 목록이 바뀌어서 되돌리지 못했어요')
+    this.sent(p, r.items); return true
   }
   /** 방금 지운 줄 — 되돌리기에 쓴다. 앱을 다시 켜면 비워진다 */
   private bin: { key: string; place: string; t: TodoItem; doc?: { rel: string; raw: string } }[] = []
@@ -200,11 +310,12 @@ export class DayService {
   }
   /** 지운 것 되살리기. 캘린더 짝은 새 번호로 다시 만든다 — 옛 칸이 이미 지워졌으면 «구글에서 지웠다» 로 읽혀 시각까지 빠진다 */
   restore(key: string): void {
+    if (this.back(key)) return
     const x = this.bin.find((b) => b.key === key), p = x && this.place(x.place); if (!x || !p) throw new DayError(404, '되살릴 것이 없어요')
     this.bin = this.bin.filter((b) => b !== x); const { t } = x
     if (x.doc) { const raw = setMetaLine(x.doc.raw, 0, { id: newTodoId(), gcal: undefined }); this.sent({ ...p, rel: x.doc.rel }, docInsert(p.abs, x.doc.rel, t.line, raw)); this.sync.kick(); return }
     this.d.noteTitle(p.id, t.title)
-    this.sent(p, todoAdd(p.abs, t.title, t.desc, t.by, t.done ? '' : t.section, { due: t.due, sched: t.sched, at: t.at, ak: t.ak, note: t.note, someday: t.someday, ...(t.at ? { id: newTodoId() } : {}) })); this.sync.kick()
+    this.sent(p, todoAdd(p.abs, t.title, t.desc, t.by, t.done ? '' : t.section, { due: t.due, sched: t.sched, at: t.at, ak: t.ak, note: t.note, someday: t.someday, flag: t.flag, tags: t.tags, doneAt: t.doneAt, ...(t.at ? { id: newTodoId() } : {}) }, t.done)); this.sync.kick()
   }
 
   // ── 캘린더 맞추기 (CS) ──
@@ -260,7 +371,18 @@ export class DayService {
   eventDrop(cal: string, id: string, was: Slot): Promise<void> { return this.onGoogle(() => this.gcal.drop(cal, id, was)) }
   eventRevive(cal: string, id: string): Promise<void> { return this.onGoogle(() => this.gcal.revive(cal, id)) }
 
-  done(id: string, line: number, title: string, on: boolean): void { const { p } = this.at(id, line, title); this.sent(p, p.rel ? docToggle(p.abs, p.rel, line, on) : todoToggle(p.abs, line, on)); this.sync.kick() }
+  /** 끝냄 · 되돌리기. todo.md 는 끝내면 줄이 «완료» 로 내려간다 — 무를 때는 있던 섹션으로 돌려놓는다(`wasIn` 은 앱을 켜 둔 동안만 기억한다) */
+  private wasIn = new Map<string, string>()
+  done(id: string, line: number, title: string, on: boolean): void {
+    const { p, t } = this.at(id, line, title), k = `${p.id}|${title}`
+    if (p.rel) this.sent(p, docToggle(p.abs, p.rel, line, on))
+    else {
+      const items = todoToggle(p.abs, line, on)
+      if (on) { if (!t.done) this.wasIn.set(k, t.section); this.sent(p, items) }
+      else { const s = this.wasIn.get(k), at = items.find((v) => v.line === line && v.title === title), back = s !== undefined && at && at.section !== s ? todoRewrite(p.abs, (md) => moveToSection(md, line, this.sections(p).includes(s) ? s : '')) : null; this.wasIn.delete(k); this.sent(p, back?.items ?? items) }
+    }
+    this.sync.kick()
+  }
   /** 제안 넣기 — 정식 줄이 되고 그날 할 일에 선다. `day` 가 null 이면 날짜 없이(«할 일» 화면의 폴더 목록) */
   accept(id: string, line: number, title: string, day: string | null): void { const { p } = this.at(id, line, title); this.sent(p, todoMeta(p.abs, line, { proposed: false, ...(day ? { sched: day } : {}) })) }
   drop(id: string, line: number, title: string): void {
@@ -269,15 +391,20 @@ export class DayService {
     this.sent(p, todoDelete(p.abs, line))
   }
   /** 줄을 다른 폴더로 — 먼저 옮길 곳에 쓰고 그다음 뺀다(중간에 죽어도 사라지지 않는다). 캘린더 짝은 줄 번호로 따라간다 */
-  assign(line: number, title: string, toId: string, fromId = INBOX_ID): string {
+  assign(line: number, title: string, toId: string, fromId = INBOX_ID, section = ''): string {
     const { p, t } = this.at(fromId, line, title)
     const to = this.place(toId); if (!to || to.abs === p.abs) throw new DayError(404, '옮길 폴더를 찾지 못했어요')
     if (p.rel) throw new DayError(400, '문서에 적은 일은 그 문서와 함께 있어요 — 문서를 옮기면 같이 가요')
-    if (t.note) throw new DayError(400, '사진이나 프롬프트가 붙은 일은 여기서 못 옮겨요 — 파일에서 옮겨 주세요')
-    const meta: Partial<LineMeta> = { due: t.due, sched: t.sched, at: t.at, gcal: t.gcal, id: t.id, ak: t.ak, someday: t.someday }
+    const base = (x: Place) => relative(this.d.root, x.abs).split(sep).join('/')
+    if (!existsSync(to.abs)) ensureDir(to.abs)
+    // 내용 · 링크 · 첨부가 먼저 가고, 줄이 가고, 옛것은 맨 끝에 지운다
+    const moved = !!t.note && noteCopy({ abs: p.abs, rel: base(p) }, { abs: to.abs, rel: base(to) }, t.note)
+    const meta: Partial<LineMeta> = { due: t.due, sched: t.sched, at: t.at, gcal: t.gcal, id: t.id, ak: t.ak, someday: t.someday, flag: t.flag, tags: t.tags, doneAt: t.doneAt, ...(moved ? { note: t.note } : {}) }
     this.d.noteTitle(to.id, t.title)
-    this.sent(to, todoAdd(to.abs, t.title, t.desc, t.by, '', meta))
+    this.sent(to, todoAdd(to.abs, t.title, t.desc, 'me', this.sections(to).includes(section) ? section : '', { ...meta }, t.done))
+    if (t.by === 'bot') { const at = this.read(to).filter((v) => v.title === t.title && v.done === t.done).pop(); if (at) this.sent(to, todoMeta(to.abs, at.line, { by: 'bot' })) }
     this.sent(p, todoDelete(p.abs, line))
+    if (moved) { noteDrop(p.abs, t.note!); for (const b of [p, to]) this.d.broadcast({ ev: 'files', botId: b.id }) }
     this.sync.kick()
     return to.name
   }

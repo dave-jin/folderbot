@@ -38,11 +38,11 @@ const errs = [], open = async (vp, mobile, theme = 'dark') => { const cx = await
 const allow = async (url) => (await fetch(url, { redirect: 'manual' })).headers.get('location')
 const mac = await open({ width: 1440, height: 900 }), blk = (t, pg = mac) => pg.locator('.blk.ev', { hasText: t }).first(), cell = (cal, id) => g.evs.get(cal).get(id), at = (e) => { const d = new Date(e.start.dateTime); return d.getHours() * 60 + d.getMinutes() }, len = (e) => (Date.parse(e.end.dateTime) - Date.parse(e.start.dateTime)) / 60000
 const toast = async (re) => until(async () => re.test((await mac.locator('.toast').allTextContents()).join(' '))), undo = () => mac.click('.toast button:has-text("되돌리기")')
-const seg = (v, pg = mac) => pg.click(`.tk-th .seg button[data-v="${v}"]`)
+const SEG = { day: '하루', week: '한 주', cals: '캘린더별' }, seg = (v, pg = mac) => pg.locator('.pl-s button', { hasText: SEG[v] }).click(), plan = async (pg = mac) => { await pg.click('.side.left .td-nav'); await pg.locator('.pl-v button', { hasText: '계획' }).click() }
 const toTom = async (pg) => { if (!(await pg.$(`.tg-col[data-day="${tom}"]`))) await pg.click('.tk-th .ib[aria-label="다음 날"], .tk-th .ib[aria-label="다음 주"]'); await pg.waitForSelector(`.tg-col[data-day="${tom}"]`) }
 
 await step('로그인', mac, async () => {
-  await mac.click('.td-all'); await mac.waitForSelector('.tk-time .td-cal.off'); await shot(mac, '01-잇기-전'); await mac.click('.td-cal.off .btn'); const a = mac.locator('.gc-login a.btn'); await a.waitFor(); await shot(mac, '02-로그인-창')
+  await plan(); await mac.waitForSelector('.tk-time .td-cal.off'); await shot(mac, '01-잇기-전'); await mac.click('.td-cal.off .btn'); const a = mac.locator('.gc-login a.btn'); await a.waitFor(); await shot(mac, '02-로그인-창')
   const url = await a.getAttribute('href'), waiting = await until(async () => /기다리고/.test((await mac.locator('.td-cal').allTextContents()).join()))
   const back = await fetch(await allow(url)), page = await back.text(), shut = await until(async () => !(await mac.$('.gc-login'))), btn = await until(async () => (await mac.textContent('.gc-btn span'))?.trim() === '3')
   check('로그인', { waiting, page: page.includes('Folder Bot'), shut, btn, ok: !!waiting && page.includes('Folder Bot') && !!shut && !!btn && new URL(url).searchParams.get('code_challenge_method') === 'S256' })
@@ -68,7 +68,7 @@ const drag = async (l, dy, dx = 0) => { await l.scrollIntoViewIfNeeded(); const 
 const per = () => mac.evaluate(() => { const h = [...document.querySelectorAll('.td-grid .hr')]; return h[2].getBoundingClientRect().top - h[1].getBoundingClientRect().top })
 await step('일정 옮기기', mac, async () => {
   const h = await per(), col = await mac.locator('.tg-col[data-col="work@group"]').boundingBox()
-  const gh = await drag(blk('사전 미팅'), h, 260), moved = await until(() => at(cell('work@group', 'w2')) === 960), kept = len(cell('work@group', 'w2')) === 50, said = await toast(/옮겼어요/); await shot(mac, '06-옮김')
+  const gh = await drag(blk('사전 미팅'), h, 97), moved = await until(() => at(cell('work@group', 'w2')) === 960), kept = len(cell('work@group', 'w2')) === 50, said = await toast(/옮겼어요/); await shot(mac, '06-옮김')
   await undo(); const back = await until(() => at(cell('work@group', 'w2')) === 900)
   const mute = g.reqs.filter((r) => r.method !== 'GET' && r.path.includes('/events/')).every((r) => r.q.sendUpdates === 'none')
   check('일정 옮기기', { gh, moved, kept, said, back, mute, ok: !!moved && kept && !!said && !!back && mute && !!gh && gh.x >= col.x && gh.x < col.x + col.width })   // 옆 캘린더 위에서 놓아도 제 캘린더에 남는다
@@ -90,7 +90,7 @@ await step('보내는 중에 되돌리기', mac, async () => {   // 앞의 일(�
 })
 await step('한 주에서 늘리다 겹쳐도 놓인다', mac, async () => {   // 칸이 «+2» 로 접히면 놓은 것을 못 받아 그날의 끌기가 모두 막히던 자리다
   const d2 = day(2); for (const [id, a, b] of [['z1', 780, 960], ['z2', 795, 840], ['z3', 870, 960]]) ev('work@group', id, id, a, b, {}, d2)
-  const pg = await open({ width: 1440, height: 900 }); await pg.click('.td-all'); await seg('week', pg); if (!(await pg.$(`.tg-col[data-day="${d2}"]`))) await pg.click('.tk-th .ib[aria-label="다음 주"]'); await pg.click('.gc-btn'); await pg.click('.gc-pop .hd .ib'); const l = blk('z2', pg); await l.waitFor(); await pg.keyboard.press('Escape'); await l.scrollIntoViewIfNeeded(); const r = await l.boundingBox(), h = await pg.evaluate(() => { const q = [...document.querySelectorAll('.td-grid .hr')]; return q[2].getBoundingClientRect().top - q[1].getBoundingClientRect().top })
+  const pg = await open({ width: 1440, height: 900 }); await plan(pg); await seg('week', pg); if (!(await pg.$(`.tg-col[data-day="${d2}"]`))) await pg.click('.tk-th .ib[aria-label="다음 주"]'); await pg.click('.gc-btn'); await pg.click('.gc-pop .hd .ib'); const l = blk('z2', pg); await l.waitFor(); await pg.keyboard.press('Escape'); await l.scrollIntoViewIfNeeded(); const r = await l.boundingBox(), h = await pg.evaluate(() => { const q = [...document.querySelectorAll('.td-grid .hr')]; return q[2].getBoundingClientRect().top - q[1].getBoundingClientRect().top })
   await pg.mouse.move(r.x + r.width / 2, r.y + r.height - 3); await pg.mouse.down(); await pg.mouse.move(r.x + r.width / 2, r.y + r.height - 3 + h, { steps: 8 }); await wait(100); const seen = await blk('z2', pg).count(); await pg.mouse.up(); const long = await until(() => len(cell('work@group', 'z2')) === 105)
   await wait(400); const free = await pg.evaluate((q) => ![...document.querySelectorAll(`.tg-col[data-day="${q}"] .blk.ev`)].some((x) => { const e = new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() }); return !x.dispatchEvent(e) }), d2); await pg.context().close(); for (const id of ['z1', 'z2', 'z3']) g.evs.get('work@group').delete(id)
   check('한 주에서 늘리다 겹쳐도 놓인다', { seen, long, free, ok: seen === 1 && !!long && free })
@@ -118,7 +118,7 @@ await step('로그인이 풀림', mac, async () => {
 })
 await step('폰', mac, async () => {
   await api('/today', { act: 'cal', on: false }); const ph = await open({ width: 390, height: 844 }, true); await ph.waitForSelector('.col.today, .home, .app.phone', { timeout: 15000 }); await wait(600)
-  const home = async () => { await ph.waitForSelector('.col.today, .home, .app.phone', { timeout: 15000 }); await wait(600); if (!(await ph.$('.td-cal.off'))) { const t = ph.locator('button:has-text("오늘")').first(); if (await t.count()) await t.click() } }; await home()
+  const home = async () => { await ph.waitForSelector('.col.today, .home, .app.phone', { timeout: 15000 }); await wait(600); if (!(await ph.$('.td-cal.off'))) { const t = ph.locator('.ncell.t-day').first(); if (await t.count()) await t.click() } }; await home()
   await ph.locator('.td-cal.off .btn').click(); const a = ph.locator('.gc-login a.btn'); await a.waitFor(); await shot(ph, '10-폰-로그인'); const url = await a.getAttribute('href')
   await ph.reload(); await home(); await ph.locator('.td-cal.off button:has-text("주소 붙여 넣기")').click(); await ph.waitForSelector('.gc-login'); await shot(ph, '10b-폰-다시-읽힘')   // 브라우저에 다녀온 사이 앱이 다시 읽혀도 붙여 넣을 곳이 있다
   await ph.fill('.gc-in input', 'https://example.com/'); const bad = await ph.isDisabled('.gc-in button.btn'); await ph.fill('.gc-in input', await allow(url)); await ph.click('.gc-in button.btn'); const linked = await until(async () => !(await ph.$('.gc-login')) && /이어짐/.test((await ph.locator('.td-cal').allTextContents()).join()))
@@ -130,7 +130,7 @@ await step('폰', mac, async () => {
   const tiny = await ph.$$eval('.gc-pop button, .tk-th button', (l) => l.filter((x) => x.getBoundingClientRect().height < 39.5 || x.getBoundingClientRect().width < 39.5).map((x) => x.getAttribute('aria-label') || x.textContent)), over = await ph.evaluate(() => document.documentElement.scrollWidth > innerWidth || [...document.querySelectorAll('.tk-th > *')].some((x) => x.getBoundingClientRect().right > innerWidth))
   check('폰', { bad, linked, small, moved, tiny, over, ok: bad && !!linked && !small.length && !!moved && !tiny.length && !over })
 })
-await step('밝은 화면', mac, async () => { const li = await open({ width: 1440, height: 900 }, false, 'light'); await li.click('.td-all'); await li.waitForSelector('.tk-time .gc-btn'); await seg('cals', li); await toTom(li); await wait(500); await shot(li, '15-밝게-캘린더별'); await seg('week', li); await wait(500); await shot(li, '16-밝게-한-주'); check('밝은 화면', { ok: true }) })
+await step('밝은 화면', mac, async () => { const li = await open({ width: 1440, height: 900 }, false, 'light'); await plan(li); await li.waitForSelector('.tk-time .gc-btn'); await seg('cals', li); await toTom(li); await wait(500); await shot(li, '15-밝게-캘린더별'); await seg('week', li); await wait(500); await shot(li, '16-밝게-한-주'); check('밝은 화면', { ok: true }) })
 await step('메인이 아닌 맥', mac, async () => {   // 앱이 돌아온 주소를 받아 메인에 넘긴다 — 붙여 넣는 창 없이
   await api('/today', { act: 'cal', on: false }); await mac.waitForSelector('.td-cal.off .btn'); let asked = null
   await mac.exposeFunction('fbCatch', async (port, state) => { asked = { port, state }; const url = await until(() => mac.evaluate(() => window.__opened)); return { ok: true, back: await allow(url) } })
@@ -139,7 +139,7 @@ await step('메인이 아닌 맥', mac, async () => {   // 앱이 돌아온 주�
 })
 await step('옛 방식에서 권하기', mac, async () => {
   await api('/today', { act: 'cal', on: false }); await api('/today', { act: 'cal', account: 'one@example.com' }); const box = mac.locator('.td-ask[data-k="direct"]'); await box.waitFor(); await shot(mac, '17-옛-방식'); await box.locator('button:has-text("나중에")').click(); const gone = await until(async () => !(await box.count()))
-  await mac.click('.gc-btn'); const menu = await mac.locator('.gc-pop button:has-text("구글에 직접 잇기")').count(), cols = await mac.locator('.tk-th .seg button[data-v="cals"]').count(); await mac.keyboard.press('Escape'); check('옛 방식에서 권하기', { gone, menu, cols, ok: !!gone && menu === 1 && cols === 0 })
+  await mac.click('.gc-btn'); const menu = await mac.locator('.gc-pop button:has-text("구글에 직접 잇기")').count(), cols = await mac.locator('.pl-s button', { hasText: '캘린더별' }).count(); await mac.keyboard.press('Escape'); check('옛 방식에서 권하기', { gone, menu, cols, ok: !!gone && menu === 1 && cols === 0 })
 })
 { // 열쇠 값 — 접근 열쇠(ya29.) · 새로 받는 열쇠(1//) · 비밀 값이 앱이 쓴 파일과 화면에 가는 답, 로그 어디에도 없어야 한다
   const files = (d) => readdirSync(d).flatMap((n) => { const f = join(d, n); return statSync(f).isDirectory() ? files(f) : [f] }), re = /ya29\.|1\/\/r\d|test-secret/, hit = [...files(data), ...files(env.FOLDERBOT_HOME)].filter((f) => re.test(readFileSync(f, 'latin1'))), ans = (await api('/today')).text + (await api('/tasks')).text

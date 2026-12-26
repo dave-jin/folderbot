@@ -1,4 +1,5 @@
 import { dueCandidate } from './due'
+import { splitTags } from './todo'
 import type { TodoItem } from './types'
 
 /**
@@ -57,7 +58,7 @@ export interface AkPlan { mode: AkMode; ops: AkOp[]; check: string[]; watchProje
 
 /** CK-1 · 마감 후보 — 마감 없는 열린 정식 줄 중 설명에 «10/20 까지» 처럼 마감 말이 붙은 것. 자동으로 옮기지 않고 사람이 고른다 */
 export function dueCandidates(files: AkFile[], skip: string[], today = new Date()): { rel: string; line: number; title: string; date: string; quote: string }[] {
-  const no = new Set(skip); const out: { rel: string; line: number; title: string; date: string; quote: string }[] = []
+  const no = new Set(skip.map(bareKey)); const out: { rel: string; line: number; title: string; date: string; quote: string }[] = []
   for (const f of files) for (const t of f.items) {
     if (t.done || t.due || t.proposed || no.has(akKey(f.rel, t.title))) continue
     const c = dueCandidate(`${t.title} ${t.desc}`, today); if (c) out.push({ rel: f.rel, line: t.line, title: t.title, ...c })
@@ -65,6 +66,14 @@ export function dueCandidates(files: AkFile[], skip: string[], today = new Date(
   return out
 }
 export const akKey = (rel: string, title: string) => `${rel}\n${title}`
+/**
+ * TD · todo.md 는 이제 글 끝의 `#태그` 를 따로 읽는다(제목에 안 든다). Akiflow 와 장부에는 태그까지 든 글이 남아 있으니 견줄 때는 태그를 떼고,
+ * 제목을 밀 때는 저쪽에 있던 태그를 도로 붙인다 — 읽는 법이 바뀌었다고 저쪽 제목을 고치지 않게.
+ */
+export const bare = (s: string): string => splitTags(s).text
+const bareDesc = (s: string): string => splitTags(`: ${s}`).text.slice(1).trim()
+const tail = (s: string): string => s.trimEnd().slice(bare(s).length)
+const bareKey = (k: string): string => { const i = k.indexOf('\n'); return i < 0 ? k : akKey(k.slice(0, i), bare(k.slice(i + 1))) }
 const strip = (t: string) => t.replace(/^🤖\s*/, '').replace(/\s*—\s*확인 필요$/, '').trim()
 const norm = (s: string) => strip(s).normalize('NFC').replace(/\s+/g, ' ').toLowerCase()
 
@@ -102,10 +111,10 @@ export function planSync(files: AkFile[], ledger: AkLedger, o: { vaultAbs: strin
   const gone = { ...ledger.gone }
   const titleHeld = new Set(ledger.conflicts.filter((c) => c.field === 'title').map((c) => c.akId))
   const descHeld = new Set(ledger.conflicts.filter((c) => c.field === 'desc').map((c) => c.akId))
-  const askTitles = new Set(ledger.pairAsks.map((a) => akKey(a.rel, a.title)))
+  const askTitles = new Set(ledger.pairAsks.map((a) => akKey(a.rel, bare(a.title))))
   for (const f of files) {
     const url = folderUrl(o.vaultAbs, f.rel)
-    const legacy = new Set(ledger.legacy[f.rel] ?? [])
+    const legacy = new Set((ledger.legacy[f.rel] ?? []).map(bare))
     for (const t of f.items) {
       if (t.proposed) { if (!t.done) proposedN++; continue }
       if (t.ak) {
@@ -117,11 +126,12 @@ export function planSync(files: AkFile[], ledger: AkLedger, o: { vaultAbs: strin
         //    끝난 옛 태스크는 Akiflow 에 기록으로 두고, 열린 줄에는 새 태스크를 단다 — «열린 줄 하나 = 태스크 하나» 가 지켜진다
         if (!t.done && p.done) { ops.push({ op: 'create', key: `${f.rel}\n${REOPEN}${t.ak}`, rel: f.rel, title: akTitle(t), description: akDesc(f.name, url, t.desc, at), links: url ? [url] : [], ...(due ? { deadline: due } : {}), ...(ledger.projects[f.rel] ? { project_id: ledger.projects[f.rel] } : {}), replaces: t.ak }); continue }
         if (t.done && p.done) continue
-        if (t.title !== p.title || t.desc !== p.desc || due !== p.due || (t.by === 'bot') !== p.bot) {
+        const newTitle = t.title !== bare(p.title), newDesc = p.desc === undefined || t.desc !== bareDesc(p.desc)
+        if (newTitle || newDesc || due !== p.due || (t.by === 'bot') !== p.bot) {
           changed.push(t.ak)
           // ⚠ 제목이 양쪽에서 다르게 바뀐 짝(카드)은 사람이 고를 때까지 제목을 밀지 않는다
-          const title = (t.title !== p.title || (t.by === 'bot') !== p.bot) && !titleHeld.has(t.ak)
-          const op = { op: 'update' as const, key: t.ak, akId: t.ak, rel: f.rel, ...(title ? { title: akTitle(t) } : {}), ...(t.desc !== p.desc && !descHeld.has(t.ak) ? { description: akDesc(f.name, url, t.desc, at), links: url ? [url] : [] } : {}), ...(due !== p.due ? { deadline: due } : {}) }
+          const title = (newTitle || (t.by === 'bot') !== p.bot) && !titleHeld.has(t.ak)
+          const op = { op: 'update' as const, key: t.ak, akId: t.ak, rel: f.rel, ...(title ? { title: `${akTitle(t)}${tail(p.title)}` } : {}), ...(newDesc && !descHeld.has(t.ak) ? { description: akDesc(f.name, url, t.desc, at), links: url ? [url] : [] } : {}), ...(due !== p.due ? { deadline: due } : {}) }
           if (Object.keys(op).length > 4) ops.push(op)
         }
         continue
@@ -208,8 +218,8 @@ export function pullRemote(files: AkFile[], ledger: AkLedger, remote: AkRemote[]
     const next = { ...p, syncedAt: now }
     const mine = p.bot && !/^🤖/.test(r.title.trim())
     if (rt !== p.title || mine) {
-      if (lt === p.title) { fixes.push({ kind: 'title', rel: l.rel, akId: r.id, title: rt, ...(mine ? { mine: true } : {}) }); next.title = rt; if (mine) next.bot = false }
-      else if (lt !== rt && !conflicts.some((c) => c.akId === r.id && c.field === 'title')) conflicts.push({ id: `c_${r.id.slice(0, 8)}_${now.toString(36)}`, akId: r.id, rel: l.rel, field: 'title', local: lt, remote: rt, at: now })
+      if (lt === bare(p.title)) { if (bare(rt) !== lt || mine) fixes.push({ kind: 'title', rel: l.rel, akId: r.id, title: bare(rt), ...(mine ? { mine: true } : {}) }); next.title = rt; if (mine) next.bot = false }
+      else if (lt !== bare(rt) && !conflicts.some((c) => c.akId === r.id && c.field === 'title')) conflicts.push({ id: `c_${r.id.slice(0, 8)}_${now.toString(36)}`, akId: r.id, rel: l.rel, field: 'title', local: lt, remote: rt, at: now })
     }
     if (r.done && !p.done && !l.t.done) { fixes.push({ kind: 'done', rel: l.rel, akId: r.id }); next.done = true }
     // Akiflow 에서 다시 연 태스크 — todo.md 줄도 다시 연다(todo.md 쪽이 그대로일 때만)
@@ -217,10 +227,10 @@ export function pullRemote(files: AkFile[], ledger: AkLedger, remote: AkRemote[]
     // 설명 — 한쪽만 바뀌었으면 그쪽을, 양쪽이 다르게 바뀌었으면 카드로 묻는다(제목과 같다)
     if (r.description !== undefined && p.desc === undefined) next.desc = remoteDesc(r.description)   // 설명을 안 적어 둔 옛 짝 — 이번엔 기준만 잡는다
     else if (r.description !== undefined) {
-      const rd = remoteDesc(r.description), ld = l.t.desc
+      const rd = bareDesc(remoteDesc(r.description)), was = bareDesc(p.desc), ld = l.t.desc
       // 🔴 Akiflow 에서 비어 온 설명으로 todo.md 설명을 지우지 않는다 — 꼴을 못 읽어 빈 것과 사람이 지운 것을 가릴 수 없다
-      if (rd && !sameDesc(rd, p.desc)) {
-        if (ld === p.desc) { fixes.push({ kind: 'desc', rel: l.rel, akId: r.id, desc: rd }); next.desc = rd }
+      if (rd && !sameDesc(rd, was)) {
+        if (ld === was) { fixes.push({ kind: 'desc', rel: l.rel, akId: r.id, desc: rd }); next.desc = rd }
         else if (ld !== rd && !conflicts.some((c) => c.akId === r.id && c.field === 'desc')) conflicts.push({ id: `d_${r.id.slice(0, 8)}_${now.toString(36)}`, akId: r.id, rel: l.rel, field: 'desc', local: ld, remote: rd, at: now })
       }
     }
@@ -234,11 +244,11 @@ export function pullRemote(files: AkFile[], ledger: AkLedger, remote: AkRemote[]
 /** 처음 켤 때 — 만들려던 줄과 제목이 같은 Akiflow 태스크가 있으면 «같은 일?» 카드로 묻는다(자동으로 짝짓지 않는다) */
 export function pairCandidates(files: AkFile[], ledger: AkLedger, remote: AkRemote[], now: number): AkPairAsk[] {
   const byTitle = new Map<string, AkRemote>()
-  for (const r of remote) if (!ledger.pairs[r.id] && !r.done) byTitle.set(norm(r.title), r)
-  const done = new Set(ledger.pairDone), have = new Set(ledger.pairAsks.map((a) => akKey(a.rel, a.title)))
+  for (const r of remote) if (!ledger.pairs[r.id] && !r.done) byTitle.set(norm(bare(strip(r.title))), r)
+  const done = new Set(ledger.pairDone.map(bareKey)), have = new Set(ledger.pairAsks.map((a) => akKey(a.rel, bare(a.title))))
   const out: AkPairAsk[] = []
   for (const f of files) {
-    const legacy = new Set(ledger.legacy[f.rel] ?? [])
+    const legacy = new Set((ledger.legacy[f.rel] ?? []).map(bare))
     for (const t of f.items) {
       if (t.ak || t.done || t.proposed || (t.by === 'bot' && legacy.has(t.title))) continue
       const k = akKey(f.rel, t.title); if (done.has(k) || have.has(k)) continue

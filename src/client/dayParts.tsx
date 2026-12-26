@@ -11,6 +11,7 @@ import { dueChipOf, dueText, ymd } from '../core/due'
 import type { CalMark } from '../core/calSync'
 import { findFolders } from '../core/home'
 import type { Bot } from '../core/types'
+import type { TaskRow } from '../core/tasks'
 import { CalPop, type Login } from './GCal'
 
 /**
@@ -20,7 +21,7 @@ import { CalPop, type Login } from './GCal'
  */
 export type Go = (botId: string, sid?: string) => void
 export const goOf = (go: Go, id: string) => go(id === INBOX_ID ? 'orch' : id)
-export const keyOf = (t: { botId: string; title: string; rel?: string }) => `${t.botId}|${t.rel ? `${t.rel}|` : ''}${t.title}`   // 줄 번호는 밀린다 — 고른 것은 폴더와 제목으로 기억한다
+export const keyOf = (t: { botId: string; title: string; rel?: string; nth?: number }) => `${t.botId}|${t.rel ? `${t.rel}|` : ''}${t.title}${t.nth ? `\n${t.nth}` : ''}`   // 줄 번호는 밀린다 — 고른 것은 폴더와 제목으로 기억한다(제목이 같은 것이 앞에 있으면 몇 번째인지도)
 /** 구글 캘린더를 이어 쓰는 중인가 */
 export const calOn = (d: Pick<TodayData, 'cal'>): boolean => d.cal.state !== 'off' && d.cal.state !== 'none'
 /** 오늘이면 시각만, 아니면 날까지 — «내일 10:00» · «12월 30일(수) 10:00» */
@@ -32,7 +33,7 @@ export const dayShort = (day: string, today: string): string => (day === today ?
 export function fixLine(todos: DayTodo[] | undefined, b: Record<string, unknown>): Record<string, unknown> {
   if (typeof b.line !== 'number' || !todos) return b
   const same = todos.filter((t) => t.botId === (b.botId ?? INBOX_ID) && t.rel === b.rel && t.title === b.title)
-  return !same.length || same.some((t) => t.line === b.line) ? b : { ...b, line: same[0].line }
+  return !same.length || same.some((t) => t.line === b.line) ? b : { ...b, line: (same.find((t) => (t.nth ?? 0) === (b.nth ?? 0)) ?? same[0]).line }
 }
 /** 두 칸의 경계 — 왼쪽 칸의 너비(%). 기기마다 기억한다 */
 export function useSplit(key: string, def: number, min: number, max: number) {
@@ -44,6 +45,8 @@ export function useSplit(key: string, def: number, min: number, max: number) {
 // ───────── 되돌리기 ─────────
 export interface Clash { key: string; at: number; day: string }
 export interface UndoCtl {
+  /** 되돌리기를 가진 이 — 화면에 둘이 서면(폴더 시간표와 상세 창) 마지막에 일한 쪽만 ⌘Z 를 받는다 */
+  id: object
   /** 방금 한 일을 알리고 되돌릴 길을 둔다. `cal` 을 주면 그 칸이 캘린더에 들어간 뒤 한 번 더 알린다 */
   did: (msg: string, back: () => Promise<unknown>, cal?: Clash) => void
   /** 마지막에 한 일 되돌리기(⌘Z) — 되돌릴 것이 없으면 거짓. 보내는 중이면 'wait' — 끝난 뒤 바로 그것을 되돌린다 */
@@ -54,6 +57,11 @@ export interface UndoCtl {
   clash: Clash | null
   setClash: (c: Clash | null) => void
 }
+const last: { id: object | null } = { id: null }, FILES = {}
+/** 파일 목록을 만졌으면 그다음 ⌘Z 는 파일 몫이다 — 왼쪽 목록이 늘 떠 있어(PL), 안 가르면 할 일과 파일이 한 번에 무러진다 */
+if (typeof window !== 'undefined') window.addEventListener('pointerdown', (e) => { if ((e.target as HTMLElement | null)?.closest?.('.trow')) last.id = FILES }, true)
+/** 파일 쪽이 ⌘Z 를 받아도 되나 — 플래너에서는 파일을 만진 뒤에만 */
+export const undoIsFiles = (): boolean => last.id === FILES || !document.querySelector('.col.planner')
 export function useUndo(todos: DayTodo[] | undefined, say: Say): UndoCtl {
   // 알림의 단추와 ⌘Z 가 같은 것을 부른다. 한 번 되돌리면 비운다
   const back = useRef<(() => Promise<unknown>) | null>(null); const going = useRef<Clash | null>(null); const [clash, setClash] = useState<Clash | null>(null)
@@ -63,21 +71,21 @@ export function useUndo(todos: DayTodo[] | undefined, say: Say): UndoCtl {
   const during: UndoCtl['during'] = async (p) => { sending.current = p; let r = false; try { r = await p } finally { if (sending.current === p) { sending.current = null; const q = asked.current; asked.current = false; if (q && r && now()) say('되돌렸어요') } } return r }
   /** 알림의 단추는 그 알림이 말한 일만 되돌린다 — 그사이 다른 일을 했으면 아무것도 안 한다 */
   const tell = (msg: string) => { const f = back.current; say(msg, { label: '되돌리기', run: () => { if (f && back.current === f) now() } }) }
-  const did: UndoCtl['did'] = (msg, f, cal) => { back.current = f; going.current = cal ?? null; if (msg) tell(msg) }
+  const did: UndoCtl['did'] = (msg, f, cal) => { last.id = back; back.current = f; going.current = cal ?? null; if (msg) tell(msg) }
   useEffect(() => {
     const g = going.current; if (!g || !todos) return
     const t = todos.find((x) => keyOf(x) === g.key); if (!t || t.at !== g.at || t.sched !== g.day) { going.current = null; return }
     const w = whenText(g.day, g.at, ymd(new Date()))
     if (t.cal === 'ok') { going.current = null; tell(`${w} · 캘린더에 들어갔어요`) } else if (t.cal === 'late' || t.cal === 'auth') { going.current = null; tell(`${w} 에 뒀어요 · 캘린더에는 아직 못 넣었어요`) }
   }, [todos]) // eslint-disable-line react-hooks/exhaustive-deps
-  return { did, undo, during, clash, setClash }
+  return { id: back, did, undo, during, clash, setClash }
 }
 /** ⌘Z — 방금 한 일을 무른다. 글을 적는 칸에서는 그 칸의 되돌리기를 건드리지 않는다 */
-export function useUndoKey(f: UndoCtl['undo'], say: Say): void {
-  const undo = useRef(f); undo.current = f
+export function useUndoKey(f: UndoCtl['undo'], say: Say, id: object): void {
+  const undo = useRef(f); undo.current = f; const own = useRef(id); own.current = id
   useEffect(() => {
-    const on = (ev: KeyboardEvent) => { if (!(ev.metaKey || ev.ctrlKey) || ev.shiftKey || ev.altKey || ev.key.toLowerCase() !== 'z') return; const el = ev.target as HTMLElement | null; if (el?.closest?.('input:not([type=checkbox]), textarea, [contenteditable=true]')) return; const r = undo.current(); if (!r) return; ev.preventDefault(); if (r === true) say('되돌렸어요') }
-    window.addEventListener('keydown', on); return () => window.removeEventListener('keydown', on)
+    const on = (ev: KeyboardEvent) => { if (!(ev.metaKey || ev.ctrlKey) || ev.shiftKey || ev.altKey || ev.key.toLowerCase() !== 'z' || ev.defaultPrevented || last.id !== own.current) return; const el = ev.target as HTMLElement | null; if (el?.closest?.('input:not([type=checkbox]), textarea, [contenteditable=true]')) return; const r = undo.current(); if (!r) return; ev.preventDefault(); if (r === true) say('되돌렸어요') }
+    window.addEventListener('keydown', on, true); return () => window.removeEventListener('keydown', on, true)   // 파일 목록의 ⌘Z 보다 먼저 본다
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 }
 
@@ -101,8 +109,18 @@ export function FolderPop({ at, onClose, onPick, inbox }: { at: Anchor; onClose:
   </Float>
 }
 
+/** 날짜 고르기 — 자주 쓰는 셋과 달력 */
+export function DayPop({ at, day, cur, onClose, onPick, none = true, someday, past }: { at: Anchor; day: string; /** 지금 정해져 있는 날 */ cur?: string; onClose: () => void; onPick: (day: string | null) => void; none?: boolean | string; someday?: () => void; /** 마감은 지난 날도 적을 수 있다 */ past?: boolean }) {
+  return <Float at={at} onClose={onClose} className="menu pl-dp" width={220}>
+    {([['오늘', day], ['내일', nextDay(day)], ['다음 주', addDays(day, 7)]] as const).map(([t, k]) => <button key={t} className={cur === k ? 'on' : ''} onClick={() => onPick(k)}><span style={{ flex: 1 }}>{t}</span><span className="k">{dueText(k)}</span></button>)}
+    {someday ? <button onClick={someday}>언젠가</button> : null}
+    {none ? <button onClick={() => onPick(null)}>{typeof none === 'string' ? none : '날짜 없이'}</button> : null}
+    <label className="dt"><span>다른 날</span><input type="date" min={past ? undefined : day} defaultValue={cur ?? ''} onChange={(e) => { if (/^20\d\d-/.test(e.target.value)) onPick(e.target.value) }} aria-label="다른 날 고르기" /></label>
+  </Float>
+}
+
 /** 화면이 할 일을 고치는 길 — «오늘» 과 «할 일» 이 저마다 짓는다 */
-export interface Ctl extends UndoCtl { act: (body: Record<string, unknown>) => Promise<{ note: string; key?: string } | null>; sel: string; setSel: (k: string) => void }
+export interface Ctl extends UndoCtl { /** `quiet` 면 못 바꿔도 알리지 않는다 — 스스로 다시 보내는 때 */ act: (body: Record<string, unknown>, quiet?: boolean) => Promise<{ note: string; key?: string } | null>; sel: string; setSel: (k: string) => void }
 type Todo = DayTodo & { someday?: boolean }
 /** 어느 하루에서 할 일 하나로 할 수 있는 것. `d` 는 그 하루, `today` 는 진짜 오늘 */
 export interface Acts {
@@ -124,7 +142,7 @@ export interface Acts {
   done: (t: Todo) => void
   start: (t: Todo) => void
 }
-export const lineOf = (t: { botId: string; line: number; title: string; rel?: string }) => ({ botId: t.botId, line: t.line, title: t.title, ...(t.rel ? { rel: t.rel } : {}) })
+export const lineOf = (t: { botId: string; line: number; title: string; rel?: string; nth?: number }) => ({ botId: t.botId, line: t.line, title: t.title, ...(t.rel ? { rel: t.rel } : {}), ...(t.nth ? { nth: t.nth } : {}) })
 /** 하기 앞의 할 날과 시각으로 */
 export const planBack = (c: Pick<Ctl, 'act'>, t: Todo) => () => (t.someday ? c.act({ act: 'someday', ...lineOf(t) }) : c.act({ act: 'plan', ...lineOf(t), day: t.sched ?? null, at: t.at ?? t.wasAt ?? null }))
 export function makeActs(c: Ctl, d: TodayData, now: number, go: Go, say: Say, today = d.day): Acts {
@@ -163,9 +181,8 @@ export function Slots({ a, t, after }: { a: Acts; t: DayTodo; after?: () => void
     {free.length ? <div className="sl">{free.map((m) => <button key={m} className="btn" data-at={m} onClick={() => void put(m)}>{hm(m)}</button>)}</div> : null}
     <form className="own" onSubmit={(e) => { e.preventDefault(); const m = toMin(v); if (m !== undefined) void put(m) }}>
       <input type="time" value={v} onChange={(e) => setV(e.target.value)} aria-label="시각 직접 적기" /><button className="btn" disabled={toMin(v) === undefined}>이 시각에</button>
-      {t.at !== undefined ? <button type="button" className="btn ghost" onClick={() => { a.unplace(t); after?.() }}>시각 빼기</button> : null}
     </form>
-    {calOn(a.d) ? <div className="lab">고르면 구글 캘린더에도 시간 칸이 생겨요</div> : null}
+    {t.at !== undefined ? <button className="btn pl-off" onClick={() => { a.unplace(t); after?.() }}>시각 빼기{!t.cal ? '' : t.calKeep ? ' · 구글 일정은 남아요' : ' · 캘린더에서도 빼요'}</button> : calOn(a.d) ? <div className="lab">고르면 구글 캘린더에도 시간 칸이 생겨요</div> : null}
   </div>
 }
 
@@ -181,7 +198,7 @@ export function Long({ min, onLen }: { min: number; onLen: (n: number) => void }
   const step = (up: boolean) => { const n = Math.min(600, Math.max(15, up ? Math.floor(v / 15) * 15 + 15 : Math.ceil(v / 15) * 15 - 15)); if (n === v) return; setV(n); send.current = () => { send.current = null; len.current(n) }; window.clearTimeout(tm.current); tm.current = window.setTimeout(() => send.current?.(), 350) }
   return <span className="stp"><button disabled={v <= 15} onClick={() => step(false)} aria-label="15분 짧게">−</button><b>{minText(v)}</b><button disabled={v >= 600} onClick={() => step(true)} aria-label="15분 길게">+</button></span>
 }
-/** 칸 하나로 할 수 있는 것 — 맥은 칸 옆 메뉴, 폰은 아래 시트. 끌기로 되는 것은 여기서도 다 된다 */
+/** 칸 하나로 할 수 있는 것 — 맥의 칸 옆 메뉴(폰은 누르면 바로 상세 화면). 끌기로 되는 것은 여기서도 다 된다 */
 export function SlotCtl({ a, t, after }: { a: Acts; t: DayTodo; after?: () => void }) {
   return <div className="td-slot">
     {t.cal ? <div className="rw"><span>구글 캘린더</span><span className="sp" /><Cs cal={t.cal} />{t.cal === 'late' || t.cal === 'auth' ? <button className="btn sm" onClick={() => void a.c.act({ act: 'cal-retry' })}>{t.cal === 'late' ? '다시 넣기' : '다시 잇기'}</button> : null}</div> : null}
@@ -237,3 +254,11 @@ export function CalLine({ a, say, end, login }: { a: Acts; say: Say; /** 줄 오
     {pop ? <CalPop a={a} at={pop.at} login={login} onClose={() => setPop(null)} /> : null}{end ? <><span className="sp" />{end}</> : null}</div>
 }
 
+
+/** TD · 줄에 서는 표시 — 내용 · 링크 · 첨부가 들었는지 */
+export function Marks({ t, size = 12 }: { t: Pick<TaskRow, 'has'>; size?: number }) {
+  const h = t.has; if (!h || !(h.text || h.links || h.files)) return null
+  const say = [h.text ? '내용' : '', h.links ? `링크 ${h.links}` : '', h.files ? `첨부 ${h.files}` : ''].filter(Boolean).join(' · ')
+  return <span className="mk" role="img" title={say} aria-label={say}>{h.text ? <Icon n="doc" size={size} /> : null}{h.links ? <Icon n="link" size={size} /> : null}{h.files ? <Icon n="att" size={size} /> : null}</span>
+}
+export function Tags({ t }: { t: Pick<TaskRow, 'tags' | 'flag'> }) { return <>{t.tags?.slice(0, 2).map((g) => <span key={g} className="mk-t">{g}</span>)}{t.tags && t.tags.length > 2 ? <span className="mk-t">+{t.tags.length - 2}</span> : null}{t.flag ? <span className="mk-i" role="img" title="중요" aria-label="중요"><Icon n="imp" size={14} /></span> : null}</> }

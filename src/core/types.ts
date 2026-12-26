@@ -277,6 +277,8 @@ export interface TodoItem {
   title: string
   desc: string
   by: 'me' | 'bot'
+  /** 같은 파일에 제목이 같은 줄이 앞에 몇 개 있나 — 없으면 안 온다. 화면이 둘을 가려 연다 */
+  nth?: number
   /** 이 줄 위의 가장 가까운 `## 제목` — 없으면 ''. 화면의 섹션이 된다 (V15) */
   section: string
   /** CK-1 · 줄 끝 `📅 YYYY-MM-DD` — 바깥에서 정해진 날 */
@@ -301,6 +303,9 @@ export interface TodoItem {
   id?: string
   /** TS · 나중으로 미룬 일(`<!-- someday -->`) */
   someday?: boolean
+  /** TD · 중요(`⏫`) · 본문 끝의 `#태그` 들 */
+  flag?: boolean
+  tags?: string[]
 }
 
 export interface AuthState {
