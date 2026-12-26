@@ -7290,7 +7290,7 @@ try {
           if (back) {
             await pg.evaluate((n) => { const r = [...document.querySelectorAll('.mhome .mrow')].find((x) => x.querySelector('.l1')?.textContent?.includes(n)); r?.click() }, wasName)   // ⚠ 이름 줄(.l1)로만 찾는다 — 다른 봇의 미리보기 줄에 이 이름이 섞일 수 있다(BH «요청 ← 봇 이름»)
             await pg.waitForSelector('.composer .cin', { timeout: 8000 }); await wait(400)
-            const now = await pg.evaluate(() => new URLSearchParams(location.hash.slice(1)).get('bot'))
+            let now = ''; for (let i = 0; i < 20; i++) { now = await pg.evaluate(() => new URLSearchParams(location.hash.slice(1)).get('bot')); if (now === wasBot) break; await pg.evaluate((n) => { const r = [...document.querySelectorAll('.mhome .mrow')].find((x) => x.querySelector('.l1')?.textContent?.includes(n)); if (r) r.click(); else document.querySelector('.chat-hdr .rb')?.click() }, wasName); await wait(500) }   // 맥이 바쁘면 앞 화면이 늦게 물러난다
             if (now !== wasBot) fail('폰 홈 4칸: 검사 뒤 원래 폴더로 안 돌아왔다 · ' + JSON.stringify([wasBot, now]))
           }
           ok('폰 홈 숫자 줄도 같은 것 — 세션 · 알림 · 할 일 · 목록 머리에 «폴더 N»')
