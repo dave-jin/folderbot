@@ -410,6 +410,8 @@ rl.on('line', (raw) => {
         say({ type: 'assistant', message: { role: 'assistant', model, content: [{ type: 'tool_use', id, name, input }], stop_reason: 'tool_use' } })
         if (name === 'Write') try { writeFileSync(input.file_path, input.content) } catch {}
         say({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: out ?? 'ok', is_error: !!bad }] } })
+        // RC · 긴 턴에서는 CLI 가 도구 사이에 스스로 요약한다 — 첫 단계의 도구 둘 사이와 다섯째 단계 뒤
+        if (/요약두번/.test(text) && ((i === 0 && j === 0) || i === 4)) say({ type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'auto', pre_tokens: 400000 } })
       })])
     acts.push(() => {
       say({ type: 'assistant', message: { role: 'assistant', model, content: [{ type: 'text', text: '질문과 답이 갈리지 않던 까닭은 **진행 글이 답과 같은 글씨**였기 때문입니다.\n\n## 바꾼 것\n\n- 질문은 오른쪽에 둡니다\n- 진행 글은 회색 한 줄로 줄입니다\n\n과정턴 끝.' }], stop_reason: 'end_turn' } })

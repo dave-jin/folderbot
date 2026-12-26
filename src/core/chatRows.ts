@@ -63,7 +63,7 @@ export const CARD_CAP = 4
  *    · 진행 글이라도 문단 · 목록 · 표 · 코드가 있으면(`isReport`) 제자리에 답처럼 남긴다 — 중간 보고가 숨지 않게.
  *    · 써지는 중인 글은 답 자리에 둔다. 뒤에 도구가 오면 그때 단계로 올라간다.
  *    · 접지 않는 것 — 답한 질문(`AskDone`) · 폴더 봇에게 맡긴 일(`TaskCard`)은 제자리에서 과정을 끊는다. 서브에이전트 · 할 일 위젯 · 그 밖의
- *      안내 줄은 과정 바로 아래에 선다(멈추기 · 열기가 숨지 않게).
+ *      안내 줄은 과정 바로 아래에 선다(멈추기 · 열기가 숨지 않게). 요약 줄(«여기까지 요약했어요»)은 요약이 일어난 자리에 둔다.
  * ⛔ **문턱으로 접기를 정하지 않는다.** 기계는 언제나 접히고, 펼치는 것은 사람이 정한다(2026-09-13).
  * ⚠ 손댄 파일은 **답 아래**에 모은다(2026-09-15 Dave). 답 없이 끝나면 맨 끝 · 질문을 내면 질문 앞. 같은 파일은 한 번만.
  *
@@ -160,7 +160,10 @@ export function buildRows(items: ChatItem[], drill: string | null, live = false)
     if (it.kind === 'subagent' || it.kind === 'todos') { toStep(); aside.push({ at: steps.length, it }); continue }
     if (it.kind === 'thinking' || it.kind === 'system') {
       const t = tail as { it: Say; post: ChatItem[] } | null
-      if (t) t.post.push(it); else if (quiet(it)) add(it); else aside.push({ at: steps.length, it })
+      if (t) t.post.push(it)
+      // RC · 과정이 아직 없으면(턴과 턴 사이 · 턴의 첫머리) 요약 줄은 제 줄로 — 다음 과정에 숨거나 그 과정의 시작 시각이 되지 않게
+      else if (isCompactLine(it) && !steps.length) { close(); put(it) }
+      else if (quiet(it)) add(it); else aside.push({ at: steps.length, it })
       continue
     }
     if (it.name === 'Write' && !it.isError && typeof it.input?.file_path === 'string') wrote.add(it.input.file_path)
@@ -179,8 +182,8 @@ export function buildRows(items: ChatItem[], drill: string | null, live = false)
   if (prior) out.push({ k: 'prior', id: prior.id, items: prior.items, files: prior.files })
   end(!live); return out
 }
-/** 과정 안에 접어 둘 안내 — 생각 · 자동 허용. 압축 경계선과 그 밖의 안내는 과정 아래에 그대로 둔다 */
-function quiet(it: ChatItem): boolean { return it.kind === 'thinking' || it.kind === 'tool' || (it.kind === 'system' && !isCompactLine(it) && it.text.startsWith('자동 허용')) }
+/** 과정 안 제자리에 둘 것 — 생각 · 자동 허용 · 턴 도중의 요약 줄(RC · 과정 아래로 내리면 한 턴의 요약이 모두 답 앞에 쌓인다). 그 밖의 안내는 과정 아래에 그대로 둔다 */
+function quiet(it: ChatItem): boolean { return it.kind === 'thinking' || it.kind === 'tool' || isCompactLine(it) || (it.kind === 'system' && it.text.startsWith('자동 허용')) }
 
 /** 접힌 머리 줄의 글귀 — «작업 6단계 · 도구 25회 · 1분 25초». 진행 글이 없으면 «도구 7회 · 파일 3개 · 12초» */
 export function procHead(r: ProcRow): string {

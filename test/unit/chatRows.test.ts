@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { answerAt, buildRows, cardable, docGist, gistLine, isReport, markAt, procHead, rowId, stepTools, type ProcRow } from '../../src/core/chatRows'
 import type { ChatItem } from '../../src/core/types'
+import { COMPACT_TEXT, isCompactLine } from '../../src/core/oneThread'
 
 const u = (id: string, text = '해 줘'): ChatItem => ({ id, t: 1, kind: 'user', text })
 const a = (id: string, text = '했어요', streaming?: boolean): ChatItem => ({ id, t: 2, kind: 'assistant', text, ...(streaming ? { streaming: true } : {}) } as ChatItem)
@@ -161,5 +162,36 @@ describe('DZ · 진행 글은 과정으로, 마지막 글은 답으로', () => {
     expect(gistLine('**핵심** 은 `a.md` 와 [문서](x.md)\n입니다')).toBe('핵심 은 a.md 와 문서 입니다')
     expect(docGist('---\nt: 1\n---\n<!-- x -->\n# 제목 **굵게**\n\n> 요지 한 줄\n\n---\n## 절\n- [ ] 할 일\n| 가 | 나 |\n|---|---|')).toEqual({ title: '제목 굵게', body: '요지 한 줄 할 일 가 · 나' })
     expect(docGist('제목 없는 글')).toEqual({ title: '', body: '제목 없는 글' })
+  })
+})
+
+/* RC · 2026-12-26 Dave «여기까지 요약했어요 줄이 답 앞에 몰리는 원인까지 고치고» — 87분짜리 턴에서 다섯 번 요약했는데 다섯 줄이 모두 답 바로 앞에 섰다 */
+describe('요약 줄은 요약이 일어난 자리에 선다', () => {
+  const c = (id: string, t = 2): ChatItem => ({ id, t, kind: 'system', text: COMPACT_TEXT })
+  const ids = (rows: ReturnType<typeof buildRows>) => rows.map((r) => (r.k === 'proc' ? `과정(${r.steps.map((s) => [s.text && '글', ...s.items.map((x) => x.id)].filter(Boolean).join(' ')).join(' | ')})` : r.k === 'item' ? r.it.id : r.k))
+  it('도구 사이의 요약 줄은 과정 안 제자리에 — 답 앞에 쌓이지 않는다', () => {
+    const rows = buildRows([u('u1'), a('m1', '먼저 볼게요'), tool('t1'), c('c1'), tool('t2'), c('c2'), a('m2', '이제 고칩니다'), tool('t3'), c('c3'), tool('t4'), a('a1')], null)
+    expect(ids(rows)).toEqual(['u1', '과정(글 t1 c1 t2 c2 | 글 t3 c3 t4)', 'a1'])
+  })
+  it('도는 중에도 과정 아래로 밀리지 않는다', () => {
+    expect(ids(buildRows([u('u1'), tool('t1'), c('c1'), tool('t2'), c('c2'), tool('t3')], null, true))).toEqual(['u1', '과정(t1 c1 t2 c2 t3)'])
+  })
+  it('진행 글 바로 뒤의 요약도 그 단계 안에 남는다', () => {
+    expect(ids(buildRows([u('u1'), a('m1', '볼게요'), c('c1'), tool('t1'), a('a1')], null))).toEqual(['u1', '과정(글 c1 t1)', 'a1'])
+  })
+  it('턴이 끝난 뒤의 요약 줄은 두 턴 사이에 그대로 보인다', () => {
+    const done = (id: string): ChatItem => ({ id, t: 3, kind: 'result', ok: true } as ChatItem)
+    expect(ids(buildRows([u('u1'), tool('t1'), a('a1'), done('r1'), c('c1'), u('u2'), a('a2')], null))).toEqual(['u1', '과정(t1)', 'a1', 'c1', 'u2', 'a2'])
+  })
+  it('사람 말 없이 이어진 턴도 — 앞 턴 뒤의 요약이 다음 과정에 숨거나 걸린 시간을 늘리지 않는다', () => {
+    const done = (id: string, t: number): ChatItem => ({ id, t, kind: 'result', ok: true } as ChatItem)
+    const at = (it: ChatItem, t: number): ChatItem => ({ ...it, t })
+    const rows = buildRows([u('u1'), a('a1'), done('r1', 1000), c('c1', 2000), at(tool('t1'), 7_202_000), at(a('a2'), 7_207_000)], null)
+    expect(ids(rows)).toEqual(['u1', 'a1', 'c1', '과정(t1)', 'a2'])
+    expect(procHead(rows.find((r) => r.k === 'proc') as ProcRow)).toBe('도구 1회 · 5초')
+  })
+  it('손으로 요약한 턴(도구 없음)은 줄이 그대로 보인다', () => {
+    const rows = buildRows([u('u1', '/compact'), c('c1')], null)
+    expect(ids(rows)).toEqual(['u1', 'c1']); expect(rows.some((r) => r.k === 'item' && isCompactLine(r.it))).toBe(true)
   })
 })

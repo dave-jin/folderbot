@@ -1,6 +1,7 @@
 // DZ · 질문과 답이 갈려 보인다 (2026-12-21 Dave «질문과 답이 명확하지 못한것 같아» · 목업 `PARA/2. Area/제품_FolderBot/03_디자인/2026-12-21_채팅-질문과-답-목업`)
 // ① 질문은 오른쪽 말풍선 · 답은 왼쪽 전체 폭(기기 이름이 말풍선 밖인지는 스모크가 잰다) ② 답 앞의 글과 도구는 회색 줄 한 묶음 — 답보다 어둡고 작다 · 누르면 펼친다(전부 / 한 단계 / 앞 단계)
 // ③ 읽은 그림 · PDF · html 은 답 위에 미리보기(지워진 파일은 빠진다) · 붙인 그림은 질문 안 · 새로 쓴 글은 답 아래 카드 ④ 도는 중에는 지금 단계가 밝다 ⑤ 첫 장 그림 길은 비밀 자리와 주소 토큰을 막는다
+// ⑥ 턴 도중의 요약 줄(«여기까지 요약했어요»)은 답 앞에 쌓이지 않고, 과정을 펼치면 요약이 일어난 자리에 선다(RC · 2026-12-26)
 // 맥 1440 · 폰 390 둘 다. 고치기 전 판(main f3979cf)은 ①~⑤ 가 빨갛다. `npm run qa` 에서 돈다. 실패면 exit 1. `DZ_SHOTS=<폴더>` 면 캡처를 남긴다.
 import { existsSync, mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
@@ -44,11 +45,11 @@ const idle = () => until(async () => { const c = await api(`/sessions/${ses.id}/
 const br = await chromium.launch({ executablePath: PW_CHROMIUM, args: ['--no-sandbox'] })
 const bad = []
 const check = (ok, what, got) => { console.log(`${ok ? '✅' : '🔴'} ${what}${ok ? '' : ' · ' + JSON.stringify(got)}`); if (!ok) bad.push(what) }
-const open = async (phone, theme = 'dark') => {
+const open = async (phone, theme = 'dark', sid = ses.id) => {
   const ctx = await br.newContext({ viewport: phone ? { width: 390, height: 844 } : { width: 1440, height: 900 }, deviceScaleFactor: 2, ...(phone ? { isMobile: true, hasTouch: true } : {}) })
   const pg = await ctx.newPage(); pg.setDefaultTimeout(6000); pg.on('pageerror', (e) => { bad.push('페이지 오류'); console.log('🔴 페이지 오류', e.message) })
   await pg.addInitScript((t) => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', t) }, theme)
-  await pg.goto(`${base}/#bot=${bot.id}&s=${ses.id}`); await pg.waitForSelector('.chat-body .umsg')
+  await pg.goto(`${base}/#bot=${bot.id}&s=${sid}`); await pg.waitForSelector('.chat-body .umsg')
   return pg
 }
 const shot = async (pg, n) => { if (SHOTS) await pg.screenshot({ path: join(SHOTS, n) }) }
@@ -108,6 +109,18 @@ try {
   const live = await until(async () => { const v = await mac.evaluate(() => { const p = document.querySelector('.proc.live-on'); const cur = p?.querySelector('.nt.cur'); return cur && p.querySelectorAll('.nt').length >= 3 ? { cur: cur.querySelector('.tx').textContent, prev: getComputedStyle(cur.closest('.stp').previousElementSibling.querySelector('.nt')).color, now: getComputedStyle(cur).color, spin: !!p.querySelector('.spin'), cards: document.querySelectorAll('.mkc').length } : null }); return v }, 80)
   check(live && live.spin && live.prev !== live.now, '④ 맥 — 도는 중에는 지금 단계가 밝고 앞 단계는 회색', live); await Promise.all([shot(mac, '08_맥-도는-중.png'), shot(ph, '09_폰-도는-중.png')])
   await idle(); check(await until(async () => !(await mac.$('.proc.live-on'))), '④ 맥 — 끝나면 도는 표시가 사라진다')
+
+  const long = await api(`/bots/${bot.id}/sessions`, { name: '긴 턴' })
+  await api(`/bots/${bot.id}/send`, { sessionId: long.id, text: '과정턴 요약두번' })
+  await until(async () => { const c = await api(`/sessions/${long.id}/chat`); return c.info?.state !== 'running' && c.items?.at(-1)?.kind === 'result' })
+  for (const [phone, tag] of [[false, '맥'], [true, '폰']]) {
+    const pg = await open(phone, 'dark', long.id); await pg.waitForSelector('.chat-body .amsg')
+    const lines = () => pg.evaluate(() => { const c = [...document.querySelectorAll('.chat-body [data-compact-line]')], col = document.querySelector('.chat-body')
+      return { n: c.length, out: c.filter((e) => !e.closest('.proc')).length, over: col.scrollWidth - col.clientWidth, row: [...document.querySelectorAll('.chat-body .proc .tls > .stp')].map((s) => [...s.children].map((e) => (e.matches('.gist') ? '글' : e.matches('[data-compact-line]') ? '요약' : '도구')).join(' ')) } })
+    const shut = await lines(); check(shut.n === 0, `⑥ ${tag} — 접힌 채로는 요약 줄이 답 앞에 서지 않는다`, shut); await shot(pg, `10_${tag}-요약-접힘.png`)
+    await pg.locator('.chat-body .proc .mach').first().click(); const all = await lines()
+    check(all.n === 2 && all.out === 0 && all.over <= 0 && all.row[0] === '글 도구 요약 도구' && all.row[4] === '글 도구 요약', `⑥ ${tag} — 펼치면 요약이 일어난 자리에 하나씩`, all); await shot(pg, `11_${tag}-요약-펼침.png`)
+  }
 
   const th = (rel, q = '') => fetch(`${base}/api/bots/${bot.id}/thumb?rel=${encodeURIComponent(rel)}${q}`)
   const gone = await th('없는-파일.png'), pic = await th('화면-맥.png'), out = await th('../'.repeat(12) + 'etc/passwd'), key = await th('../'.repeat(20) + `${env.FOLDERBOT_HOME.slice(1)}/config.json`)
