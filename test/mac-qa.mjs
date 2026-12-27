@@ -208,6 +208,7 @@ ok(`봇 화면 · ${bot.name} · 스크린샷 test/tmp/mac-qa-app.png`)
 // 실제 셸 코드(`notify`)가 띄운 알림을 약한 참조로만 지켜보고, GC 를 강제로 돌린 뒤 클릭한다.
 {
   await app.evaluate(({ Notification }) => { global.__weak = []; const show = Notification.prototype.show; Notification.prototype.show = function () { global.__weak.push(new WeakRef(this)); return show.call(this) } })
+  await api('/quiet', { from: '23:00', to: '07:00', off: true })   // 밤 11시 뒤에 돌리면 조용한 시간이라 알림이 안 뜬다(2026-12-27 23:46 실측) — 이 검사의 임시 호스트에서만 끈다
   const s1 = await api(`/bots/${bot.id}/sessions`, { name: '알림 대상' })
   await api(`/sessions/${s1.id}/send`, { text: '되읊어: 알림 대상 답' })
   let got = 0; for (let i = 0; i < 40 && !got; i++) { got = await app.evaluate(() => global.__weak.length); if (!got) await wait(250) }
