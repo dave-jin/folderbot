@@ -3,7 +3,7 @@ import { mkdtempSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import type { Bot } from '../../src/core/types'
-import { compactReason, COMPACT_IDLE_MS } from '../../src/core/compact'
+import { compactReason, COMPACT_IDLE_MS, rotateReason } from '../../src/core/compact'
 
 /**
  * 봇마다 «🤝 소통» 세션 하나 · 다른 봇의 말은 일하는 중이면 큐 · 자동 압축 (2026-10-02 Dave)
@@ -82,4 +82,48 @@ describe('소통 세션 · 큐 · 자동 압축 (SessionManager + 스텁 CLI)', 
     expect(sm.items(r.id).some((i) => i.kind === 'system' && /쉰 소통 세션/.test((i as { text: string }).text))).toBe(true)
     await until(() => users(sm, r.id).includes('되읊어: 새 일') && r.state === 'done', 8000)
   }, 12000)
+})
+
+describe('CW · 기본 무게를 빼고 센다 (2026-12-28 — 새 세션이 첫 호출부터 12만~17만 토큰)', () => {
+  const now = Date.now(), W = 1_000_000
+  const c = (o: Partial<Parameters<typeof compactReason>[0]>) => compactReason({ lastActivity: now, ...o }, 'after', now)
+  it('사람 채팅 — 기본 17만에 13만이 늘어도 압축하지 않고, 15만이 늘면 한다', () => {
+    expect(c({ ctx: { used: 300_000, window: W }, ctxBase: 170_000 })).toBe(null)
+    expect(c({ ctx: { used: 320_000, window: W }, ctxBase: 170_000 })).toMatch(/대화 150k 토큰이 쌓임/)
+  })
+  it('소통 — 4만이 기준 · 압축 직후 크기로는 다시 압축하지 않는다', () => {
+    expect(c({ comm: true, ctx: { used: 200_000, window: W }, ctxBase: 170_000 })).toBe(null)
+    expect(c({ comm: true, ctx: { used: 212_000, window: W }, ctxBase: 170_000 })).toMatch(/대화 42k/)
+  })
+  it('루틴은 끝나고 압축하지 않는다 — 사람이 이어받으면 채팅 기준 · 70% 는 그대로', () => {
+    expect(c({ routine: '아침', ctx: { used: 600_000, window: W }, ctxBase: 170_000 })).toBe(null)
+    expect(c({ routine: '아침', ctx: { used: 600_000, window: W } })).toBe(null)
+    expect(c({ routine: '아침', adopted: true, ctx: { used: 600_000, window: W }, ctxBase: 170_000 })).toMatch(/대화 430k/)
+    expect(c({ routine: '아침', ctx: { used: 710_000, window: W }, ctxBase: 170_000 })).toBe('컨텍스트 71%')
+  })
+  it('창이 작은 모델 — 기본 무게만으로 70% 여도 늘어난 것이 없으면 압축하지 않는다', () => {
+    expect(c({ ctx: { used: 150_000, window: 200_000 }, ctxBase: 140_000 })).toBe(null)
+    expect(c({ ctx: { used: 175_000, window: 200_000 }, ctxBase: 140_000 })).toBe('컨텍스트 88%')
+  })
+  it('기본 무게를 모르는 옛 세션은 종전대로 총량 15만', () => {
+    expect(c({ ctx: { used: 160_000, window: W } })).toMatch(/160k 토큰/)
+    expect(c({ ctx: { used: 140_000, window: W } })).toBe(null)
+  })
+  it('채널 갈아타기 — 기본 11.8만에 3.5만이 늘면 그대로, 10만이 늘면 갈아탄다', () => {
+    expect(rotateReason({ ctx: { used: 153_000, window: W }, ctxBase: 118_000, createdAt: now }, now)).toBe(null)
+    expect(rotateReason({ ctx: { used: 218_000, window: W }, ctxBase: 118_000, createdAt: now }, now)).toMatch(/대화 100k/)
+    expect(rotateReason({ ctx: { used: 153_000, window: W }, createdAt: now }, now)).toMatch(/153k/)
+  })
+  it('세션의 첫 호출이 기본 무게가 되고 다음 턴에 안 바뀐다 · 압축하면 새로 잰다', async () => {
+    const sm = mk(); const r = sm.create(bot, '무게')
+    sm.send(r, bot, '하나'); await until(() => r.state === 'done')
+    const first = r.ctxBase; expect(first).toBeGreaterThan(0); expect(first).toBe(r.ctx!.used); expect(r.ctxFresh).toBeUndefined()
+    r.ctxBase = 1234   // 다시 재지 않는지 보려고 다른 값을 넣는다
+    sm.send(r, bot, '둘'); await until(() => users(sm, r.id).length === 2 && r.state === 'done')
+    expect(r.ctxBase).toBe(1234)
+    sm.compact(r, bot, '검사'); await until(() => r.ctxFresh === true && r.state === 'done')
+    expect(r.ctxBase).toBeUndefined()
+    sm.send(r, bot, '셋'); await until(() => r.ctxBase !== undefined && r.state === 'done')
+    expect(r.ctxBase).toBe(first)
+  }, 15000)
 })

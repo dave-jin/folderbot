@@ -102,6 +102,13 @@ export function SessionRows({ bot, ops, rows, lifts = [], sessionId, go, onPicke
   const [shut, setShut] = useState<string | null>(null)
   const autoOpen = open || (forced && shut !== shutKey)
   const togAuto = () => { const next = !autoOpen; setOpen(next); try { localStorage.setItem(`fb:sauto:${bot.id}`, next ? '1' : '0') } catch { /* 저장 못 해도 화면은 바뀐다 */ } setShut(next ? null : forced ? shutKey : null) }
+  // CW · 갈아탄 옛 채널·옛 소통은 둘부터 한 줄로 접는다(2026-12-28 Dave) — 지금 쓰는 세션이 옛 판 사이에 묻히지 않게. 보고 있거나 묻는 중이면 펼친다
+  const past = auto.filter((x) => x.exChannel || x.exComm)
+  const foldPast = past.length > 1
+  const [pastSet, setPastSet] = useState(false)
+  useEffect(() => { setPastSet(false) }, [bot.id])
+  const pastForced = past.some((x) => x.id === sessionId || askHl.has(x.id))
+  const pastOpen = pastSet || pastForced
   const autoDot = auto.some((x) => x.state === 'awaiting_input') ? 'wait' : auto.some((x) => x.state === 'running') ? 'run' : ''
   const liftRow = ({ s: x, b }: Lift) => <button key={x.id} data-sid={x.id} className={`srow asklift ${b.state} ${x.id === sessionId ? 'on' : ''}`} onClick={() => { if (b.state === 'answered') askOpened(x.id); pickS(x.id) }}><span className={`dot ${b.state === 'asking' ? (x.state === 'awaiting_input' ? 'wait' : 'run') : b.err ? 'err' : 'unread'}`} style={{ marginTop: 6 }} /><span className="n">{askLabel(b, askNow)}<small>{x.name}</small></span><span className="m">{fmtTime(b.state === 'asking' ? b.at : b.doneAt ?? b.at)}</span></button>
   const row = (x: SessionInfo) => ops.ren?.id === x.id
@@ -110,7 +117,7 @@ export function SessionRows({ bot, ops, rows, lifts = [], sessionId, go, onPicke
   return <>
     {lifts.map(liftRow)}{rows.map(row)}
     {withNew ? <button className="srow sadd" onClick={(e) => { ops.askNew(e.currentTarget as HTMLElement); if (ops.provs.length <= 1) onPicked?.() }}><Icon n="plus" size={11} color="var(--t3)" /><span className="n">새 세션</span></button> : null}
-    {withAuto && auto.length ? <>{rows.length || lifts.length || withNew ? <hr className="shr" /> : null}<button className="srow autoh" onClick={togAuto} aria-expanded={autoOpen} title="소통·연결 채널·루틴처럼 봇이 스스로 쓰는 세션 — 오래된 것은 저절로 정리돼요"><Icon n={autoOpen ? 'chevd' : 'chev'} size={9} color="var(--t3)" /><span className="n">자동화</span>{autoDot ? <span className={`dot ${autoDot}`} /> : null}<span className="m">{auto.length}</span></button>{autoOpen ? auto.map(row) : null}</> : null}
+    {withAuto && auto.length ? <>{rows.length || lifts.length || withNew ? <hr className="shr" /> : null}<button className="srow autoh" onClick={togAuto} aria-expanded={autoOpen} title="소통·연결 채널·루틴처럼 봇이 스스로 쓰는 세션 — 오래된 것은 저절로 정리돼요"><Icon n={autoOpen ? 'chevd' : 'chev'} size={9} color="var(--t3)" /><span className="n">자동화</span>{autoDot ? <span className={`dot ${autoDot}`} /> : null}<span className="m">{auto.length}</span></button>{autoOpen ? (foldPast ? auto.filter((x) => !past.includes(x)) : auto).map(row) : null}{autoOpen && foldPast ? <><button className="srow autoh" data-past onClick={() => setPastSet(!pastOpen)} aria-expanded={pastOpen} disabled={pastForced} title="새 세션으로 넘어가고 남은 옛 채널 — 7일 지나면 저절로 정리돼요"><Icon n={pastOpen ? 'chevd' : 'chev'} size={9} color="var(--t3)" /><span className="n">지난 채널</span><span className="m">{past.length}</span></button>{pastOpen ? past.map(row) : null}</> : null}</> : null}
   </>
 }
 

@@ -372,6 +372,10 @@ export interface SessionRec {
   queue?: QueuedMsg[]
   /** 마지막 자동 압축 시각 — 압축 뒤 측정값이 늦게 와도 고리가 안 생기게(core/compact) */
   compactedAt?: number
+  /** CW · 기본 무게(지침·도구 목록) — 세션이나 압축 뒤의 첫 호출 크기. 압축·갈아타기는 여기서 늘어난 만큼만 센다(core/compact) */
+  ctxBase?: number
+  /** CW · 다음에 재는 값이 기본 무게다 — 새 세션과 압축 직후에 선다 */
+  ctxFresh?: boolean
   /**
    * BQ-4 · 연결(Bridge) 채널 세션이면 상대 id — 그 상대의 편지가 이 세션 하나로 온다(봇마다 상대마다 하나).
    * `trust` 는 그 상대의 신뢰 수준이고, 워커를 띄울 때 CLI 인자로 집행된다(core/bridges.channelSpawn).
@@ -626,7 +630,7 @@ export class SessionManager extends EventEmitter {
    */
   create(bot: Bot, name: string, opts: { permissionMode?: PermissionMode; model?: string; effort?: string; routine?: string; vendor?: 'claude' | 'codex'; delegatedFrom?: string; comm?: boolean; id?: string; channel?: string; trust?: Trust; task?: string; unsent?: 'fill' } = {}): SessionRec {
     const id = opts.id ?? `s_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
-    const r: SessionRec = { id, botId: bot.id, name, cwd: bot.repo ?? bot.abs, cliSessionId: null, state: 'idle', createdAt: Date.now(), lastActivity: Date.now(), items: [], routine: opts.routine, ...(opts.task ? { task: opts.task, named: true } : {}), ...(opts.unsent ? { unsent: opts.unsent } : {}), ...(opts.delegatedFrom ? { delegatedFrom: opts.delegatedFrom } : {}), ...(opts.comm ? { comm: true } : {}), ...(opts.channel ? { channel: opts.channel, trust: opts.trust ?? 'propose', named: true } : {}), permissionMode: (opts.vendor ?? bot.vendor) === 'codex' ? undefined : opts.permissionMode ?? this.defaultPermissionMode, ...(opts.permissionMode && (opts.vendor ?? bot.vendor) !== 'codex' ? { modeExplicit: true } : {}), vendor: opts.vendor ?? bot.vendor, model: opts.model ?? this.defaults[opts.vendor ?? bot.vendor].model, effort: opts.effort ?? this.defaults[opts.vendor ?? bot.vendor].effort }
+    const r: SessionRec = { id, botId: bot.id, name, cwd: bot.repo ?? bot.abs, cliSessionId: null, state: 'idle', createdAt: Date.now(), lastActivity: Date.now(), items: [], ctxFresh: true, routine: opts.routine, ...(opts.task ? { task: opts.task, named: true } : {}), ...(opts.unsent ? { unsent: opts.unsent } : {}), ...(opts.delegatedFrom ? { delegatedFrom: opts.delegatedFrom } : {}), ...(opts.comm ? { comm: true } : {}), ...(opts.channel ? { channel: opts.channel, trust: opts.trust ?? 'propose', named: true } : {}), permissionMode: (opts.vendor ?? bot.vendor) === 'codex' ? undefined : opts.permissionMode ?? this.defaultPermissionMode, ...(opts.permissionMode && (opts.vendor ?? bot.vendor) !== 'codex' ? { modeExplicit: true } : {}), vendor: opts.vendor ?? bot.vendor, model: opts.model ?? this.defaults[opts.vendor ?? bot.vendor].model, effort: opts.effort ?? this.defaults[opts.vendor ?? bot.vendor].effort }
     this.recs.set(id, r)
     this.persist(r)
     this.emit('sessions', bot.id)
@@ -1193,7 +1197,7 @@ export class SessionManager extends EventEmitter {
     if (why) this.compact(r, bot, why)
   }
   /**
-   * 🔴 **BV-2 · 채널 갈아타기** (2026-10-09). 15만 토큰을 넘거나 7일이 지난 채널은 ① 인수인계를 한 턴 쓰고 ② 같은 이름의 새 채널을 열고
+   * 🔴 **BV-2 · 채널 갈아타기** (2026-10-09). 대화가 10만 토큰 쌓이거나(CW) 7일이 지난 채널은 ① 인수인계를 한 턴 쓰고 ② 같은 이름의 새 채널을 열고
    *    ③ 큐를 옮긴 뒤 ④ 새 채널의 첫 말 앞에 인수인계를 붙인다. 옛 세션은 이름 끝에 날짜를 달고 남는다(지우지 않는다).
    */
   startRotate(r: SessionRec, bot: Bot, why: string): void {
@@ -1484,7 +1488,7 @@ export class SessionManager extends EventEmitter {
        호스트가 시킨 압축(`compact()`)은 이미 «자동 압축 —» 줄을 남겼으니 두 번 긋지 않는다 */
     if (line.type === 'system' && line.subtype === 'compact_boundary') {
       if (!r.compactedAt || Date.now() - r.compactedAt > 10 * 60_000) this.push(r, { id: itemId('s'), t: Date.now(), kind: 'system', text: COMPACT_TEXT })
-      r.ctx = undefined; this.persist(r); this.emit('sessions', r.botId)
+      r.ctx = undefined; r.ctxBase = undefined; r.ctxFresh = true; this.persist(r); this.emit('sessions', r.botId)
       return
     }
     this.noteModel(r, line)
@@ -1523,7 +1527,7 @@ export class SessionManager extends EventEmitter {
       const text = assistantText(line)
       // ⚠ 컨텍스트는 **이 줄의 usage** 로 잰다 — result 의 합계가 아니라(`core/chat.ts` 의 `contextOf`).
       //   서브에이전트 줄은 제 작은 문맥이라 세지 않는다.
-      if (!parent) { const c = contextOf(line, r.ctx, r.model); if (c) { r.ctx = c; this.emit('sessions', r.botId) } }
+      if (!parent) { const c = contextOf(line, r.ctx, r.model); if (c) { if (r.ctxFresh) { r.ctxBase = c.used; r.ctxFresh = undefined } r.ctx = c; this.emit('sessions', r.botId) } }
       if (!parent) {
         this.endThinking(r, (line.message?.content ?? []).filter((b) => b.type === 'thinking' && typeof b.thinking === 'string').map((b) => String(b.thinking)).filter((t) => t.trim()))
         const cur = this.streaming.get(r.id)
@@ -1730,7 +1734,7 @@ export class SessionManager extends EventEmitter {
     try { entries = readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l) } catch { return {} } }) } catch { return false }
     const pt = rewindPoint(entries, su.text); if (!pt) return false
     const w = this.workers.get(r.id); if (w) { w.kill(); this.workers.delete(r.id) }
-    if ('fresh' in pt) r.cliSessionId = null; else r.rewindAt = pt.at
+    if ('fresh' in pt) { r.cliSessionId = null; r.ctxBase = undefined; r.ctxFresh = true } else r.rewindAt = pt.at
     r.ctx = undefined
     this.push(r, { id: itemId('s'), t: Date.now(), kind: 'rewind', from: su.id })
     this.send(r, bot, text, client, 'human')

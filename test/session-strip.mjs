@@ -7,12 +7,13 @@
  *   S3 자동화 세션은 탭이 아니다 — 오른쪽 끝 «자동화 N ▾» 목록 안에 접혀 있다 · 같은 단추 · ⎋ · 바깥으로 닫힌다
  *   S4 세션이 많으면 줄 높이는 그대로 · «＋N» · 가로 넘침 없음 · 지금 보는 탭은 늘 보인다 · 목록에서 고르면 그 탭이 줄에 선다
  *   S5 채팅 칸이 좁아져도(창 900 + 문서 칸) 한 줄 · 지금 보는 탭이 보인다
+ *   S7 갈아탄 옛 채널은 «지난 채널 N» 한 줄로 접힌다 — 맥 목록 · 폰 시트 · 하나뿐이면 안 접고 · 보고 있으면 펼친다
  *   S6 폰 — 머리줄에 세션 이름 · 누르면 바닥 시트(줄 44px) · 고르면 바뀐다 · «할 일» 탭에 세션 줄이 없다
  *
  * 제 호스트를 따로 띄운다(임시 볼트 · 제 포트 · 인증 끔). 스모크가 불러 쓰고(`sessionStrip`), 혼자서도 돈다(`node test/session-strip.mjs` · 먼저 `npm run build`).
  */
 import { spawn, execSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -28,8 +29,9 @@ export async function sessionStrip({ br, check, port = 7483, shots = '' }) {
   const env = { ...process.env, FOLDERBOT_QA: '1', FOLDERBOT_NO_AUTH: '1', FOLDERBOT_HOME: fbHome, FOLDERBOT_DATA: data, FOLDERBOT_CLI_BIN: join(process.cwd(), 'test/fixtures/stub-claude.mjs'), FOLDERBOT_CODEX_BIN: join(process.cwd(), 'test/fixtures/no-such-codex'), CLAUDE_CONFIG_DIR: claudeCfg }
   const base = `http://127.0.0.1:${port}`
   execSync(`node bin/folderbot.mjs init ${JSON.stringify(root)}`, { env, stdio: 'ignore' })
-  const host = spawn('node', ['bin/folderbot.mjs', 'start', '--port', String(port)], { env })
-  let out = ''; host.stdout.on('data', (d) => { out += d }); host.stderr.on('data', (d) => { out += d })
+  let out = ''
+  const boot = () => { const h = spawn('node', ['bin/folderbot.mjs', 'start', '--port', String(port)], { env }); h.stdout.on('data', (d) => { out += d }); h.stderr.on('data', (d) => { out += d }); return h }
+  let host = boot()
   const api = async (p, body, method) => { const r = await fetch(base + '/api' + p, { method: method ?? (body ? 'POST' : 'GET'), headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }); const j = await r.json().catch(() => null); if (!r.ok) throw new Error(`${p} → ${r.status} ${JSON.stringify(j).slice(0, 120)}`); return j }
   try {
     let up = false; for (let i = 0; i < 80 && !up; i++) { try { await fetch(base + '/api/health'); up = true } catch { await wait(150) } }
@@ -159,6 +161,58 @@ export async function sessionStrip({ br, check, port = 7483, shots = '' }) {
         if (shots) await ph.screenshot({ path: join(shots, 'strip-6-할일-phone.png') })
         must(!errs.length, '화면 오류 ' + errs.join(' | '))
       } finally { await ctx.close() }
+    })
+
+    await check('S7 갈아탄 옛 채널은 «지난 채널 N» 한 줄로 접힌다 — 맥 목록 · 폰 시트 · 하나뿐이면 안 접고 · 보고 있으면 펼친다', async () => {
+      // 옛 채널은 7일 · 10만 토큰을 지나야 생긴다 → 호스트를 멈추고 세션 파일을 옛 채널로 바꾼 뒤 다시 켠다
+      const mk = async (n) => (await api(`/bots/${bot.id}/sessions`, { name: n })).id
+      const now = await mk('이네이트 채널'), old = [await mk('이네이트 채널 · ~12/7'), await mk('이네이트 채널 · ~12/14'), await mk('이네이트 채널 · ~12/21')]
+      const files = () => readdirSync(data, { recursive: true }).map(String).filter((f) => f.endsWith('.json'))
+      const rewrite = async (ids, f) => {
+        const gone = new Promise((r) => host.once('exit', r)); host.kill(); await gone
+        for (const id of ids) { const p = files().find((x) => x.endsWith(`${id}.json`)); must(p, `검사 전제 깨짐 — 세션 파일이 없다 ${id}`); const j = JSON.parse(readFileSync(join(data, p), 'utf8')); f(j); writeFileSync(join(data, p), JSON.stringify(j)) }
+        host = boot(); let on = false; for (let i = 0; i < 80 && !on; i++) { try { await fetch(base + '/api/health'); on = true } catch { await wait(150) } }
+        must(on, '검사 전제 깨짐 — 다시 켠 호스트가 안 떴다')
+      }
+      const past = (j) => { j.exChannel = true; j.adopted = undefined; j.named = true }
+      const names = (pg, box) => pg.$$eval(`${box} .srow.auto .n`, (els) => els.map((e) => e.textContent))
+      const open = async (sid, vp) => {
+        const ctx = await br.newContext(vp); const p = await ctx.newPage(); p.errs = []; p.on('pageerror', (e) => p.errs.push(e.message))
+        await p.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
+        await p.goto(`${base}/#bot=${bot.id}&s=${sid}`); await p.waitForSelector('.composer', { timeout: 10000 }); await wait(500); return p
+      }
+      const mac = { viewport: { width: 1440, height: 900 } }, phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true }
+
+      await rewrite([old[0]], past)
+      const one = await open(s1.id, mac)
+      await one.click('.sstrip > .smore'); await one.waitForSelector('.spop.sessm .srow.autoh'); await one.click('.spop.sessm .srow.autoh'); await wait(200)
+      must(!(await one.$('.spop.sessm [data-past]')) && (await names(one, '.spop.sessm')).includes('이네이트 채널 · ~12/7'), '옛 채널이 하나뿐인데 접었다')
+      await one.context().close()
+
+      await rewrite(old.slice(1), past)
+      for (const [vp, box, press, tag] of [[mac, '.spop.sessm', '.sstrip > .smore', 'desktop'], [phone, '.tsheet.sesssheet', '.chat-hdr .hnb', 'phone']]) {
+        const p = await open(s1.id, vp)
+        await p.click(press); await p.waitForSelector(`${box} .srow.autoh`)
+        if (await p.getAttribute(`${box} .srow.autoh`, 'aria-expanded') !== 'true') await p.click(`${box} .srow.autoh`)
+        await p.waitForSelector(`${box} [data-past]`, { timeout: 3000 }); await wait(400)
+        const v = await p.evaluate((b) => { const r = document.querySelector(`${b} [data-past]`); const m = document.querySelector(b); return { t: r.querySelector('.n').textContent, n: r.querySelector('.m').textContent, ex: r.getAttribute('aria-expanded'), h: Math.round(r.getBoundingClientRect().height), sw: m.scrollWidth, cw: m.clientWidth } }, box)
+        must(v.t === '지난 채널' && v.n === '3' && v.ex === 'false' && v.sw <= v.cw && (tag !== 'phone' || v.h >= 44), `${tag} 줄 ` + JSON.stringify(v))
+        must(!(await names(p, box)).some((x) => /~12\//.test(x)), `${tag} 접었는데 옛 채널이 보인다`)
+        if (shots) { await p.$eval(`${box} [data-past]`, (e) => e.scrollIntoView({ block: 'nearest' })); await wait(200); await p.screenshot({ path: join(shots, `strip-7-접힘-${tag}.png`) }) }
+        await p.click(`${box} [data-past]`); await wait(250)
+        must((await names(p, box)).filter((x) => /~12\//.test(x)).length === 3, `${tag} 펼쳐도 옛 채널이 다 안 보인다`)
+        if (shots) { await p.$eval(`${box} .srow:last-of-type`, (e) => e.scrollIntoView({ block: 'nearest' })); await wait(200); await p.screenshot({ path: join(shots, `strip-7-펼침-${tag}.png`) }) }
+        await p.click(`${box} [data-past]`); await wait(200)
+        must(!(await names(p, box)).some((x) => /~12\//.test(x)), `${tag} 다시 눌러도 안 접힌다`)
+        must(!p.errs.length, '화면 오류 ' + p.errs.join(' | ')); await p.context().close()
+      }
+
+      const at = await open(old[1], mac)
+      await at.click('.sstrip > .smore'); await at.waitForSelector('.spop.sessm [data-past]', { timeout: 3000 }); await wait(200)
+      const f = await at.$eval('.spop.sessm [data-past]', (e) => ({ ex: e.getAttribute('aria-expanded'), off: e.disabled }))
+      must(f.ex === 'true' && f.off && !!(await at.$(`.spop.sessm .srow.on[data-sid="${old[1]}"]`)), '보고 있는 옛 채널이 접혔다 ' + JSON.stringify(f))
+      await at.context().close()
+      must((await list()).some((x) => x.id === now), '지금 채널이 사라졌다')
     })
   } finally { host.kill() }
 }
