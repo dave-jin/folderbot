@@ -5,6 +5,7 @@ import { ApiError, api, token } from './api'
 import { Icon } from './FolderBot'
 import { Float, anchorOf, type Anchor } from './Float'
 import { useEsc } from './esc'
+import { useSwipeClose } from './swipeClose'
 import { errText } from './errText'
 import { askExists } from './existsCache'
 import { GLOBE, faviconNow, onFavicon } from './favicons'
@@ -141,12 +142,12 @@ const AGAIN = [4000, 15_000, 60_000]
 const flying = new Set<string>()
 
 // ───────── 창 ─────────
-export function TaskWindow({ x, t, by, onKey, close }: { x: Ctx; t: TaskRow; by: HTMLElement | null; /** 이름이나 폴더가 바뀌면 새 열쇠 */ onKey: (k: string) => void; close: () => void }) {
+export function TaskWindow({ x, t, by, onKey, close, from = '할 일' }: { x: Ctx; /** PT · 폰 — 어느 화면 위에 떴나. «‹» 옆에 적힌다 */ from?: string; t: TaskRow; by: HTMLElement | null; /** 이름이나 폴더가 바뀌면 새 열쇠 */ onKey: (k: string) => void; close: () => void }) {
   const { c, d, say, phone } = x, { s } = useStore(), inbox = t.botId === INBOX_ID, bid = inbox ? 'orch' : t.botId
   const [at] = useState(() => beside(by)), [v, setV] = useState<TaskDetail | null>(null), [name, setName] = useState(t.title), [first, setFirst] = useState(t.first), [body, setBodyS] = useState('')
   const [pop, setPop] = useState<Pop | null>(null), [past, setPast] = useState(false), [ask, setAsk] = useState(false), [look, setLook] = useState<TaskFile | null>(null), [over, setOver] = useState(false), [busy, setBusy] = useState(0)
   const box = useRef<HTMLDivElement>(null), pic = useRef<HTMLInputElement>(null), file = useRef<HTMLInputElement>(null), ed = useRef<EditorApi | null>(null), edBox = useRef<HTMLDivElement>(null)
-  useEsc(close, !!phone); const see = useGive(), sess = useSessOf(t)
+  useEsc(close, !!phone); const edge = useSwipeClose(close, !!phone), see = useGive(), sess = useSessOf(t)
 
   // ── 보내기 한 줄 ──
   const who = useRef<Who>(lineOf(t)), row = useRef(t); row.current = t
@@ -320,7 +321,7 @@ export function TaskWindow({ x, t, by, onKey, close }: { x: Ctx; t: TaskRow; by:
     {v && !t.rel && !inbox && (v.prompt || ask) ? <Prompt key={bid} bid={bid} who={who} text={v.prompt} say={say} load={load} auto={ask} /> : null}
     {v?.links.length ? <section className="tkd-s"><h4>링크</h4>{v.links.map((l) => <div key={l.url} className="tkd-l"><a href={l.url} target="_blank" rel="noreferrer" title={l.url}><Fav url={l.url} /><span className="n el">{l.title || hostOf(l.url)}</span><span className="h el">{l.title ? hostOf(l.url) : l.url.replace(/^https?:\/\/(www\.)?/, '')}</span></a><button className="ib" title="링크 빼기" aria-label={`«${l.title || hostOf(l.url)}» 링크 빼기`} onClick={() => void prop({ links: v.links.filter((k) => k !== l) }, { links: v.links }, '링크를 뺐어요')}><Icon n="x" size={12} /></button></div>)}</section> : null}
     {v?.files.length ? <section className="tkd-s"><h4>첨부</h4><div className="tkd-fs">{v.files.map((f) => <div key={f.rel} className={`tkd-a ${f.image && !f.gone ? 'im' : ''} ${f.gone ? 'gone' : ''}`}><button className="o" onClick={() => openFile(f)} title={f.rel}>{f.image && !f.gone ? <img src={rawUrl(v.base, f.rel)} alt={f.name} loading="lazy" /> : <><Icon n={f.dir ? 'folder' : 'doc'} size={16} /><span className="b"><span className="n el">{f.name}</span><span className="h el">{f.gone ? '파일이 없어졌어요' : f.own ? sizeOf(f.size) : '볼트 문서'}</span></span></>}</button><button className="ib rm" title={f.own ? '첨부 빼기' : '가리키기 그만하기'} aria-label={`«${f.name}» 빼기`} onClick={() => void prop({ files: v.files.filter((k) => k !== f).map((k) => k.rel) }, { files: v.files.map((k) => k.rel) }, '첨부를 뺐어요')}><Icon n="x" size={12} /></button></div>)}</div></section> : null}
-    {sess.length ? <section className="tkd-s tkd-ses"><h4>이 할 일의 세션 {sess.length}</h4>{sess.map((w) => <SessRow key={w.id} x={w} bot={s.bots.find((k) => k.id === w.botId)} phone={phone} pick={() => { close(); see?.see(w) }} />)}</section> : null}
+    {sess.length ? <section className="tkd-s tkd-ses"><h4>이 할 일의 세션 {sess.length}</h4>{sess.map((w) => <SessRow key={w.id} x={w} bot={s.bots.find((k) => k.id === w.botId)} phone={phone} pick={() => { close(); see?.see(w, keyOf(t)) }} />)}</section> : null}
     {busy ? <div className="tkd-busy" role="status"><span className="spin" />넣는 중이에요</div> : null}
   </>
   const drop = {
@@ -329,9 +330,9 @@ export function TaskWindow({ x, t, by, onKey, close }: { x: Ctx; t: TaskRow; by:
     onDrop: (e: React.DragEvent) => { setOver(false); if (e.defaultPrevented) return; const k = clipOf(e.dataTransfer); if (k.files.length || k.urls.length) { e.preventDefault(); got(k) } }
   }
   const tagChip = chip('tag', 'tag', tags.length ? tags.join(' · ') : phone ? '태그' : '', tags.length > 0, '태그')
-  const win = <div ref={box} className={`tkd ${phone ? 'ph' : ''} ${over ? 'over' : ''} ${done ? 'fin' : ''}`} role="dialog" aria-label="할 일 고치기" style={phone ? undefined : { maxHeight: window.innerHeight - at.y - 10 }} {...drop}
+  const win = <div ref={box} {...edge} className={`tkd ${phone ? 'ph ph-layer' : ''} ${over ? 'over' : ''} ${done ? 'fin' : ''}`} role="dialog" aria-label="할 일 고치기" style={phone ? undefined : { maxHeight: window.innerHeight - at.y - 10 }} {...drop}
     onMouseDownCapture={(e) => { if (pop && box.current?.contains(e.target as Node) && !pop.by.contains(e.target as Node)) setPop(null) }}>
-    {phone ? <><div className="tkd-h"><button className="tk-back" onClick={close}><Icon n="back" size={18} /><span className="el">{inbox ? '인박스' : t.folder}</span></button><span className="sp" />{flag}{more}</div>
+    {phone ? <><div className="tkd-h"><button className="tk-back" onClick={close}><Icon n="back" size={18} /><span className="el">{from}</span></button><span className="sp" />{flag}{more}</div>
       <div className="tkd-b">{title}<div className="tkd-cs">{when}{place}{tagChip}</div><div className="tkd-in">{inner}</div></div>
       <div className="tkd-ft"><button className="tkd-aa" aria-label="내용 쓰기" onClick={() => edBox.current?.querySelector<HTMLElement>('[contenteditable]')?.focus()}>Aa</button>{adds}<span className="sp" />{give}</div></>
       : <><div className="tkd-h">{when}{done ? <span className="tkd-done">끝낸 일{t.doneAt ? ` · ${dueText(t.doneAt)}` : ''}</span> : null}<span className="sp" />{flag}{more}<button className="ib tkd-i" onClick={close} title="닫기 ⎋" aria-label="닫기"><Icon n="x" size={14} /></button></div>

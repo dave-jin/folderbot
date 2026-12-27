@@ -3160,3 +3160,9 @@ body:has(.mdtools) .tabbar { display:none } body:has(.mdtools) .app.phone { --ta
   .nk-dup .btn { min-height:44px } .nk-dup dd { font-size:13px } .setr.nkw .ssel { height:44px; width:100%; max-width:none }
   .modal.alcard { top:auto; height:auto; max-height:calc(100% - var(--sat) - var(--sab) - 16px) } .al-sub, .al-list { font-size:15px } .al-acts { flex-direction:column } .al-acts .btn { width:100%; height:52px; justify-content:center; border-radius:12px; font-size:15px }
 }
+
+/* ── PT · 폰의 할 일 (2026-12-28 · 승인 시안 `03_디자인/2026-12-28_폰-할일-다시-그리기-시안` · 기획 `01_기획/2026-12-28_기획_폰-할일-다시-그리기.md`) ──
+   화면을 덮는 층은 `ph-layer` — 왼쪽 끝 쓸기는 그 층 하나만 닫는다(`swipeClose.ts`) */
+.ph-layer, .ph-layer .tkd-b { touch-action:pan-y pinch-zoom } .ph-layer.ph-back { transition:translate var(--t-fast) var(--ease) }
+.pt-back { flex:none; margin-left:4px } .app.phone .chat-hdr .pt-from { flex:none; min-height:44px; margin:0 4px 0 -8px; padding:0 8px 0 0; font-size:15px; color:var(--w) }
+.app.phone .chat-foot > .pl-ret { width:100%; min-height:48px; margin-bottom:8px; justify-content:center; gap:4px; border-radius:12px; font-size:15px }

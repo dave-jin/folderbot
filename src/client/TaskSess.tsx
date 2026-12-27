@@ -31,7 +31,7 @@ export interface GiveApi {
   give: (t: T, el: HTMLElement | null, o?: GiveOpt) => void
   /** 하던 세션의 입력칸에 채우기만 */
   cont: (t: T) => void
-  see: (x: Pick<SessionInfo, 'id' | 'botId'>) => void
+  see: (x: Pick<SessionInfo, 'id' | 'botId'>, /** PT · 폰 — 돌아왔을 때 다시 열 할 일 */ key?: string) => void
   /** 보내는 중인 할 일 */
   busy: string
 }

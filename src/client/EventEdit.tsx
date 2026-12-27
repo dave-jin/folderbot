@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { api } from './api'
 import { errText } from './errText'
 import { useEsc } from './esc'
+import { useSwipeClose } from './swipeClose'
 import { Icon } from './FolderBot'
 import { Float, anchorOf, type Anchor } from './Float'
 import { Modal, Seg } from './Modal'
@@ -294,8 +295,8 @@ function Finder({ have, onPick }: { have: Who[]; onPick: (p: Who) => void }) {
 }
 /** 폰 — 사람 찾기는 한 화면을 다 쓴다. 자판이 올라와도 찾은 목록이 가려지지 않게 */
 function FindSheet({ have, onPick, onDrop, close }: { have: Who[]; onPick: (p: Who) => void; onDrop: (mail: string) => void; close: () => void }) {
-  const x = useFind(have); useEsc(close)
-  return <div className="ev-find" role="dialog" aria-label="사람 초대"><div className="h"><button type="button" className="ib" onClick={close} aria-label="뒤로"><Icon n="back" size={20} /></button><b>사람 초대</b><button type="button" className="btn ghost" onClick={close}>끝</button></div>
+  const x = useFind(have); useEsc(close); const edge = useSwipeClose(close)
+  return <div {...edge} className="ev-find ph-layer" role="dialog" aria-label="사람 초대"><div className="h"><button type="button" className="ib" onClick={close} aria-label="뒤로"><Icon n="back" size={20} /></button><b>사람 초대</b><button type="button" className="btn ghost" onClick={close}>끝</button></div>
     <label className="fd"><Icon n="search" size={16} /><input autoFocus type="text" value={x.q} onChange={(e) => x.setQ(e.target.value)} placeholder="이름이나 메일" aria-label="사람 찾기" autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} enterKeyHint="done" /></label>
     <div className="sc"><Found x={x} on={-1} pick={(p) => { onPick(p); x.setQ('') }} />{have.length ? <><p>초대할 사람 {have.length}</p><People list={have} onDrop={onDrop} /></> : null}</div>
   </div>

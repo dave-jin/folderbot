@@ -52,7 +52,10 @@ export interface PlannerP {
   side: boolean; setSide: (on: boolean) => void
   onList?: () => void
   onFind: () => void
-  openDoc: (botId: string, rel: string) => void
+  /** `key` 는 열려 있던 할 일 — 폰에서 돌아오면 다시 연다 */
+  openDoc: (botId: string, rel: string, key?: string) => void
+  /** PT · 폰 — 문서나 대화에서 돌아왔다. 이 할 일을 다시 연다 */
+  again?: { key: string; n: number } | null; onAgain?: () => void
   /** 왼쪽 목록의 폴더 차례 — 폴더 id 를 `|` 로 이은 글 */
   order: string
   /** PO · 세션 하나를 본다 */
@@ -86,6 +89,11 @@ function useKept<T extends string>(k: string, def: T): [T, (v: T) => void] {
   return [v, (x) => { set(x); try { localStorage.setItem(k, x) } catch { /* 꽉 찬 저장소 */ } }]
 }
 
+/** PT · 폰 — 보던 자리. 문서나 대화에 다녀와도, 탭을 오가도 목록이 처음으로 돌아가지 않는다 */
+const spots = new Map<string, number>()
+function useSpot(ref: React.RefObject<HTMLDivElement | null>, key: string, on: boolean) {
+  useLayoutEffect(() => { const el = ref.current; if (!el || !on) return; el.scrollTop = spots.get(key) ?? 0; const f = () => { spots.set(key, el.scrollTop) }; el.addEventListener('scroll', f, { passive: true }); return () => el.removeEventListener('scroll', f) }, [key, on])   // eslint-disable-line react-hooks/exhaustive-deps
+}
 export function Planner(p: PlannerP) {
   const { s } = useStore(); const { c, n, phone } = p, { d } = c, now = useMinute(), box = useRef<HTMLDivElement>(null), [w, setW] = useState(0)
   useLayoutEffect(() => { const el = box.current; if (!el) return; const f = () => setW(el.clientWidth); f(); const o = new ResizeObserver(f); o.observe(el); return () => o.disconnect() }, [])
@@ -111,7 +119,7 @@ function Head({ p, end }: { p: PlannerP; end?: ReactNode }) {
 
 function Body({ p, d, now, w, note }: { p: PlannerP; d: TasksData; now: number; w: number; note: ReactNode }) {
   const { s } = useStore()
-  const { c, phone, say } = p, plan = p.view === 'plan', x0 = ctxOf(c, d, now, p.go, say, phone, p.openDoc)
+  const { c, phone, say } = p, plan = p.view === 'plan', at = useRef<string | undefined>(undefined), x0 = ctxOf(c, d, now, p.go, say, phone, (b, rel) => p.openDoc(b, rel, at.current))
   const one = !!phone || (w > 0 && w < 620), sess = p.view === 'sess', hab = p.view === 'hab', idle = useFocusIdle(), grid = !phone && !sess && !hab && (plan ? w >= 960 : true), stack = !plan && one
   const cals = d.cal.via === 'google' && (d.cal.cals ?? []).some((v) => v.on), month = !phone && c.span === 'month'
   // PO · 오케스트레이터의 자리 — 오늘은 오른쪽 칸에서 노트와 번갈아, 계획은 시간표 자리, 세션은 늘 오른쪽. 자리가 모자라면 덮으며 연다
@@ -127,9 +135,11 @@ function Body({ p, d, now, w, note }: { p: PlannerP; d: TasksData; now: number; 
   useEffect(() => { const f = () => flip.current(); window.addEventListener('fb:orch', f); return () => window.removeEventListener('fb:orch', f) }, [])
   const [find, setFind] = useState(false)
   const [edit, setEdit] = useState<Edit | null>(null), [choose, setChoose] = useState(false), [picked, setPicked] = useState<string[]>([])
+  at.current = edit?.key
   const ids = useMemo(() => idsOf(d.todos), [d])
   const chosen = useMemo(() => d.todos.filter((t) => picked.includes(ids.get(t)!)), [d, picked, ids])
   useEffect(() => { setChoose(false); setPicked([]); setEdit(null) }, [p.view, p.focus === 'someday'])   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!p.again) return; setEdit({ key: p.again.key, n: p.again.n, by: null }); p.onAgain?.() }, [p.again?.n])   // eslint-disable-line react-hooks/exhaustive-deps
   useEsc(() => { setPicked([]); setChoose(false) }, choose || picked.length > 1)
   // 여러 개를 옮기면(끌기 · 막대) 고른 표시도 푼다
   const x: Ctx = { ...x0, many: async (l, to) => { const r = await x0.many(l, to); if (r) setPicked([]); return r } }
@@ -139,7 +149,7 @@ function Body({ p, d, now, w, note }: { p: PlannerP; d: TasksData; now: number; 
   const et = useKeptTask(d.todos, edit?.key ?? '', () => setEdit(null), edit?.n)
   // 창을 열지 않아도 줄을 하나 고른 채 ⌘V 로 링크 · 첨부를 넣는다. 창이 떠 있으면 창이 받는다
   usePasteTo(phone ? null : x, () => (edit || choose || chosen.length > 1 ? undefined : chosen[0] ?? d.todos.find((t) => keyOf(t) === c.sel)))
-  const det = et && edit ? <TaskWindow key={edit.n} x={x} t={et} by={edit.by} onKey={(k) => setEdit((e) => (e ? { ...e, key: k } : e))} close={() => setEdit(null)} /> : null
+  const det = et && edit ? <TaskWindow key={edit.n} from={plan ? '계획' : p.whole ? '캘린더' : '오늘'} x={x} t={et} by={edit.by} onKey={(k) => setEdit((e) => (e ? { ...e, key: k } : e))} close={() => setEdit(null)} /> : null
 
   const ends = phone ? hab ? <button className="rb glassb" onClick={() => window.dispatchEvent(new Event('fb:habit-new'))} title="습관 더하기" aria-label="습관 더하기"><Icon n="plus" size={20} /></button> : (plan ? <button className="btn ghost pl-ch" onClick={() => setChoose(true)}>고르기</button> : <button className={`rb glassb ${sess ? '' : 'orchb'}`} data-orch-btn={sess ? undefined : ''} onClick={sess ? () => setFind(!find) : () => p.go('orch')} title={sess ? '세션 찾기' : '오케스트레이터'} aria-label={sess ? '세션 찾기' : '오케스트레이터'}>{sess ? <Icon n="search" size={20} /> : p.face(26)}</button>)
     : <>{idle ? <button className="btn sm" data-focus-new onClick={() => openFocusStart()} title="포커스 모드 — 한 가지에 집중하기"><Icon n="play" size={12} />포커스</button> : null}{sess ? <button className="btn sm" data-clean onClick={p.onClean}>세션 정리</button> : null}{shown && !planOrch ? null : <button className={`btn sm orch-t ${planOrch || over ? 'on' : ''}`} data-orch-btn aria-pressed={planOrch || over} onClick={() => flip.current()} title="오케스트레이터 (⌘⇧B)">{p.face(16)}오케스트레이터</button>}{grid ? <Seg label="시간표 보기" cls="pl-s" value={planOrch ? '' as 'day' : c.span === 'cals' && !cals ? 'day' : c.span} options={[['day', '하루'], ['week', '한 주'], ['month', '한 달'], ...(cals ? [['cals', '캘린더별'] as const] : [])] as const} onChange={(v) => { if (planOrch) setPo('0'); c.setSpan(v) }} /> : null}</>
@@ -225,7 +235,7 @@ function AllPane({ x, p, ids, choose, picked, setPicked, chosen, openEdit, bulk 
   const [total, laid] = useMemo(() => { const l = d.todos.filter((t) => !t.done), n = l.filter((t) => t.someday).length; return [l.length - n, n] }, [d])
   const folders = groups.filter((g) => g.kind === 'folder'), shut = folders.length > 0 && folders.every((g) => !opened(fold, g))
   // 폴더 화면의 «전체» 나 옛 주소로 들어오면 그 묶음을 펴고 거기로
-  const key = focusKey(p.focus)
+  const key = focusKey(p.focus); useSpot(sc, some ? 'someday' : 'plan', !!phone)
   useEffect(() => { if (!key) return; setFoldS((f) => ({ ...f, [key]: true })); const t = window.setTimeout(() => sc.current?.querySelector(`[data-g="${CSS.escape(key)}"]`)?.scrollIntoView({ block: 'start' }), 60); return () => window.clearTimeout(t) }, [key])
   const pick = (t: TaskRow, id: string, e: React.MouseEvent) => {
     if (choose) { setPicked(picked.includes(id) ? picked.filter((v) => v !== id) : [...picked, id]); return }
@@ -294,6 +304,7 @@ function TodayPane({ x, p, plan, now, openEdit, stack, onNote }: { x: Ctx; p: Pl
   const { c, d, phone, say } = x, { n } = p, t = p.t.d!, a = makeActs(c, t, now, p.go, say), parts = useMemo(() => todayParts(d.todos, d.day), [d]), ids = useMemo(() => idsOf(d.todos), [d])
   const [late, setLate] = useKept<'0' | '1'>('fb:plan-late', '0'), [re, setRe] = useState<string[] | null>(null)
   const dr = useDrop((v) => { const l = drag.many as TaskRow[] | null; if (l && l.length > 1) void x.many(l, { k: 'day', day: d.day }); else if (v.sched === d.day && v.at !== undefined) x.acts(d.day).unplace(v); else void x.toDay(v as TaskRow, d.day) }, (v) => !(v.sched === d.day && v.at === undefined))
+  const sc = useRef<HTMLDivElement>(null); useSpot(sc, 'today', !!phone && !plan)
   const row = (v: TaskRow, quick: 'today' | 'slot') => { const id = ids.get(v)!; return <Row key={id} x={x} t={v} id={id} on={c.sel === keyOf(v)} folder={!plan} quick={quick} onPick={() => c.setSel(keyOf(v))} onEdit={(el) => openEdit(keyOf(v), el)} /> }
   const list = <>
     {!plan && parts.late.length ? <section data-g="t-late"><div className="pl-late"><button className="t" onClick={() => setLate(late === '1' ? '0' : '1')} aria-expanded={late === '1'}><Icon n={late === '1' ? 'chevd' : 'chev'} size={10} />밀린 일<b>{parts.late.length}</b></button><span className="sp" /><button className="btn ghost sm" onClick={() => setRe(parts.late.map(keyOf))}>다시 정하기</button></div>{late === '1' ? parts.late.map((v) => row(v, 'today')) : null}</section> : null}
@@ -305,7 +316,7 @@ function TodayPane({ x, p, plan, now, openEdit, stack, onNote }: { x: Ctx; p: Pl
   const rest = <><TodayHabits a={a} phone={phone} say={say} go={p.go} open={() => p.open('hab')} /><Proposals a={a} /></>
   return <div className={`pl-pane pl-today ${dr.over ? 'drop' : ''} ${stack && !phone ? 'st' : ''}`} {...dr.props}>
     {phone ? null : <div className="pl-t"><h2>오늘</h2><span className="dd el">{dueText(d.day)}</span><span className="sp" />{parts.left ? <span className="su">{parts.left}개 · 약 {minText(parts.min)}</span> : null}</div>}
-    <div className="pl-sc">{plan ? null : <Moved v={t.replan} c={c} todos={d.todos} phone={phone} />}{plan ? null : top}{phone ? <Near a={a} say={say} onWhole={() => p.open('today', true)} onOpen={(k) => openEdit(k)} /> : null}{list}{plan ? null : rest}</div>
+    <div className="pl-sc" ref={sc}>{plan ? null : <Moved v={t.replan} c={c} todos={d.todos} phone={phone} />}{plan ? null : top}{phone ? <Near a={a} say={say} onWhole={() => p.open('today', true)} onOpen={(k) => openEdit(k)} /> : null}{list}{plan ? null : rest}</div>
     <Add x={x} phone={phone} def={{ day: d.day }} note={!!phone} />
     {re ? <Later x={x} keys={re} close={() => setRe(null)} /> : null}
   </div>

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Icon } from './FolderBot'
 import { useEsc } from './esc'
+import { useSwipeClose } from './swipeClose'
 import { planBack, type Ctl } from './dayParts'
 import { plainTitle } from '../core/docTodo'
 import { ymd } from '../core/due'
@@ -33,6 +34,6 @@ export function Moved({ v, c, todos, phone }: { v?: ReplanView; c: Ctl; todos: T
 /** 이레 안이면 요일만 */
 const near = (k: string, today: string) => { const n = Math.round((Date.parse(`${k}T12:00`) - Date.parse(`${today}T12:00`)) / 864e5); return n === 0 ? '오늘' : n < 7 ? '일월화수목금토'[wdOf(k)] : `${md(k)} ${'일월화수목금토'[wdOf(k)]}` }
 function Sheet({ close, undo, busy, children }: { close: () => void; undo: () => void; busy: boolean; children: React.ReactNode }) {
-  useEsc(close)
-  return <div className="ev-find" role="dialog" aria-label="다시 잡은 일"><div className="h"><button className="ib" onClick={close} aria-label="뒤로"><Icon n="back" size={20} /></button><b>다시 잡은 일</b><button className="btn ghost" disabled={busy} onClick={undo}>되돌리기</button></div><div className="sc">{children}<p>캘린더 일정과 앞으로 시각을 정한 일은 옮기지 않았어요.</p></div></div>
+  useEsc(close); const edge = useSwipeClose(close)
+  return <div {...edge} className="ev-find ph-layer" role="dialog" aria-label="다시 잡은 일"><div className="h"><button className="ib" onClick={close} aria-label="뒤로"><Icon n="back" size={20} /></button><b>다시 잡은 일</b><button className="btn ghost" disabled={busy} onClick={undo}>되돌리기</button></div><div className="sc">{children}<p>캘린더 일정과 앞으로 시각을 정한 일은 옮기지 않았어요.</p></div></div>
 }
