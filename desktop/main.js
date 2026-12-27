@@ -15,6 +15,7 @@ const { externalOk } = require('./extern')
 const macsLib = require('./macs')
 const { createTokenStore, plainCodec } = require('./tokenStore')
 const { createLinks } = require('./macLinks')
+const focusMenu = require('./focusMenu')
 const macWindows = require('./macWindows')
 const LOCAL = macsLib.LOCAL_ID
 
@@ -328,6 +329,8 @@ app.on('web-contents-created', (_e, wc) => {
 // GC · 메인이 아닌 맥에서 구글 로그인 — 돌아온 주소를 이 맥에서 받아 화면에 넘긴다
 ipcMain.handle('fb:login-catch', (_e, port, state) => require('./loginCatch').catchLogin(port, state))
 ipcMain.handle('fb:login-stop', () => { require('./loginCatch').stopLogin() })
+// FM · 마이크를 쓰는 동안(받아쓰기 · 통화)에는 째깍 소리를 쉰다. 마이크를 열지 않고 «누가 쓰는 중인가» 만 본다 — 권한이 필요 없다
+ipcMain.handle('fb:mic', () => new Promise((r) => { if (process.platform !== 'darwin') { r(false); return } execFile('/usr/bin/pmset', ['-g', 'assertions'], { timeout: 3000 }, (e, out) => r(!e && focusMenu.micOn(out))) }))
 ipcMain.handle('fb:perm-list', () => perms.list({ host: settings.mode === 'host', openMode: (activeMac() || {}).openMode }))
 ipcMain.handle('fb:perm-open', (_e, id) => perms.openPane(id))
 ipcMain.handle('fb:perm-ack', (_e, id, ok) => { perms.setAck(id, !!ok); return perms.list({ host: settings.mode === 'host', openMode: (activeMac() || {}).openMode }) })
@@ -802,6 +805,17 @@ function usageItems() {
   return out
 }
 
+/** FM · 포커스 모드일 때만 «하는 일 24:59» 를 적는다(설정에서 끌 수 있다). 보고 있는 맥의 것이 먼저다. 1초마다 고치는 것은 시계가 돌 때뿐 */
+let focusTick = null
+function focusTitle() {
+  if (!tray || tray.isDestroyed()) return
+  const a = activeMac(), l = [...macList()].sort((x, y) => Number(!!a && y.id === a.id) - Number(!!a && x.id === a.id)).map((m) => links.focus(m.id)), one = l.find((x) => focusMenu.menuText(x.f, x.cfg, Date.now()))
+  const text = one ? focusMenu.menuText(one.f, one.cfg, Date.now()) : ''
+  tray.setTitle([text, waiting ? String(waiting) : ''].filter(Boolean).join('  '), { fontType: 'monospacedDigit' })
+  const on = !!one && focusMenu.ticking(one.f, one.cfg)
+  if (on && !focusTick) focusTick = setInterval(focusTitle, 1000)
+  if (!on && focusTick) { clearInterval(focusTick); focusTick = null }
+}
 function refreshTray() {
   if (!tray) return
   // 🔴 **잔량은 아이콘이 말한다 — 글자로 적지 않는다** (2026-09-13 Dave 정정).
@@ -809,7 +823,7 @@ function refreshTray() {
   //    없는 정보다 — 배터리처럼 «얼마나 남았나» 만 보이면 된다(`trayIcon.js`).
   //    ⚠ 확인 대기 수만 글자로 남긴다 — 그건 잔량이 아니라 **지금 사람을 기다리는 일**의 개수다.
   tray.setImage(trayIcon())
-  tray.setTitle(waiting ? String(waiting) : '', { fontType: 'monospacedDigit' })
+  focusTitle()
   tray.setToolTip(waiting ? `Folder Bot · 내 답 기다림 ${waiting}` : 'Folder Bot')
   if (app.dock) app.dock.setBadge(waiting ? String(waiting) : '')
   pushTrayState() // ⚠ 패널이 떠 있으면 «한가함 → 일하는 중» 이 그 자리에서 바뀌어야 한다
@@ -821,6 +835,7 @@ const macAuth = {}
 const offline = {} // id → { since, alerted } — 5분 넘게 끊기면 한 번만 알린다(`macs.offlineDue`)
 const links = createLinks({
   onChange: () => recount(),
+  onFocus: () => focusTitle(),
   onNotify: (id, n) => { const m = macList().find((x) => x.id === id); notify(m ? { ...n, title: macsLib.noteTitle(macList(), m, n.title) } : n, id) },
   onReach: (id, ok) => { if (ok) delete offline[id]; else if (!offline[id]) offline[id] = { since: Date.now(), alerted: false }; refreshMacs() },
   onAuthLost: () => refreshMacs(),

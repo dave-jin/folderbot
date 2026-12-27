@@ -258,9 +258,11 @@ export function channelSpawn(trust: Trust, daveMay: readonly string[] = []): { p
   if (trust === 'act') return { permissionMode: 'bypassPermissions', strictMcp: false, disallowed: [], allowed: [] }
   // CN · dave_may 는 목록에 남겨 두고(세션은 하나라 턴마다 못 바꾼다) 턴 출처로 MCP 가 거른다(core/turnGuard · «Dave 말» 턴만)
   const open = fb(daveMay.filter((x) => DAVE_MAY.includes(x)))
-  const always = fb(['folder_move', 'folder_create', 'bot_retire', 'routine_add', 'routine_update', 'routine_remove', 'routine_run', 'orch_ask', 'todo_update', 'todo_replan']).filter((x) => !open.includes(x))
-  if (trust === 'propose') return { permissionMode: 'default', strictMcp: true, disallowed: [...WRITE_BUILTINS, ...always], allowed: [...CHANNEL_ALLOW.propose, ...open] }
-  return { permissionMode: 'default', strictMcp: true, disallowed: [...WRITE_BUILTINS, ...always, ...fb(['bot_send', 'todo_add', 'todo_propose', 'bot_start', 'bot_stop', 'bots_reorder']).filter((x) => !open.includes(x))], allowed: [...CHANNEL_ALLOW.read, ...open] }
+  // HB · 습관은 바깥 상대에게 보이지 않는다 — 도구뿐 아니라 파일로도
+  const own = ['Read(**/.folderbot/habits.md)', 'Read(**/.folderbot/habits/**)']
+  const always = fb(['folder_move', 'folder_create', 'bot_retire', 'routine_add', 'routine_update', 'routine_remove', 'routine_run', 'orch_ask', 'todo_update', 'todo_replan', 'habit_list', 'habit_log']).filter((x) => !open.includes(x))
+  if (trust === 'propose') return { permissionMode: 'default', strictMcp: true, disallowed: [...WRITE_BUILTINS, ...own, ...always], allowed: [...CHANNEL_ALLOW.propose, ...open] }
+  return { permissionMode: 'default', strictMcp: true, disallowed: [...WRITE_BUILTINS, ...own, ...always, ...fb(['bot_send', 'todo_add', 'todo_propose', 'bot_start', 'bot_stop', 'bots_reorder']).filter((x) => !open.includes(x))], allowed: [...CHANNEL_ALLOW.read, ...open] }
 }
 
 /**

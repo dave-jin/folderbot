@@ -110,7 +110,7 @@ describe('껐다 켜기 · 두 맥 · 다시', () => {
 })
 
 describe('설정 읽기', () => {
-  it('처음에는 일정 · 할 일 · 모음 · 내 답 기다림이 맥과 폰에, 나머지는 맥에만', () => { const p = readPrefs(undefined); expect(Object.entries(p.kinds).filter(([, w]) => w.phone).map(([k]) => k).sort()).toEqual(['awaiting', 'day', 'event', 'task']); expect(Object.values(p.kinds).every((w) => w.mac)).toBe(true); expect(p).toMatchObject({ event: 'cal', task: 0, dayAt: '09:00', quietPass: true }) })
+  it('처음에는 일정 · 할 일 · 모음 · 습관 · 내 답 기다림이 맥과 폰에, 나머지는 맥에만', () => { const p = readPrefs(undefined); expect(Object.entries(p.kinds).filter(([, w]) => w.phone).map(([k]) => k).sort()).toEqual(['awaiting', 'day', 'event', 'habit', 'task']); expect(Object.values(p.kinds).every((w) => w.mac)).toBe(true); expect(p).toMatchObject({ event: 'cal', task: 0, dayAt: '09:00', quietPass: true }) })
   it('고친 칸만 얹고 이상한 값은 버린다', () => { const p = readPrefs({ kinds: { event: { phone: false }, 없는것: { mac: false } }, event: 7, dayAt: '25:00', google: 'off' }); expect(p.kinds.event).toEqual({ mac: true, phone: false }); expect(p.event).toBe('cal'); expect(p.dayAt).toBe('09:00'); expect(p.google).toBe('off'); expect('없는것' in p.kinds).toBe(false); expect(readPrefs({ event: 30 }, p)).toMatchObject({ event: 30, google: 'off' }); expect(readPrefs({ google: null }, p).google).toBeUndefined() })
   it('날을 넘는 글', () => { expect(eventBody({ start: t(23), end: t(1, 0, '2027-01-06'), allDay: false }, t(22, 50))).toBe('10분 뒤 시작 · 오후 11:00–오전 1:00'); expect(eventBody({ start: t(11, 30), end: t(12, 30), allDay: false }, t(10))).toBe('1시간 30분 뒤 시작 · 오전 11:30–오후 12:30') })
 })

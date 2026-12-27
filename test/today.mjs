@@ -4,7 +4,7 @@
 // ③ 구글 캘린더(가짜 gog): 계정 둘 중 하나를 고르면 일정이 서고, 시각을 정한 일은 캘린더에 한 칸 · 옮기면 고치고 · 내일로 미루면 지운다 · 만든 칸이 일정으로 한 번 더 서지 않는다
 // ④ 끌어다 놓기: 겹쳐도 들어가고 겹친 일정 이름과 가까운 빈 시각이 뜬다 · 칸에 캘린더 상태 · [되돌리기] 와 ⌘Z 로 구글에서도 빠진다 · 목록으로 끌어내리면 시각이 빠진다
 // ④-2 칸 메뉴(길이 · 내일로 · 캘린더에서 열기 · 시간 빼기) · 못 넣음 → [다시 넣기] · 로그인 풀림 → [다시 잇기] · 여섯 개가 사라지면 묻기 · 구글에서 옮긴 것 되돌리기
-// ⑤ 습관: 한 줄로 더하고 누르면 채워지고 되돌리기가 된다 · 25분 시작 → 그 폴더로 가고 «오늘» 에 남은 시간
+// ⑤ 습관: 첫 습관을 한 줄로 더하고 «오늘» 에서 누르면 채워지고 되돌리기가 된다(자세한 것은 habits.mjs) · 집중 시작 → 그 폴더로 가고 «오늘» 에서도 맨 위 줄에 남은 시간
 // ⑥ 폰 390: 홈의 «오늘» 칸 → 화면 · 시작 단추 없음 · 누를 것 44px · 가로로 안 넘친다 · 아래 알약이 탭 막대에 안 가린다 · 아래 시트 · 끊긴 사이 적은 것이 이어지면 한 번만 간다
 // 고치기 전 판(main 0c59db5)에는 /api/today · 화면이 없어 모두 빨갛다. `npm run qa` 끝에서 돈다. 실패면 exit 1.
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
@@ -151,20 +151,19 @@ await step('제안과 폴더', async () => {
   check('제안과 폴더', { put, went, done, ok: !!put && !!went && !!done })
 })
 await step('습관', async () => {
-  await mac.click('.td-sec .btn:has-text("습관 더하기")'); await mac.fill('.td-add.hb input', '읽기 25분'); await mac.press('.td-add.hb input', 'Enter')
-  await mac.locator('.hab', { hasText: '읽기' }).click(); const full = await until(async () => /25\/25분/.test((await txt(mac, '.hab')).join())); await shot(mac, '04_맥-습관')
-  await mac.click('.toast button:has-text("되돌리기")'); const back = await until(async () => /0\/25분/.test((await txt(mac, '.hab')).join()))
-  // 폴더를 이어 두면 집중한 분이 더해진다
-  const f = join(root, '.folderbot/habits.md'); writeFileSync(f, readFileSync(f, 'utf8').replace(/- 읽기: 25분$/m, '- 읽기: 25분 · 폴더 강의_노션입문'))
-  await mac.click('.td-sec .btn:has-text("파일 열기")'); const file = await until(async () => /읽기: 25분/.test((await txt(mac, '.docwrap')).join())); await shot(mac, '08_맥-습관-파일'); await mac.click('.td-nav')
+  // 자세한 것은 test/habits.mjs — 여기는 비어 있던 볼트에서 첫 습관을 더하고 «오늘» 에서 누르는 길
+  await mac.click('.hb-td .btn:has-text("습관 더하기")'); await mac.click('.pl-empty .btn:has-text("첫 습관 적기")'); await mac.fill('.hb-add input', '읽기 25분'); await mac.press('.hb-add input', 'Enter'); await mac.waitForSelector('.hb-det h3'); await mac.click('.td-h .seg button:has-text("오늘")')
+  const h = mac.locator('.hb-tr', { hasText: '읽기' }); await h.locator('.nm').click(); const full = await until(async () => (await mac.$$('.hb-tr.fin')).length === 1); await shot(mac, '04_맥-습관')
+  await mac.click('.toast button:has-text("되돌리기")'); const back = await until(async () => !(await mac.$('.hb-tr.fin')))
+  await mac.click('.hb-td .go'); await mac.click('.hb-lnk:has-text("습관을 적은 파일 보기")'); const file = await until(async () => /읽기: 25분/.test((await txt(mac, '.docwrap')).join())); await shot(mac, '08_맥-습관-파일'); await mac.click('.td-nav')
   check('습관', { full, back, file, ok: !!full && !!back && !!file })
 })
 await step('집중', async () => {
-  await mac.locator('.td-now button.t').waitFor(); const t = (await txt(mac, '.td-now .t')).join(); await mac.click('.td-now .btn.primary')
-  const chat = await until(() => mac.evaluate(() => !!document.querySelector('.col.chat > .fband'))); await mac.click('.td-nav')
-  const clk = await until(async () => /^2[45]:\d\d$/.test((await txt(mac, '.td-now .clk')).join())); await shot(mac, '05_맥-집중-중')
-  await mac.click('.td-now .btn:has-text("멈추기")'); await mac.click('.fpick [data-choice=stop]'); await until(async () => !(await mac.$('.fpick')))
-  const idle = await until(async () => !!(await mac.$('.td-now[data-now=idle]')))
+  await mac.click('.td-h .seg button:has-text("오늘")'); await mac.locator('.td-now button.t').waitFor(); const t = (await txt(mac, '.td-now .t')).join(); await mac.click('.td-now .btn.primary')
+  const chat = await until(() => mac.evaluate(() => !!document.querySelector('.fo-bar') && !!document.querySelector('.composer') && !document.querySelector('.col.today'))); await mac.click('.td-nav')
+  const clk = await until(async () => /^2[45]:\d\d$/.test((await txt(mac, '.fo-bar .ck')).join())); await shot(mac, '05_맥-집중-중')
+  await mac.click('.fo-bar .btn:has-text("마치기")'); await mac.click('.fo-end [data-choice=stop]'); await until(async () => !(await mac.$('.fo-end')))
+  const idle = await until(async () => !(await mac.$('.fo-bar')) && !!(await mac.$('.td-now[data-now=idle]')))
   await mac.click('.brow:has-text("강의")'); const left = await until(async () => !!(await mac.$('.composer')) && !(await mac.$('.col.today')))
   await mac.keyboard.press('Meta+BracketLeft'); const back = await until(async () => !!(await mac.$('.col.today')))
   check('집중', { t, chat, clk, idle, left, back, ok: !!chat && !!clk && !!idle && !!left && !!back })

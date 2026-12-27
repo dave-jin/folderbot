@@ -2659,47 +2659,91 @@ body:has(.app.kb) .tfull .tf-bar { padding-bottom:6px }   /* 키보드가 떠 �
 @container cbar (max-width: 380px) { .clipg.cg-bar .clg-ic, .clipg.cg-bar .clg-x { display:none } .cbar > .clipg.cg-bar { margin-left:2px } .clipg.cg-bar .clg-use { padding:0 8px } }
 .app.phone .cright .clipg.cg-bar { height:36px; border-radius:999px } .app.phone .cright .clipg.cg-bar .clg-use { padding:0 13px 0 11px; font-size:14px }
 
-/* FT · 집중 타이머 1판 (2026-12-18 Dave 카드 «집중 타이머 시작» · 목업 `03_디자인/2026-12-17_오늘-화면-목업`).
-   채팅 위 띠 — 데스크톱은 머리줄 · 세션 줄 아래에 절대 위치로 붙고 높이를 `--fband` 로 알린다(본문 · 돌아가기 칩 · 고정 질문이 같이 내려간다).
-   폰은 머리줄 아래 흐름 안에 선다(폰 채팅은 머리줄도 흐름 안이다). 레일 · 폰 홈 띠(`.rail`)는 목록 위 카드다. */
-.col.chat.has-fband { --fband:46px } .app.phone .col.chat.has-fband { --fband:52px }
-.fband { display:flex; flex-direction:column; justify-content:center; gap:4px; min-width:0; background:var(--bg) }
-.col.chat > .fband { position:absolute; left:0; right:0; top:calc(var(--hh) + var(--sstrip, 0px)); height:46px; z-index:4; padding:0 16px; border-bottom:1px solid var(--hair) }
-.app.phone .col.chat > .fband { position:relative; top:auto; height:52px; flex:none; padding:0 12px }
-.fband .fb-row { display:flex; align-items:center; gap:10px; min-width:0 }
-.fband .fb-clock { flex:none; font-size:15px; font-weight:600; color:var(--run); font-variant-numeric:tabular-nums }
-.fband.k-rest .fb-clock { color:var(--hold) }
-.fband .fb-t { flex:0 1 auto; min-width:0; display:flex; align-items:baseline; gap:8px; overflow:hidden; text-align:left; color:var(--w); cursor:default }
-.fband .fb-t:not(:disabled) { cursor:pointer } .fband .fb-t:not(:disabled):hover .fb-n { text-decoration:underline }
-.fband .fb-l { flex:none; font-size:12px; color:var(--t2) }
-.fband .fb-n { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px }
-.fband .fb-n small { color:var(--t3); font-size:12px }
-.fband .fb-row .btn { flex:none; margin-left:auto; white-space:nowrap }
-.fband .fb-bar { height:2px; border-radius:2px; background:var(--line2); overflow:hidden }
-.fband .fb-bar i { display:block; height:100%; background:var(--run); transition:width var(--t-mid) var(--ease) }
-.fband.k-rest .fb-bar i { background:var(--hold) }
-.fband.rail { margin:8px 8px 0; padding:8px 10px; border:1px solid var(--line2); border-radius:8px; background:var(--box) }
-.fband.rail.ph { margin:10px 0 0; padding:10px 12px }
-.app.phone .fband .fb-clock { font-size:17px } .app.phone .fband .fb-n { font-size:14px } .app.phone .fband .fb-l { font-size:12px }
-.app.phone .fband .fb-row .btn { min-height:44px; padding:0 14px; font-size:14px }
-/* 띠가 있으면 위에 떠 있는 것들도 띠 높이만큼 내려간다 — 한 자리(`--fband`)에서만 센다 */
-.col.chat.has-fband .chat-body { padding-top:calc(var(--hh) + var(--sstrip, 0px) + var(--topchip, 0px) + var(--fband) + 22px) }
-.col.chat.has-fband .retorch { top:calc(var(--hh) + var(--sstrip, 0px) + var(--fband) + 6px) }
-.col.chat.has-fband .pinq { top:calc(var(--hh) + var(--sstrip, 0px) + var(--topchip, 0px) + var(--fband) + 10px) }
-/* 폰은 띠가 흐름 안이라 본문 위 여백은 그대로다(띠 아래에서 스크롤이 시작한다) */
-.app.phone .col.chat.has-fband .chat-body { padding-top:12px } .app.phone .col.chat.has-fband.has-topchip .chat-body { padding-top:56px }
-.app.phone .col.chat.has-fband .orchbar, .app.phone .col.chat.has-fband .retorch { top:calc(var(--sat) + 44px + var(--fband) + 6px) }
-.app.phone .col.chat.has-fband.has-topchip .pinq { top:calc(var(--sat) + 44px + var(--fband) + 50px) }
-/* 끝낼 때 고르기 — 단추 셋을 세로로. 첫 것(끝남)만 흰 단추 */
-.fpick .fp-c { display:flex; flex-direction:column; gap:8px }
-.fpick .fp-ch { justify-content:flex-start; gap:10px; height:auto; min-height:44px; padding:10px 14px; text-align:left }
-.fpick .fp-ch b { font-size:13px; color:inherit } .fpick .fp-ch small { font-size:12px; color:inherit; opacity:.75; font-weight:400 }   /* 전역 b 색(흰색)을 받으면 흰 단추 위 «끝남» 이 안 보인다 — 단추 글자색을 따른다 */
-.fpick .fp-note { margin:12px 0 0; font-size:12px; color:var(--t2) }
-/* 폰 — 아래에서 내용 높이만큼(확인 창 .modal.conf 와 같은 방식). 화면을 꽉 채우면 고르기 셋 밑이 텅 빈다(12/18 첫 캡처) */
-@media (max-width: 767px) { .modal.fpick { top:auto; height:auto; max-height:calc(100% - var(--sat) - var(--sab) - 16px) } .fpick .fp-ch b { font-size:15px } .fpick .fp-ch small, .fpick .fp-note { font-size:14px } }
-/* 할 일 줄의 [25분] — 도구 칸 맨 앞 */
-/* [25분] 은 다른 도구처럼 아이콘 하나(22px) — 글자를 달면 겹쳐 뜨는 칸이 줄 가운데까지 밀려 나와 줄을 두 번 눌러 펼칠 때 집중이 시작된다(12/18 smoke 실측) */
-.todo .tools .fgo { color:var(--t2) }
+/* FM · 포커스 모드 (2026-12-27 Dave «핵심은 지금 내가 무엇에 집중하고 있는지 명확하게 알려주는 거야» · 승인 시안 `03_디자인/2026-12-27_습관-포커스-시안`).
+   맨 위 한 줄은 어느 화면에서나 같은 자리다. 줄이 서면 그 아래가 통째로 내려간다 — 칸마다 따로 세지 않는다. 집중은 주황, 쉬기는 파랑. 새 이름은 모두 `fo-` 안에 둔다. */
+.app { --fo-h:0px } .app.has-fbar { --fo-h:48px } .app.phone.has-fbar { --fo-h:60px }
+.fo-bar { --c:var(--run); position:relative; flex:none; display:flex; align-items:center; gap:10px; height:48px; min-width:0; padding:0 12px 0 16px; font-size:13px; color:var(--w); background:color-mix(in srgb, var(--c) 13%, var(--bg)) } .fo-bar.k-rest { --c:var(--hold) }
+.fo-bar .pt { flex:none; width:8px; height:8px; border-radius:50%; background:var(--c) } .fo-bar .pt.bt { animation:fo-bt var(--t-fast) var(--ease) } @keyframes fo-bt { from { transform:scale(1.5) } }
+.fo-bar .l { flex:none; color:var(--t2) } .fo-bar .ti { flex:0 1 auto; min-width:0; font-size:15px; font-weight:600; color:var(--w); text-align:left } .fo-bar button.ti:hover { text-decoration:underline; text-underline-offset:3px }
+.fo-bar .fo { flex:0 100 auto; min-width:0; font-size:12px; color:var(--t2) } .fo-bar .sp { flex:1 } .fo-bar .vis { flex:none; display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--t2) }
+.fo-bar .ck { flex:none; min-width:52px; text-align:right; font-size:17px; font-weight:600; color:var(--c) } .fo-bar .btn { flex:none; border-color:color-mix(in srgb, var(--c) 40%, var(--line2)) } .fo-bar .btn.primary { border-color:var(--w) } .fo-bar .btn.ghost { border-color:transparent; color:var(--t2) } .fo-bar .ib { color:var(--t2) }
+.fo-bar .pg { position:absolute; left:0; right:0; bottom:0; height:2px; background:var(--line2) } .fo-bar .pg i { display:block; height:100%; background:var(--c) }
+.app.has-fbar > .offline { top:calc(8px + var(--sat) + var(--fo-h)) }
+/* 맥 — 줄이 창 단추 자리를 맡는다. 그 아래 칸들은 비워 둘 까닭이 없다 */
+.app.desktop .fo-bar { padding-left:84px; -webkit-app-region:drag } .app.desktop .fo-bar button { -webkit-app-region:no-drag }
+.app.desktop.has-fbar .col.side.left .hdr { padding-left:14px } .app.desktop.has-fbar .strip.left, .app.desktop.has-fbar .cols.ord > .strip { padding-top:10px }
+.app.desktop.has-fbar .cols.ord[data-lit] > .rpwrap .hdr, .app.desktop.has-fbar .cols.ord[data-lit] > .docwrap .hdr, .app.desktop.has-fbar .cols.ord[data-lit] > .col:not(.side) > .hdr, .app.desktop.has-fbar .cols.ord[data-lit2] > .rpwrap .hdr, .app.desktop.has-fbar .cols.ord[data-lit2] > .docwrap .hdr, .app.desktop.has-fbar .cols.ord[data-lit2] > .col:not(.side) > .hdr, .app.desktop.has-fbar .cols.ord[data-lit2=f] > .col.side.left .hdr { padding-left:14px !important }
+/* 폰 — 줄이 위쪽 안전영역을 먹고, 그 아래 화면은 0 에서 시작한다. 화면 위에 뜨는 창만 원래 값을 쓴다 */
+.app.phone { --sat-w:var(--sat) } .app.phone.has-fbar .cols { --sat:0px } .app.phone.has-fbar .cols :is(.modal, .tsheet, .ev-find, .pk, .tfull) { --sat:var(--sat-w) }
+.app.phone .fo-bar { height:calc(60px + var(--sat)); padding:calc(var(--sat) + 8px) 10px 10px 16px; font-size:14px } .app.phone .fo-bar .tx { flex:1; min-width:0; min-height:44px; display:flex; flex-direction:column; justify-content:center; text-align:left; line-height:20px } .app.phone .fo-bar .ti { font-size:16px } .app.phone .fo-bar .l { font-size:14px } .app.phone .fo-bar .btn { min-height:44px; padding:0 14px; font-size:14px; border-radius:8px } .app.phone .fo-bar .ib { width:44px; height:44px }
+/* 왼쪽 목록 — 집중하는 폴더만 또렷하다. 손을 올리거나 보고 있는 폴더도 또렷하다 */
+.fo-left { flex:none; margin-left:auto; font-size:12px; font-weight:600; color:var(--run) }
+.app.focusing:not(.phone) .brow:not(.on):not(.fhome):not(:hover) { opacity:.42 } .app.focusing:not(.phone) .strip.left .bot:not(.on):not(.fhome):not(:hover) .fb { opacity:.42 }
+.num { font-variant-numeric:tabular-nums }
+/* 되묻기 */
+.modal.fo-ask .modal-h { padding:22px 18px 0 28px } .modal.fo-ask .modal-h .t b { font-size:13px; font-weight:400; color:var(--t2) } .modal.fo-ask .modal-b { padding:0 28px 20px; gap:0 }
+.fo-ask h3 { margin:2px 0 6px; font-size:22px; line-height:30px; font-weight:600; color:var(--w); overflow-wrap:anywhere } .fo-ask .q { font-size:15px; font-weight:600; color:var(--run) } .fo-ask .btn.primary { flex:none; width:100%; min-height:44px; margin-top:20px; justify-content:center; font-size:15px }
+.fo-ask .o { display:grid; gap:2px; margin:10px -10px 0 } .fo-ask .o button { display:flex; align-items:center; gap:10px; min-height:40px; padding:0 10px; border-radius:6px; color:var(--w); text-align:left; white-space:nowrap } .fo-ask .o button:hover, .fo-ask .o button:focus-visible { background:var(--sel) } .fo-ask .o small { margin-left:auto; min-width:0; font-size:12px; color:var(--t3) } .fo-ask .o .ico { flex:none; color:var(--t2) }
+.fo-ask .ln { display:flex; gap:8px; margin-top:12px } .fo-ask .ln .sin { flex:1; width:auto; height:36px } .fo-ask .ln .btn { flex:none; min-height:36px }
+/* 끝났을 때 — 하던 일을 막지 않게 오른쪽 위에 선다. 폰은 아래 시트 */
+.fo-end { position:fixed; right:14px; top:calc(var(--fo-h) + 10px); z-index:var(--z-modal); width:380px; max-width:calc(100% - 28px); padding:18px; border:1px solid var(--line2); border-radius:12px; background:var(--sb); box-shadow:var(--sh-3) } .fo-end .h { display:flex; align-items:center; gap:8px } .fo-end .h b { flex:1; font-size:17px; line-height:24px; font-weight:600; color:var(--w) } .fo-end > p { margin:0 0 14px; color:var(--t2); overflow-wrap:anywhere }
+:is(.fo-end, .fo-endp) .o { display:grid; grid-template-columns:repeat(3, 1fr); gap:6px } :is(.fo-end, .fo-endp) .o .btn { min-height:36px; justify-content:center } :is(.fo-end, .fo-endp) .sin { width:100%; height:36px; margin:10px 0 0 } .fo-end > .btn { margin:6px 0 0 -10px }
+:is(.fo-end, .fo-endp) .nw { display:grid; margin-top:14px; padding-top:10px; border-top:1px solid var(--line) } :is(.fo-end, .fo-endp) .nw > small { margin-bottom:4px } :is(.fo-end, .fo-endp) .nw button { display:flex; align-items:center; gap:8px; min-height:28px; min-width:0; color:var(--w); text-align:left } :is(.fo-end, .fo-endp) .nw button span { flex:0 1 auto; min-width:0 } :is(.fo-end, .fo-endp) .nw small { flex:0 100 auto; min-width:0; font-size:12px; color:var(--t3) } :is(.fo-end, .fo-endp) .nw button:hover span { text-decoration:underline; text-underline-offset:3px }
+/* 시작 창 · 설정 창 */
+.modal.fo-start .modal-b, .modal.fo-set .modal-b { padding:0 18px 16px } .fo-start .fl { display:block; margin-top:14px; font-size:12px; color:var(--t2) } .fo-start .fl:first-child { margin-top:0 } .fo-start .fl > :is(.sin, .ssel) { display:block; width:100%; max-width:none; margin-top:6px } .fo-start .sin.big { height:44px; font-size:15px } .fo-start .rw { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-top:6px } .fo-start .mm { margin:8px 0 0; font-size:13px; color:var(--t2) }
+.fo-stp { display:inline-flex; align-items:center; height:32px; border:1px solid var(--line2); border-radius:6px; color:var(--w); font-size:13px } .fo-stp > span { min-width:44px; text-align:center; white-space:nowrap } .fo-stp button { display:inline-flex; align-items:center; justify-content:center; width:28px; height:100%; color:var(--t2); font-size:15px } .fo-stp button:hover:not(:disabled) { color:var(--w) } .fo-stp button:disabled { opacity:.35 }
+:is(.fo-start, .fo-set) input[type=range] { width:120px; accent-color:var(--w) } .fo-pc { min-width:34px; font-size:12px; color:var(--t2) }
+.fo-set .modal-b > * { flex:none } .fo-set .setr { align-items:center; min-height:44px; padding:7px 0 } .fo-set .setr .c { padding:0; max-width:none; flex-wrap:wrap; justify-content:flex-end } .fo-set .sgrp { margin-top:18px } .fo-set .sgrp:first-child { margin-top:0 }
+@media (prefers-reduced-motion: reduce) { .fo-bar .pt.bt { animation:none } }
+@media (max-width: 767px) {
+  .modal:is(.fo-ask, .fo-endp, .fo-start) { top:auto; height:auto; max-height:calc(100% - var(--sat) - var(--sab) - 16px) } .modal.fo-endp .modal-b { padding:0 18px 18px } .fo-endp .modal-h .t b { font-size:22px; line-height:30px } .fo-endp .modal-h .t small { font-size:14px; color:var(--t2) }
+  .fo-endp .o { grid-template-columns:1fr; gap:8px } .fo-endp .o .btn { min-height:48px; font-size:16px } .fo-endp .sin { height:48px; margin-top:14px; font-size:16px } .fo-endp .nw button { min-height:44px; font-size:15px } .fo-endp .nw small { font-size:14px }
+  .fo-set .setr { align-items:stretch } .fo-set .setr .c { justify-content:flex-start } .fo-stp { height:44px; font-size:15px } .fo-stp button { width:44px } :is(.fo-set, .fo-start) .ssel { height:44px; font-size:16px } :is(.fo-set, .fo-start) .btn.sm { min-height:44px; padding:0 14px; font-size:14px } .fo-set .setr .tx .t { font-size:15px } .fo-set .setr .tx .d { font-size:14px }
+}
+/* 할 일 줄의 집중 — 다른 도구처럼 아이콘 하나(22px). 글자를 달면 겹쳐 뜨는 칸이 줄 가운데까지 밀려 나와 줄을 두 번 눌러 펼칠 때 집중이 시작된다(12/18 smoke 실측) */
+.todo .tools .fgo { color:var(--t2) } .hdr .acts [data-focus-new] { margin-right:4px }
+
+/* HB · 습관 (2026-12-27 Dave «습관 관리를 클릭하면 세부적으로 … 달성률 같은 것들도 확인할 수 있어야 해» · 승인 시안 `03_디자인/2026-12-27_습관-포커스-시안`).
+   한 날은 채운 동그라미, 작게 한 날은 반쪽, 아직인 오늘은 빈 테두리, 쉬는 날은 빈자리. 안 한 날에 빨강을 쓰지 않는다. 새 이름은 모두 `hb-` 안에 둔다. */
+:is(.fo-bar, .fo-ask, .fo-end, .fo-endp, .hb-list, .hb-td, .hb-det) .el { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.hb-list { container-type:inline-size } .hb-list .pl-sc { padding-bottom:40px }
+.hb-row { display:grid; grid-template-columns:minmax(0,1fr) repeat(7,38px) 104px 34px; align-items:center; min-height:46px; margin:0 -8px; padding:0 8px; border-radius:6px; cursor:pointer } .hb-row:not(.hd):hover { background:var(--hover) } .hb-row.on, .hb-row.on:hover { background:var(--sel) }
+.hb-row.hd { position:sticky; top:0; z-index:1; min-height:32px; border-radius:0; background:var(--bg); font-size:12px; color:var(--t3); text-align:center; cursor:default } .hb-row.hd .td { font-weight:600; color:var(--w) }
+.hb-row .nn { display:block; min-width:0; padding:4px 8px 4px 0; text-align:left } .hb-row .nn b { display:block; font-size:13px; line-height:18px; font-weight:500; color:var(--w) } .hb-row .nn small { display:block; font-size:12px; line-height:16px; color:var(--t3) }
+.hb-row .wk { padding-right:8px; font-size:12px; color:var(--t2); text-align:right; white-space:nowrap } .hb-row .ib { color:var(--t2) }
+.hb-dc { width:100%; height:38px; display:flex; align-items:center; justify-content:center } .hb-dc i { width:4px; height:4px; border-radius:50%; background:var(--t3); opacity:.6; transition:transform var(--t-fast) var(--ease) } .hb-dc:not(:disabled):hover i { transform:scale(1.15) }
+.hb-dc:is(.d, .s, .n) i { width:18px; height:18px; opacity:1 } .hb-dc.d i { background:var(--w) } .hb-dc.s i { background:linear-gradient(90deg, var(--w) 50%, transparent 50%); box-shadow:inset 0 0 0 1.5px var(--w) } .hb-dc.n i { background:transparent; box-shadow:inset 0 0 0 1.5px var(--t3) } .hb-dc.p i { width:10px; height:10px; background:var(--t2); opacity:1 } .hb-dc.x i { visibility:hidden } .hb-dc:disabled { cursor:default }
+.hb-wb { display:block; grid-column:2 / 9; margin:0 10px; height:6px; border-radius:999px; background:var(--line2); overflow:hidden } .hb-wb i { display:block; height:100%; border-radius:999px; background:var(--w) }
+.hb-sq { grid-column:2 / 9; display:grid; grid-template-columns:repeat(28, minmax(0,1fr)); gap:2px; padding:0 6px } .hb-sq i { height:14px; border-radius:2px; background:var(--line2) } .hb-sq i.d { background:var(--w) } .hb-sq i.s { background:linear-gradient(135deg, var(--w) 50%, var(--line2) 50%) } .hb-sq i.x { opacity:.35 }
+.hb-gr { display:flex; align-items:center; gap:8px; min-height:30px; margin-top:14px } .hb-gr b { font-size:13px; font-weight:600; color:var(--w) } .hb-row.hd + section > .hb-gr { margin-top:4px } .hb-gr .sp, .hb-td .sp, .hb-gp .sp { flex:1 }
+.hb-fd { display:flex; align-items:center; gap:8px; width:100%; min-height:36px; margin-top:10px; border-bottom:1px solid var(--line); font-size:12px; color:var(--t2); text-align:left } .hb-fd b { flex:none; font-weight:600; color:var(--w) } .hb-fd .ico { flex:none }
+.hb-tip { margin-top:20px; padding:14px 16px; border:1px solid var(--line2); border-radius:8px } .hb-tip b { font-weight:600; color:var(--w) } .hb-tip p { margin:2px 0 10px; font-size:13px; color:var(--t2) } .hb-tip .a { display:flex; flex-wrap:wrap; gap:8px }
+.hb-add { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-bottom:8px; padding:8px 8px 8px 12px; border:1px solid var(--line2); border-radius:8px } .hb-add input { flex:1; min-width:180px; height:28px; border:0; outline:0; background:transparent; font:inherit; color:var(--w) } .hb-add:focus-within { border-color:var(--t3) } .hb-add .chips { display:flex; flex-wrap:wrap; gap:4px }
+.hb-chp { display:inline-flex; align-items:center; gap:4px; min-height:24px; padding:0 8px; border-radius:4px; background:var(--sel); font-size:12px; color:var(--w); white-space:nowrap } .hb-chp .ico { color:var(--t3) }
+.hb-lnk { display:block; min-height:32px; font-size:12px; color:var(--t2); text-align:left } .hb-lnk:hover { color:var(--w) } .hb-list .hb-lnk { margin-top:12px }
+/* 상세 */
+.hb-det .h { padding-top:16px } .hb-det h3 { margin:0; font-size:17px; line-height:24px; font-weight:600; color:var(--w); overflow-wrap:anywhere } .hb-det .h p { margin:0; color:var(--t2) } .hb-det .acts { display:flex; flex-wrap:wrap; gap:8px; margin-top:14px }
+.hb-stp { display:grid; gap:2px; margin-top:12px } .hb-stp label { display:flex; align-items:center; gap:10px; min-height:30px; color:var(--w); cursor:pointer }
+.hb-det .big { margin-top:18px; font-size:22px; line-height:30px; font-weight:600; color:var(--w) } .hb-p { margin:0; font-size:13px; line-height:20px; color:var(--t2) }
+.hb-hm { display:grid; grid-template-rows:repeat(7, 14px); grid-auto-flow:column; grid-auto-columns:14px; gap:4px; margin:14px 0 6px } .hb-hm span { width:14px; font-size:11px; line-height:14px; color:var(--t3) } .hb-hm button { width:14px; height:14px; border-radius:2px; background:var(--line2) } .hb-hm button:hover { outline:1px solid var(--t2); outline-offset:1px }
+.hb-hm button.d { background:var(--w) } .hb-hm button.s { background:linear-gradient(135deg, var(--w) 50%, var(--line2) 50%) } .hb-hm button.p { background:var(--t3) } .hb-hm button.x { opacity:.3; cursor:default } .hb-hm button.n { background:transparent; box-shadow:inset 0 0 0 1.5px var(--t3) }
+.hb-hl { display:flex; margin:0 0 10px 18px; font-size:11px; color:var(--t3) } .hb-hl span { width:72px }
+.hb-det .set { margin-top:16px; padding-top:6px; border-top:1px solid var(--line) } .hb-sr { display:flex; align-items:flex-start; gap:10px; min-height:42px } .hb-sr .k { flex:none; width:74px; line-height:42px; color:var(--t2) } .hb-sr .v { flex:1; min-width:0; min-height:42px; display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:5px 0 } .hb-sr small { font-size:12px; color:var(--t3) }
+.hb-det .sin { flex:1; width:auto; min-width:120px; height:32px } .hb-det .sin:is([type=date], .add) { flex:none; width:132px } .hb-det .ssel { height:32px } .hb-det .dy { display:inline-flex; gap:2px } .hb-det .dy button { display:inline-flex; align-items:center; justify-content:center; width:28px; height:28px; border-radius:50%; font-size:12px; color:var(--t3) } .hb-det .dy button[aria-pressed=true] { background:var(--line2); font-weight:600; color:var(--w) }
+.hb-det .hb-nt { margin:0 0 8px; font-size:12px; line-height:18px; color:var(--t3) } .hb-det .end { display:flex; gap:8px; margin-top:12px }
+/* 오늘 화면 */
+.hb-ck { flex:none; display:inline-flex; align-items:center; justify-content:center; width:24px; height:32px; margin:0 -4px } .hb-ck > span { display:inline-flex; align-items:center; justify-content:center; width:16px; height:16px; border-radius:4px; box-shadow:inset 0 0 0 1.4px var(--t3); color:var(--t2) } .hb-ck > .on { background:var(--w); box-shadow:none; color:var(--onAccent) } .hb-ck > .sm { background:linear-gradient(90deg, var(--w) 50%, transparent 50%); box-shadow:inset 0 0 0 1.4px var(--w) }
+.hb-td .go { display:inline-flex; align-items:center; gap:6px; min-height:26px } .hb-tr { display:flex; align-items:center; gap:10px; min-height:36px; min-width:0 } .hb-tr .nm { flex:1; min-width:0; min-height:32px; color:var(--w); text-align:left } .hb-tr.fin .nm { color:var(--t3) } .hb-tr .rt { flex:none; font-size:12px; color:var(--t2) } .hb-tr .btn { flex:none }
+.hb-gp { margin-top:6px; padding:4px 12px; border:1px solid var(--line2); border-radius:8px } .hb-gp + .hb-tr { margin-top:4px } .hb-gp .hh { display:flex; align-items:center; gap:8px; min-height:36px; font-size:12px; color:var(--t2) } .hb-gp .hh b { font-weight:600; color:var(--w) }
+@container (max-width: 600px) { .hb-row { grid-template-columns:minmax(0,1fr) repeat(7,28px) 74px 28px } .hb-dc:is(.d, .s, .n) i { width:16px; height:16px } .hb-row .wk { padding-right:4px } }
+@media (max-width: 767px) {
+  .hb-list { container-type:normal } .hb-pr { padding:4px 0; border-bottom:1px solid var(--line) } .hb-pr .t1 { display:flex; align-items:center; gap:12px; min-height:44px } .hb-pr .nm { flex:1; min-width:0; min-height:44px; font-size:16px; color:var(--w); text-align:left } .hb-pr .k { flex:none; font-size:14px; color:var(--t2) }
+  .hb-pr .wk7 { display:grid; grid-template-columns:repeat(7, minmax(0,1fr)); margin:-6px 0 0 34px } .hb-pr .hb-dc { height:44px } .hb-pr .hb-wb { margin:6px 0 14px 34px } .hb-pr.wh { position:sticky; top:0; z-index:1; background:var(--bg) } .hb-pr.wh .wk7 { margin-top:0; font-size:14px; line-height:24px; color:var(--t3); text-align:center } .hb-pr.wh .td { font-weight:600; color:var(--w) }
+  .hb-ck { width:44px; height:44px; margin:0 -11px } .hb-ck > span { width:22px; height:22px } .hb-gr { min-height:44px; margin-top:6px } .hb-gr b { font-size:14px } .hb-list .btn.sm, .hb-gp .btn.sm { min-height:44px; padding:0 14px; font-size:14px } .hb-fd { min-height:48px; font-size:14px } .hb-tip b { font-size:15px } .hb-tip p { font-size:14px } .hb-add { padding:10px 12px } .hb-add input { flex-basis:100%; height:44px; font-size:16px } .hb-chp { min-height:28px; font-size:14px } .hb-lnk { min-height:44px; font-size:14px }
+  .modal.hb-sheet { top:auto; height:auto; max-height:calc(100% - var(--sat) - 24px) } .modal.hb-sheet .modal-b { padding:0 18px 20px } .hb-det .acts { margin-top:4px } .hb-det .acts .btn { flex:1; min-height:48px; justify-content:center; font-size:16px } .hb-det .big { margin-top:14px } .hb-p { font-size:14px } .hb-hm { grid-template-rows:repeat(7, 18px); grid-auto-columns:minmax(0, 18px); gap:5px } .hb-hm button { width:100%; height:18px } .hb-hm span { line-height:18px } .hb-hl { margin-left:23px } .hb-hl span { width:92px }
+  .hb-stp label { min-height:44px; font-size:16px } .hb-sr { min-height:52px; font-size:16px } .hb-sr .k { width:84px; line-height:52px; font-size:15px } .hb-sr .v { min-height:52px; padding:4px 0 } .hb-sr small { font-size:14px } .hb-det :is(.sin, .ssel) { height:44px; font-size:16px } .hb-det .sin:is([type=date], .add) { width:160px } .hb-det .seg button { min-height:40px; padding:0 12px; font-size:14px } .hb-det .dy { flex:1; gap:0 } .hb-det .dy button { flex:1; width:auto; height:44px; border-radius:8px; font-size:14px } .hb-det .hb-chp, .hb-det .btn.sm { min-height:44px; padding:0 14px; font-size:14px } .hb-det .hb-nt { font-size:14px }
+  .hb-td .go { min-height:44px } .hb-tr { min-height:52px } .hb-tr .nm { min-height:44px; font-size:16px } .hb-tr .rt { font-size:14px } .hb-gp { padding:4px 14px; border-radius:12px } .hb-gp .hh { min-height:48px; font-size:14px }
+}
 
 /* DY · «오늘» (2026-12-21 Dave «나머지도 만들어» · 승인 목업 `03_디자인/2026-12-17_오늘-화면-목업`).
    가운데 두 칸 — 왼쪽 시간표, 오른쪽 지금 할 일과 목록. 칸이 좁으면(660px 아래) 한 줄로: 지금 할 일 → 시간표 → 나머지.
@@ -3083,6 +3127,7 @@ body:has(.mdtools) .tabbar { display:none } body:has(.mdtools) .app.phone { --ta
    설정 › 알림: 종류마다 맥 · 폰 스위치 두 칸(머리글 `.nk-h` 와 폭이 같다). 폰에서도 스위치는 줄 오른쪽에 남는다 */
 .nk-h, .nk-sw { width:58px; flex:none } .nk-h { text-align:center }
 .sgrp:has(.nk-h) { gap:0 } .setr.nk { align-items:center; padding:11px 0 } .setr.nk .c { gap:0; padding:0; max-width:none }
+.nk-lk { color:var(--t2); text-decoration:underline; text-underline-offset:3px } .nk-lk:hover { color:var(--w) }
 .nk-sw { display:flex; align-items:center; justify-content:center; min-height:28px } .nk-sw i { position:relative; width:32px; height:19px; border-radius:999px; background:var(--line2); transition:background var(--t-fast) var(--ease) } .nk-sw i::after { content:''; position:absolute; left:2px; top:2px; width:15px; height:15px; border-radius:50%; background:var(--t2); transition:translate var(--t-fast) var(--ease) }
 .nk-sw[aria-checked=true] i { background:var(--done) } .nk-sw[aria-checked=true] i::after { translate:13px 0; background:#fff }
 .nk-dup { padding:14px 16px; border:1px solid var(--line2); border-radius:8px; background:var(--box); font-size:13px; color:var(--t2) } .nk-dup b { color:var(--w); font-weight:600 } .nk-dup p { margin:2px 0 10px; line-height:1.6 } .nk-dup .a { display:flex; gap:8px; flex-wrap:wrap }

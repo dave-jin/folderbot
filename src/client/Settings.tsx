@@ -1,9 +1,10 @@
 import type { NotifyKind } from '../core/types'
+import { openFocusSet } from './Focus'
 import { PREFS_DEFAULT, readPrefs, type NotifyPrefs, type Where } from '../core/alarms'
 import { COL_DEFAULT, COL_NAME, colKeys, stepCol } from '../core/columns'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useEsc } from './esc'
-import { ModalX } from './Modal'
+import { ModalX, Sw } from './Modal'
 import type { HarnessItem, HarnessRow, PermissionMode } from '../core/types'
 import { AGENT_EFFORTS, CODEX_SANDBOX, DEFAULT_EFFORT, DEFAULT_MODEL, PROVIDER_LABEL, type Provider } from '../core/agents'
 import { copySay } from './clip'
@@ -193,7 +194,8 @@ export const INDEX: { sec: SecId; t: string; d: string }[] = [
   { sec: 'notify', t: '봇 일 끝남', d: '알림 완료 맥 폰' },
   { sec: 'notify', t: '루틴 결과', d: '알림 자동화 맥 폰' },
   { sec: 'notify', t: '봇이 남긴 할 일', d: '알림 제안 맥 폰' },
-  { sec: 'notify', t: '집중 타이머', d: '알림 25분 뽀모도로 맥 폰' },
+  { sec: 'notify', t: '포커스 모드', d: '알림 집중 끝남 뽀모도로 타이머 째깍 소리 되묻기 맥 폰' },
+  { sec: 'notify', t: '습관', d: '알림 시각 맥 폰' },
   { sec: 'notify', t: '조용한 시간', d: '알림 밤 방해 금지' },
   { sec: 'notify', t: '조용한 시간에도 일정과 할 일은 울리기', d: '알림 밤 새벽' },
   { sec: 'notify', t: '이 기기 푸시', d: '알림 폰 푸시 켜기' },
@@ -666,7 +668,6 @@ function TodoPane() {
 
 /** 알림 — 이 기기의 푸시와, 모든 기기에 같이 적용되는 조용한 시간. 조용한 시간은 종전엔 글자만 있고 고칠 길이 없었다(2026-09-17) */
 /** 켜고 끄기 — 초록이 켜진 것이다(승인 시안 01 · 02) */
-const Sw = ({ on, label, flip }: { on: boolean; label: string; flip: () => void }) => <button type="button" className="nk-sw" role="switch" aria-checked={on} aria-label={label} onClick={flip}><i /></button>
 function NotifyPane() {
   const { s, refresh, dispatch } = useStore()
   const [pushOn, setPushOn] = useState<PushWhy | null>(null)
@@ -693,7 +694,8 @@ function NotifyPane() {
     <Row t="봇 일 끝남" cls="nk">{two('done', '봇 일 끝남')}</Row>
     <Row t="루틴 결과" cls="nk">{two('routine', '루틴 결과')}</Row>
     <Row t="봇이 남긴 할 일" cls="nk">{two('todo', '봇이 남긴 할 일')}</Row>
-    <Row t="집중 타이머" cls="nk" d="25분이 끝났을 때">{two('focus', '집중 타이머')}</Row>
+    <Row t="포커스 모드" cls="nk" d={<>집중과 쉬기가 끝났을 때 · <button className="nk-lk" onClick={openFocusSet}>시간과 소리 정하기</button></>}>{two('focus', '포커스 모드')}</Row>
+    <Row t="습관" cls="nk" d="습관마다 정한 시각에">{two('habit', '습관')}</Row>
     <Group t="일정과 할 일은 언제 울릴까요" />
     <Row t="일정" cls="nkw" d="플래너에 보이는 캘린더만 울려요. 일정마다 상세 창의 종 모양 줄에서 바꿀 수 있어요" at="main">
       <select className="ssel" aria-label="일정 · 언제" value={String(p.event)} onChange={(e) => save({ event: e.target.value === 'cal' ? 'cal' : Number(e.target.value) as 5 | 10 | 30 })}><option value="cal">구글 일정에 정한 대로</option>{[5, 10, 30].map((n) => <option key={n} value={n}>모두 {n}분 전</option>)}</select>

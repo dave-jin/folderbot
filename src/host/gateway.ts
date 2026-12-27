@@ -43,6 +43,9 @@ import { readTokenEnv } from './wake'
 import { ASK_MAX_OPEN } from './ask'
 import { readOps } from '../core/todoCli'
 import { DayError } from './day'
+import type { DayPut } from './habits'
+import { INBOX_ID } from '../core/day'
+import { keyOfHabit } from '../core/habit'
 import { findText } from './find'
 import { askTimeoutSec } from '../core/askCli'
 import { isoLocal } from '../core/fbmf'
@@ -526,39 +529,73 @@ export class Gateway {
       return json(200, { meta: await preview(u) })
     }
     /**
-     * FT · 집중 타이머 (2026-12-18 Dave 카드 «집중 타이머 시작») — 상태는 호스트 하나가 든다(`host/focusStore.ts`).
-     * act: start(botId·line·title) · stop · pick(choice: done|again|stop) · skiprest. 바뀌면 `focus` 프레임이 모든 화면에 간다.
-     * 🔴 폰은 시작하지 않는다(당근메일 265호 원칙 · 목업 «맥에서 시작하면 여기에 남은 시간이 떠요») — 화면이 말한 tier 로 막는다.
+     * FM · 포커스 모드 (2026-12-27 · FT «집중 타이머» 를 넓혔다) — 상태는 호스트 하나가 든다(`host/focusStore.ts`). 바뀌면 `focus` 프레임이 모든 화면에 간다.
+     * act: start(botId · line · title · len · habit) · pause · resume · stop · skiprest · pick(choice · memo) · more(min) · switch(why) · visit(to · why) · ear(id) · cfg(cfg)
+     * 🔴 폰은 시작하지 않는다(당근메일 265호 원칙) — 화면이 말한 tier 로 막는다.
      */
+    if (p === '/api/focus' && m === 'GET') return json(200, { ...h.focusView(), memo: h.focus.memo(url.searchParams.get('botId') || INBOX_ID, (url.searchParams.get('title') ?? '').trim())?.memo ?? '' })
     if (p === '/api/focus' && m === 'POST') {
-      const b = await body(); const act = String(b.act ?? '')
-      if (act === 'start') {
-        if (b.tier === 'phone') return json(400, { error: '집중은 맥에서 시작해요 — 폰에서는 남은 시간을 보고 멈출 수 있어요' })
-        if (h.focus.get()) return json(409, { error: '이미 집중 중이에요 — 지금 것을 끝내고 시작해 주세요', focus: h.focus.get() })
-        const bot = h.day.place(String(b.botId ?? '')); if (!bot) return json(404, { error: '폴더를 찾지 못했어요' })   // DY · Inbox 의 일도 집중할 수 있다
-        const it = readTodo(bot.abs).find((t) => t.line === Number(b.line))
-        if (!it || it.done || (typeof b.title === 'string' && it.title !== b.title)) return json(409, { error: '할 일 목록이 그사이 바뀌었어요 — 다시 읽었어요' })
-        return json(200, { focus: h.focus.start(bot.id, it.line, it.title) })
-      }
-      if (act === 'stop') return json(200, { focus: h.focus.stop() })
-      if (act === 'skiprest') return json(200, { focus: h.focus.skipRest() })
-      if (act === 'pick') {
-        const choice = b.choice === 'done' || b.choice === 'again' || b.choice === 'stop' ? b.choice : null
-        if (!choice) return json(400, { error: 'choice 는 done · again · stop 중 하나예요' })
-        const r = h.focus.pick(choice); if (!r) return json(409, { error: '지금은 고를 때가 아니에요', focus: h.focus.get() })
-        let note = ''
-        if (r.completeTodo) {
-          const bot = h.day.place(r.botId)
-          // 줄 번호는 밀릴 수 있다 — 같은 줄이 같은 제목이면 그 줄, 아니면 제목이 같은 안 끝난 줄 하나
-          const list = bot ? readTodo(bot.abs) : []
-          const it = list.find((t) => t.line === r.record.line && t.title === r.record.title && !t.done) ?? list.find((t) => t.title === r.record.title && !t.done)
-          if (bot && it) { h.day.done(bot.id, it.line, it.title, true) } else note = '할 일을 찾지 못해 완료 표시는 못 했어요'
+      const b = await body(), act = String(b.act ?? ''), s = (k: string) => (typeof b[k] === 'string' ? (b[k] as string) : ''), out = (x: object = {}) => json(200, { ...h.focusView(), ...x })
+      try {
+        if ((act === 'start' || act === 'more') && b.tier === 'phone') return json(400, { error: '집중은 맥에서 시작해요. 폰에서는 남은 시간을 보고 멈출 수 있어요' })
+        if (act === 'start') {
+          if (h.focus.get()?.phase === 'focus') return json(409, { error: '이미 집중 중이에요. 지금 것을 마치고 시작해 주세요', focus: h.focus.get() })
+          const len = typeof b.len === 'number' && Number.isFinite(b.len) ? Math.min(120, Math.max(5, Math.round(b.len))) : undefined
+          h.setEar(s('ear')); if (s('habit') && !s('title')) { h.focusHabit(s('habit'), len); return out() }
+          const bot = h.day.place(s('botId') || INBOX_ID); if (!bot) return json(404, { error: '폴더를 찾지 못했어요' })   // DY · 인박스의 일도 집중할 수 있다
+          const line = Number(b.line) || 0, title = s('title').replace(/\s+/g, ' ').trim().slice(0, 200)
+          if (line) {
+            const it = readTodo(bot.abs).find((t) => t.line === line)
+            if (!it || it.done || (title && it.title !== s('title'))) return json(409, { error: '할 일 목록이 그사이 바뀌었어요 — 다시 읽었어요' })
+            h.focus.start({ botId: bot.id, line: it.line, title: it.title, ...(len ? { len } : {}) }); return out()
+          }
+          if (!title) return json(400, { error: '무엇에 집중할지 적어 주세요' })
+          h.focus.start({ botId: bot.id, line: 0, title, ...(len ? { len } : {}), ...(s('habit') ? { habit: s('habit') } : {}) }); return out()
         }
-        // DY · 폴더가 이어진 습관에 집중한 시간이 저절로 더해진다
-        const habits = h.day.focused(r.botId, r.record.min)
-        return json(200, { focus: r.t, min: r.record.min, note, habits })
-      }
-      return json(400, { error: 'act 는 start · stop · pick · skiprest 중 하나예요' })
+        if (act === 'stop') { h.focus.stop(); return out() }
+        if (act === 'pause') { h.focus.pause(); return out() }
+        if (act === 'resume') { h.focus.resume(); return out() }
+        if (act === 'skiprest') { h.focus.skipRest(); return out() }
+        if (act === 'more') { if (!h.focus.more(Math.min(60, Math.max(1, Math.round(Number(b.min) || 5))))) return json(409, { error: '지금은 더 할 집중이 없어요' }); return out() }
+        if (act === 'switch') { const r = h.focus.switchOff(s('why')); return r ? out({ min: r.min }) : json(409, { error: '집중 중이 아니에요' }) }
+        if (act === 'visit') { h.focus.visit(s('to'), s('why')); return out() }
+        if (act === 'ear') { h.setEar(s('id')); return out() }
+        if (act === 'cfg') return json(200, { focusCfg: h.setFocusCfg(b.cfg) })
+        if (act === 'pick') {
+          const choice = b.choice === 'done' || b.choice === 'again' || b.choice === 'stop' ? b.choice : null; if (!choice) return json(400, { error: 'choice 는 done · again · stop 중 하나예요' })
+          if (choice === 'again' && b.tier === 'phone' && !h.focus.get()) return json(400, { error: '쉬는 시간이 끝났어요. 다시 집중하는 것은 맥에서 시작해요' })
+          const r = h.focus.pick(choice, s('memo')); if (!r) return json(409, { error: '지금은 고를 때가 아니에요', focus: h.focus.get() })
+          const ticked = choice === 'done' && h.focusDone(r.last)
+          return out({ min: r.last.min, ticked, note: choice === 'done' && r.last.line && !ticked ? '할 일을 찾지 못해 완료 표시는 못 했어요' : '' })
+        }
+      } catch (e) { if (e instanceof DayError) return json(e.status, { error: e.message }); throw e }
+      return json(400, { error: 'act 를 모르겠어요' })
+    }
+    /**
+     * HB · 습관 (2026-12-27) — 읽기는 한 번에 다(칸 · 달성률 · 제안), 고치기는 act 하나로. 답에는 늘 고친 뒤의 목록이 온다. 정본은 볼트 `.folderbot/habits.md`(`host/habits.ts`).
+     * `undo` 는 그날의 그 전 값들이다 — `put` 으로 그대로 되쓴다.
+     */
+    if (p === '/api/habits' && m === 'GET') return json(200, h.day.habits.view())
+    if (p === '/api/habits' && m === 'POST') {
+      const b = await body(), H = h.day.habits, s = (k: string) => (typeof b[k] === 'string' ? (b[k] as string) : ''), key = s('key'), one = (x: unknown) => (x && typeof x === 'object' ? x : {}) as Record<string, unknown>
+      let undo: DayPut[] = [], note = '', back = '', made = ''
+      try {
+        switch (String(b.act ?? '')) {
+          case 'add': made = keyOfHabit(H.add(typeof b.text === 'string' ? b.text : one(b.to))); break
+          case 'edit': made = keyOfHabit(H.edit(key, one(b.to))); break
+          case 'remove': back = H.remove(key); break
+          case 'restore': H.restore(s('back')); break
+          case 'turn': undo = [H.turn(key, s('d'))]; break
+          case 'full': undo = [H.full(key)]; break
+          case 'plus': H.log(key, Number(b.n)); break
+          case 'group': undo = H.group(s('name')); break
+          case 'step': H.step(key, s('t'), b.on === true); break
+          case 'put': for (const x of (Array.isArray(b.days) ? b.days : []).slice(0, 50).map(one)) H.put(String(x.key ?? ''), String(x.d ?? ''), { ...(typeof x.n === 'number' ? { n: x.n } : {}), ...(typeof x.small === 'boolean' ? { small: x.small } : {}) }); break
+          case 'answer': { const how = s('how'); if (how !== 'cut' && how !== 'rest' && how !== 'drop' && how !== 'keep') return json(400, { error: 'how 를 모르겠어요' }); note = H.answer(key, how); break }
+          default: return json(400, { error: 'act 를 모르겠어요' })
+        }
+      } catch (e) { if (e instanceof DayError) return json(e.status, { error: e.message, ...H.view() }); throw e }
+      return json(200, { ...H.view(), ...(undo.length ? { undo } : {}), note, ...(back ? { back } : {}), ...(made ? { made } : {}) })
     }
     /**
      * DY · «오늘» (2026-12-21) — 읽기는 한 번에 다(할 일 · 제안 · 습관 · 일정), 고치기는 act 하나로. 답에는 늘 고친 뒤의 «오늘» 이 온다.
@@ -661,8 +698,9 @@ export class Gateway {
           case 'section-drop': key = D.section(who, { k: 'drop', name: s('name') }); break
           case 'delete': key = D.remove(who, line, s('title')); break
           case 'restore': D.restore(s('key')); break
-          case 'habit': D.habitLog(s('name'), Number(b.n)); break
-          case 'habit-add': D.habitAdd(s('text')); break
+          case 'habit': D.habits.log(s('key') || s('name'), Number(b.n)); break
+          case 'habit-put': for (const x of (Array.isArray(b.days) ? b.days : []).slice(0, 50).map((v: unknown) => (v && typeof v === 'object' ? v : {}) as Record<string, unknown>)) D.habits.put(String(x.key ?? ''), String(x.d ?? today), { ...(typeof x.n === 'number' ? { n: x.n } : {}), ...(typeof x.small === 'boolean' ? { small: x.small } : {}) }); break
+          case 'habit-add': D.habits.add(s('text')); break
           case 'cal': {
             if (b.on === false) { await D.gcal.disconnect(); break }
             const acc = await D.gcal.accounts(); if (!acc.includes(s('account'))) return json(400, { error: '그 계정을 찾지 못했어요' })
@@ -710,7 +748,7 @@ export class Gateway {
     }
     if (p === '/api/state') {
       const tn = await tailnetInfoCached()
-      return json(200, { cols: readCols(h.cfg.cols), homeName: h.cfg.homeName ?? '', version: h.version, root: reg.root, rules: reg.rules, rulesInstalled: reg.rulesInstalled(), bots: reg.bots(), candidates: reg.candidates(), auth: h.auth, inbox: reg.inboxItems().length, notifications: h.notifier.events.slice(0, 100) /* CJ · 알림 칸 숫자 = 알림 창(100)과 같은 창 — 50 이면 칸이 덜 셌다 */, vapidPublic: h.notifier.vapidPublic(), tailnet: tn, addrs: this.addrs, port: h.cfg.port, devices: h.cfg.devices.filter((d) => d.name !== LOCAL_DEVICE).map((d) => ({ id: d.id, name: d.name, lastSeen: d.lastSeen })), sessionsByBot: Object.fromEntries(reg.bots().map((b) => [b.id, h.sessions.list(b.id)])), quiet: h.cfg.quiet ?? { from: '23:00', to: '07:00' }, prefs: h.notifier.prefs(), calOn: h.day.gcal.on, defaults: { model: h.cfg.defaultModel ?? '', effort: h.cfg.defaultEffort ?? '', permissionMode: h.cfg.defaultPermissionMode ?? 'default', idleMinutes: h.cfg.idleMinutes ?? 60, approvalTimeoutMinutes: approvalTimeoutMin(h.cfg.approvalTimeoutMinutes), codex: { model: h.cfg.defaultCodexModel ?? '', effort: h.cfg.defaultCodexEffort ?? '', sandbox: h.cfg.codexSandbox ?? 'read-only', auth: codexAuth(h.cfg.openaiApiKey) } }, hostName: h.hostName(), device: { id: who.id, name: who.main ? h.hostName() : who.device, main: who.main }, focus: h.focus.get() })
+      return json(200, { cols: readCols(h.cfg.cols), homeName: h.cfg.homeName ?? '', version: h.version, root: reg.root, rules: reg.rules, rulesInstalled: reg.rulesInstalled(), bots: reg.bots(), candidates: reg.candidates(), auth: h.auth, inbox: reg.inboxItems().length, notifications: h.notifier.events.slice(0, 100) /* CJ · 알림 칸 숫자 = 알림 창(100)과 같은 창 — 50 이면 칸이 덜 셌다 */, vapidPublic: h.notifier.vapidPublic(), tailnet: tn, addrs: this.addrs, port: h.cfg.port, devices: h.cfg.devices.filter((d) => d.name !== LOCAL_DEVICE).map((d) => ({ id: d.id, name: d.name, lastSeen: d.lastSeen })), sessionsByBot: Object.fromEntries(reg.bots().map((b) => [b.id, h.sessions.list(b.id)])), quiet: h.cfg.quiet ?? { from: '23:00', to: '07:00' }, prefs: h.notifier.prefs(), calOn: h.day.gcal.on, defaults: { model: h.cfg.defaultModel ?? '', effort: h.cfg.defaultEffort ?? '', permissionMode: h.cfg.defaultPermissionMode ?? 'default', idleMinutes: h.cfg.idleMinutes ?? 60, approvalTimeoutMinutes: approvalTimeoutMin(h.cfg.approvalTimeoutMinutes), codex: { model: h.cfg.defaultCodexModel ?? '', effort: h.cfg.defaultCodexEffort ?? '', sandbox: h.cfg.codexSandbox ?? 'read-only', auth: codexAuth(h.cfg.openaiApiKey) } }, hostName: h.hostName(), device: { id: who.id, name: who.main ? h.hostName() : who.device, main: who.main }, ...h.focusView() })
     }
     /**
      * 🔴 **볼트 루트는 앱에서 바꾼다** (2026-09-14 Dave: «지금 현재 기본 볼트 수정이 안되네»).
@@ -895,7 +933,7 @@ export class Gateway {
     // 조용한 시간 — 알림 칸에서 고친다 (2026-09-17). 「확인해 주세요」 는 이 시간에도 통과한다(notify.ts)
     // AL · 무엇을 맥과 폰으로 알리나(고친 칸만 온다) · 알림을 눌러 연 창의 단추
     if (p === '/api/notify-prefs' && m === 'POST') return json(200, h.setNotifyPrefs(await body()))
-    if (p === '/api/alarms/act' && m === 'POST') { const b = await body(); try { return json(200, h.alarmAct(String(b.id ?? ''), String(b.act ?? ''))) } catch (e) { if (e instanceof DayError) return json(e.status, { error: e.message }); throw e } }
+    if (p === '/api/alarms/act' && m === 'POST') { const b = await body(); if (b.act === 'start' && b.tier === 'phone') return json(400, { error: '집중은 맥에서 시작해요' }); try { return json(200, h.alarmAct(String(b.id ?? ''), String(b.act ?? ''))) } catch (e) { if (e instanceof DayError) return json(e.status, { error: e.message }); throw e } }
     if (p === '/api/quiet' && m === 'POST') { const b = await body(); h.setQuiet(String(b.from ?? ''), String(b.to ?? ''), typeof b.off === 'boolean' ? b.off : undefined); return json(200, h.cfg.quiet) }
     // Codex 설정 — 샌드박스(= 우리가 승인 화면을 못 띄우므로 이게 곧 권한 정책이다)와 API 키
     if (p === '/api/codex' && m === 'POST') { const b = await body(); h.setCodex({ sandbox: b.sandbox ? String(b.sandbox) : undefined, apiKey: b.apiKey === undefined ? undefined : String(b.apiKey) }); return json(200, { ok: true, auth: codexAuth(h.cfg.openaiApiKey), sandbox: h.cfg.codexSandbox ?? 'read-only' }) }

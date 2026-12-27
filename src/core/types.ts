@@ -1,5 +1,6 @@
 /** Folder Bot — 호스트·클라이언트가 공유하는 순수 타입 (Electron/DOM 의존 없음) */
-import type { FocusTimer } from './focus'
+import type { FocusLast, FocusTimer } from './focus'
+import type { FocusCfg } from './focusCfg'
 import type { Draft } from './draft'
 import type { AskMark } from './askMark'
 import type { DocReq } from './docReq'
@@ -337,8 +338,8 @@ export interface AuthState {
   keychain?: boolean
 }
 
-/** `event` 일정 · `task` 시간을 잡은 할 일 · `day` 아침 모음 · `focus` 집중 타이머 (AL · 2026-12-27) */
-export type NotifyKind = 'awaiting' | 'done' | 'error' | 'todo' | 'routine' | 'event' | 'task' | 'day' | 'focus'
+/** `event` 일정 · `task` 시간을 잡은 할 일 · `day` 아침 모음 · `focus` 포커스 모드 · `habit` 습관 (AL · HB · 2026-12-27) */
+export type NotifyKind = 'awaiting' | 'done' | 'error' | 'todo' | 'routine' | 'event' | 'task' | 'day' | 'focus' | 'habit'
 
 export interface NotifyEvent {
   id: string
@@ -377,8 +378,10 @@ export type Frame =
   | { ev: 'bridges' }
   /** DR · 입력창 초안이 바뀌었다 — 같은 세션을 연 다른 기기가 받아 이어 쓴다. 보내서 비우면 draft 는 null */
   | { ev: 'draft'; botId: string; sid: string; draft: Draft | null; by: string }
-  /** FT · 집중 타이머가 바뀌었다(시작 · 멈춤 · 끝 · 고르기 · 쉬기 끝) — null 이면 꺼졌다. 재접속 때는 `/api/state` 의 `focus` 로 맞춘다 */
-  | { ev: 'focus'; focus: FocusTimer | null }
+  /** FM · 포커스 모드가 바뀌었다 — focus 가 null 이면 꺼졌다. `last` 는 끝났지만 아직 안 고른 집중 · `ear` 는 소리를 낼 화면. 재접속 때는 `/api/state` 로 맞춘다 */
+  | { ev: 'focus'; focus: FocusTimer | null; last: FocusLast | null; ear: string }
+  /** FM · 포커스 모드 설정 */
+  | { ev: 'focuscfg'; cfg: FocusCfg }
   /** UN · 칸 순서가 바뀌었다 — 다른 기기도 바로 따른다 */
   | { ev: 'cols'; cols: string }
   /** AL · 알림 설정이 바뀌었다 */

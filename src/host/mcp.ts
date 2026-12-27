@@ -86,6 +86,9 @@ const COMMON: Tool[] = [
   { name: 'todo_propose', description: '할 일을 제안한다 — todo.md 에 «제안» 줄로 들어가고 화면 «제안» 칸에 뜬다. 사람이 [넣기] 해야 정식 할 일이 된다. 같은 일이 이미 있으면 새로 제안하지 말고 그 줄 설명에 덧붙이자고 대화에서 말한다. 봇 자신이 다음 세션에 할 일은 여기가 아니라 state.md «다음 작업» 에 쓴다.', inputSchema: obj({ title: { type: 'string', description: '한글 15자 이내' }, desc: { type: 'string', description: '설명 — 120자 안으로: 무엇을 왜 + «— 약 N분 · 첫 행동: …». 길면 앞부분만 줄에 남고 나머지는 그 할 일의 세부 파일(todo.assets/notes)로 간다' }, due: { type: 'string', description: '마감 YYYY-MM-DD — 바깥에서 정해진 날만' } }, ['title']) },
   /** BT · 할 일 읽고 고치기 (2026-12-26) — 폴더 봇은 제 폴더 것만 고친다. 바깥 상대의 채널에서는 읽기만(core/bridges.trustArgs) */
   { name: 'todo_list', description: '할 일을 읽는다. 폴더 봇은 이 폴더 것, 오케스트레이터는 전체(folder 로 좁힌다). 줄마다 key 가 있다 — todo_update 에 그대로 넣는다. late 는 밀린 일, repeat 는 반복, proposed 는 아직 제안.', inputSchema: obj({ when: { type: 'string', enum: ['open', 'today', 'late', 'week', 'done'], description: '기본 open(안 끝난 것 모두) · today 오늘 · late 밀린 것 · week 이레 안 · done 지난 이레에 끝낸 것' }, folder: { type: 'string', description: '오케스트레이터만 — 폴더 이름·경로 · 인박스' }, limit: { type: 'number' } }) },
+  /** HB · 습관 (2026-12-27) — 물었을 때만 읽고, 사람이 말한 것만 적는다. 몸무게 같은 개인 기록이라 바깥 상대에게는 열지 않는다(core/bridges · 아래 callTool) */
+  { name: 'habit_list', description: '사람의 습관 기록을 읽는다 — 습관마다 목표 · 오늘 · 이번 주 · 지난 28일 중 며칠. 사람이 습관을 물었을 때만 쓴다. 화면과 같은 셈이다. 하루 빠진 것을 나무라거나 «실패» 라고 하지 않는다. 목표나 설정을 바꾸는 것은 제안만 하고 사람이 플래너 «습관» 에서 정한다.', inputSchema: obj({}) },
+  { name: 'habit_log', description: '사람이 «스트레칭 했어» 처럼 직접 말한 습관을 적는다. 말하지 않은 것을 짐작해서 적지 않는다 — 사람이 시킨 턴에서만 된다. amount 를 비우면 그날 목표를 채운 것으로 적는다. small 은 «작게 했다», undo 는 그날 적은 것을 뺀다.', inputSchema: obj({ name: { type: 'string', description: '습관 이름' }, day: { type: 'string', description: 'YYYY-MM-DD · 비우면 오늘' }, amount: { type: 'number', description: '한 양(분 · 번 · 그 습관의 단위)' }, small: { type: 'boolean' }, undo: { type: 'boolean' } }, ['name']) },
   { name: 'todo_update', description: '할 일 하나를 고친다 — 날짜(day)·시각(at) 옮기기 · 걸리는 시간(min) · 끝내기(done) · 나중에(someday) · 반복(repeat) · 세부 내용 끝에 덧붙이기(note). 준 값만 바뀐다. 글을 지우거나 덮어쓰지는 못한다. 반복 할 일을 끝내면 다음 날짜의 일이 생긴다. 폴더 봇은 이 폴더 것만.', inputSchema: obj({ key: { type: 'string', description: 'todo_list 가 준 key' }, day: { type: ['string', 'null'], description: 'YYYY-MM-DD · null 이면 날짜 빼기' }, at: { type: ['string', 'null'], description: '14:30 · null 이면 시각 빼기' }, min: { type: 'number' }, done: { type: 'boolean' }, someday: { type: 'boolean' }, note: { type: 'string' }, repeat: { type: ['string', 'null'], description: '«매주 토» · «매일» · «매달 5일» · null 이면 반복 끄기' } }, ['key']) },
 ]
 const ORCH: Tool[] = [
@@ -375,6 +378,12 @@ async function callTool(host: Host, botId: string, name: string, a: Record<strin
       return `편지를 썼어요 · ${out.id} · ${out.rel}`
     }
     case 'todo_list': return host.tasks.list({ folder: botId === ORCH_ID ? s('folder') || undefined : botId, when: (s('when') || 'open') as ListWhen, limit: typeof a.limit === 'number' ? a.limit : undefined })
+    case 'habit_list': case 'habit_log': {
+      const rec = sid ? host.sessions.get(sid) : undefined; if (rec?.channel || rec?.turnFrom === 'peer') throw new Error('습관 기록은 바깥 상대에게 열지 않아요')
+      if (name === 'habit_list') return host.day.habits.text()
+      if (rec?.turnFrom !== 'human') throw new Error('사람이 말한 턴에서만 적을 수 있어요')
+      return host.day.habits.botLog(s('name'), { day: s('day').trim() || undefined, ...(typeof a.amount === 'number' ? { amount: a.amount } : {}), small: a.small === true, undo: a.undo === true })
+    }
     case 'todo_update': {
       const { key: _, ...to } = a, [op] = readOps([{ ...to, op: 'update', key: s('key') }]); if (op.op !== 'update') throw new Error('못 읽었어요')
       const { op: _o, key, ...rest } = op, r = host.tasks.update(key, rest, botId === ORCH_ID ? undefined : botId); return `고쳤어요 · ${r.title} · ${r.folder}${r.next ? ` · 다음은 ${r.next}` : ''}`

@@ -448,7 +448,7 @@ export function Pairing({ onDone }: { onDone: () => void }) {
 
 /* ── 알림 센터 ───────────────────────────────────────────────────────────── */
 /** AL · 줄 앞의 그림 — 무엇이 왔는지 글을 읽기 전에 갈린다(승인 시안 07). 어느 폴더인지는 제목에 있다 */
-const KIND_ICON: Record<NotifyEvent['kind'], 'plan' | 'chat' | 'check' | 'sun' | 'warn' | 'clock' | 'run'> = { event: 'plan', task: 'check', day: 'sun', awaiting: 'chat', done: 'check', error: 'warn', routine: 'run', todo: 'check', focus: 'clock' }
+const KIND_ICON: Record<NotifyEvent['kind'], 'plan' | 'chat' | 'check' | 'sun' | 'warn' | 'clock' | 'run'> = { event: 'plan', task: 'check', day: 'sun', awaiting: 'chat', done: 'check', error: 'warn', routine: 'run', todo: 'check', focus: 'clock', habit: 'check' }
 export function NotifyCenter({ onClose, onJump }: { onClose: () => void; onJump: (n: NotifyEvent) => void }) {
   const { s, refresh } = useStore()
   const [only, setOnly] = useState<'all' | 'wait' | 'plan'>('all')

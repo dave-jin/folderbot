@@ -48,7 +48,7 @@ try {
   // 설정 — 이은 뒤
   await settings(mac); await mac.waitForSelector('.nk-dup'); await shot(mac, '01-맥-설정')
   const kinds = await mac.$$eval('.setr.nk', (l) => l.map((r) => [r.textContent, ...[...r.querySelectorAll('[aria-checked],[aria-pressed]')].map((b) => (b.getAttribute('aria-checked') ?? b.getAttribute('aria-pressed')) === 'true' ? 'O' : '-')])), on = (t) => kinds.find((k) => k[0].startsWith(t))?.slice(1).join('')
-  ok('처음 값 — 일정 · 할 일 · 모음 · 내 답은 맥과 폰, 나머지는 맥만', ['일정', '시간을 잡은', '오늘 할 일 모음', '내 답'].every((t) => on(t) === 'OO') && ['오류', '봇 일', '루틴', '봇이 남긴', '집중'].every((t) => on(t) === 'O-'), kinds)
+  ok('처음 값 — 일정 · 할 일 · 모음 · 습관 · 내 답은 맥과 폰, 나머지는 맥만', ['일정', '시간을 잡은', '오늘 할 일 모음', '습관', '내 답'].every((t) => on(t) === 'OO') && ['오류', '봇 일', '루틴', '봇이 남긴', '포커스 모드'].every((t) => on(t) === 'O-'), kinds)
   await settings(ph, true); await shot(ph, '02-폰-설정'); ok('폰 설정이 가로로 넘치지 않는다', (await wide(ph)) <= 0)
   await sw(mac, '오류 · 폰').click(); ok('끄고 켠 것이 저장되고 폰 화면에도 바로 선다', !!(await until(async () => (await state()).prefs.kinds.error.phone === true)) && !!(await until(() => sw(ph, '오류 · 폰').evaluate((e) => (e.getAttribute('aria-checked') ?? e.getAttribute('aria-pressed')) === 'true'))))
   const tap = await ph.$$eval('.setr.nk .nk-sw', (l) => l.map((e) => { const r = e.getBoundingClientRect(); return Math.round(Math.min(r.width, r.height)) })); ok('폰의 켜고 끄는 단추는 손가락으로 누를 크기다', tap.length >= 18 && tap.every((x) => x >= 40), tap)

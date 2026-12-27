@@ -1,10 +1,8 @@
-import { appendFileSync, existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { basename, join, relative, sep } from 'node:path'
 import type { Op, Slot, Want } from '../core/calSync'
 import { INBOX_ID, addDays, onDay, readDesc, readTask, setMin, toDayTodo, toHhmm, toMin, type DayProposal, type DayTodo, type TodayData } from '../core/day'
 import { ymd } from '../core/due'
-import { focusFileName } from '../core/focus'
-import { HABITS_HEAD, HABITS_REL, formatHabit, habitsForFolder, habitsOn, parseHabitInput, parseHabits, readHabitLog, type Habit, type HabitLog } from '../core/habit'
 import { findFolders } from '../core/home'
 import { toTaskRow, type TaskDetail, type TaskFolder, type TaskHas, type TaskPatch, type TaskRow, type TasksData } from '../core/tasks'
 import { joinPast, readPast, readText, writeText } from '../core/taskText'
@@ -14,8 +12,10 @@ import { ASSET_DIR, isUrl, noteRel, type NoteLink } from '../core/todoNote'
 import type { Bot, Frame, TodoItem } from '../core/types'
 import { CalSync, type Scan } from './calSync'
 import { Gcal, GcalError } from './gcal'
-import { atomicWrite, ensureDir } from './paths'
+import { ensureDir } from './paths'
+import { DayError } from './dayError'
 import { DocTodos } from './docTodos'
+import { HabitBook } from './habits'
 import { Replan } from './replan'
 import { assetSweep, docInsert, docToggle, noteCopy, noteDrop, noteFileAdd, noteRead, noteWrite, readTodo, rollDone, todoAdd, todoCheck, todoDelete, todoEdit, todoMeta, todoPath, todoRewrite, type NotePatch } from './todoStore'
 import { docItems } from '../core/docTodo'
@@ -28,7 +28,7 @@ import { docItems } from '../core/docTodo'
  *   오케스트레이터와 같은 파일이다 — 같은 줄이 두 번 읽히지 않게 자리는 하나만 내놓는다. 옛 자리(`<Inbox 칸>/todo.md`)에 적힌 줄은 `tend()` 가 옮겨 온다.
  * - 줄 번호는 다른 손이 파일을 고치면 밀린다 — 고치기 전에 제목과 맞춰 보고, 다르면 409 로 돌려보낸다(할 일 토글과 같은 약속).
  */
-export class DayError extends Error { constructor(public status: number, msg: string) { super(msg) } }
+export { DayError }
 /** 할 일이 적힌 곳 — `rel` 이 있으면 그 폴더의 문서, 없으면 todo.md */
 export interface Place { id: string; name: string; abs: string; rel?: string }
 /** 고칠 줄을 가리키는 이름 — 문서면 `봇|경로`. 캘린더 짝의 «어디에 적혔나» 도 같은 이름을 쓴다 */
@@ -60,7 +60,10 @@ export class DayService {
   readonly docs: DocTodos
   /** RL · 밀린 일 다시 잡기 */
   readonly replan: Replan
+  /** HB · 습관 */
+  readonly habits: HabitBook
   constructor(private d: DayDeps) {
+    this.habits = new HabitBook({ root: d.root, dataDir: d.dataDir, host: d.host, now: d.now, log: d.log, changed: () => d.broadcast({ ev: 'today' }), names: (id) => { const b = d.bots().find((x) => x.id === id); return b ? [b.rel.split('/').pop(), b.rel, b.name, b.displayName] : [] } })
     this.gcal = d.gcal ?? new Gcal({ dataDir: d.dataDir, changed: () => d.broadcast({ ev: 'today' }), log: d.log })
     this.gcal.linked = () => this.sync.retry()
     this.replan = new Replan({ root: d.root, day: this, owner: d.calOwner, now: d.now, log: d.log, changed: () => d.broadcast({ ev: 'today' }) })
@@ -123,8 +126,9 @@ export class DayService {
     const cal = this.gcal.view(day)
     // 내가 만든 시간 칸은 할 일로 이미 보인다 — 일정으로 한 번 더 그리지 않는다
     const replan = this.replan.view()
-    return { day, todos, near: near.slice(0, 5), proposals, ...(replan ? { replan } : {}), inbox, habits: this.habits(day), cal: { ...cal, events: cal.events.filter((e) => !ids.has(e.id)), ...this.syncView(by) } }
+    return { day, todos, near: near.slice(0, 5), proposals, ...(replan ? { replan } : {}), inbox, ...this.habitsOn(day), cal: { ...cal, events: cal.events.filter((e) => !ids.has(e.id)), ...this.syncView(by) } }
   }
+  private habitsOn(day: string): Pick<TodayData, 'habits' | 'habitIdle'> { const { habits, idle } = this.habits.on(day); return { habits, ...(idle ? { habitIdle: idle } : {}) } }
   private syncView(by: string | undefined): Partial<TodayData['cal']> { return by ? { by } : this.gcal.on ? { late: this.sync.late(), out: this.sync.paused, held: this.sync.held().length, news: this.sync.news().map(({ id, title, was, now }) => ({ id, title, was, now })) } : {} }
 
   /** TS · «할 일» 화면의 자료 — 모든 폴더의 열린 줄 · 한 달 안에 끝낸 줄 · 폴더마다의 수 · `from` 부터 `n` 일의 일정 */
@@ -481,37 +485,5 @@ export class DayService {
     if (t.by === 'bot') { const at = this.read(to).filter((v) => v.title === t.title && v.done === t.done).pop(); if (at) this.sent(to, todoMeta(to.abs, at.line, { by: 'bot' })) }
     this.sent(p, todoDelete(p.abs, t.line))
     if (moved) { noteDrop(p.abs, t.note!); for (const b of [p, to]) this.d.broadcast({ ev: 'files', botId: this.botOf(b) }) }
-  }
-
-  // ── 습관 ──
-  private defs(): Habit[] { try { return parseHabits(readFileSync(join(this.d.root, HABITS_REL), 'utf8')) } catch { return [] } }
-  private logs(): HabitLog[] {
-    const dir = join(this.d.root, '.folderbot', 'habits')
-    try { return readdirSync(dir).filter((f) => f.endsWith('.jsonl')).flatMap((f) => { try { return readHabitLog(readFileSync(join(dir, f), 'utf8')) } catch { return [] } }) } catch { return [] }
-  }
-  private habits(day: string) { const defs = this.defs(); return defs.length ? habitsOn(defs, this.logs(), day) : [] }
-  habitAdd(text: string): Habit {
-    const h = parseHabitInput(text); if (!h) throw new DayError(400, '습관 이름을 적어 주세요')
-    if (this.defs().some((x) => x.name === h.name)) throw new DayError(409, `«${h.name}» 은 이미 있어요`)
-    const f = join(this.d.root, HABITS_REL); ensureDir(join(this.d.root, '.folderbot'))
-    const md = existsSync(f) ? readFileSync(f, 'utf8') : HABITS_HEAD
-    const body = md.trimEnd(); const list = /^\s*- /.test(body.split('\n').pop() ?? '')
-    atomicWrite(f, `${body}${list ? '\n' : '\n\n'}${formatHabit(h)}\n`)
-    this.d.broadcast({ ev: 'today' })
-    return h
-  }
-  habitLog(name: string, n: number, src: 'hand' | 'focus' = 'hand', now = new Date()): void {
-    if (!Number.isFinite(n) || !n || Math.abs(n) > 1440) throw new DayError(400, '더할 양이 이상해요')
-    if (!this.defs().some((x) => x.name === name)) throw new DayError(404, '그 습관을 찾지 못했어요')
-    const dir = join(this.d.root, '.folderbot', 'habits'); ensureDir(dir)
-    appendFileSync(join(dir, focusFileName(this.d.host())), JSON.stringify({ d: ymd(now), h: name, n, src, at: now.toISOString() }) + '\n')
-    this.d.broadcast({ ev: 'today' })
-  }
-  /** 이 폴더에서 집중한 분을 이어진 습관에 더한다 — 더한 습관 이름을 돌려준다 */
-  focused(botId: string, min: number): string[] {
-    const b = this.d.bots().find((x) => x.id === botId); if (!b) return []
-    const hit = habitsForFolder(this.defs(), [b.rel.split('/').pop(), b.rel, b.name, b.displayName])
-    for (const h of hit) { try { this.habitLog(h.name, h.unit === 'min' ? min : 1, 'focus') } catch (e) { this.d.log?.(`습관에 못 더했어요: ${(e as Error).message}`) } }
-    return hit.map((h) => h.name)
   }
 }

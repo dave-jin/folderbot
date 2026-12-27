@@ -4,7 +4,7 @@ import { createServer, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 
 type Mac = { id: string; url: string }
-type Links = { sync(macs: Mac[], tokenOf: (id: string) => string): void; waiting(id: string): number; working(id: string): number; busy(id: string): number; reachable(id: string): boolean; stopAll(): void }
+type Links = { sync(macs: Mac[], tokenOf: (id: string) => string): void; waiting(id: string): number; working(id: string): number; busy(id: string): number; reachable(id: string): boolean; focus(id: string): { f: { title: string } | null; cfg: { menu: boolean } | null }; stopAll(): void }
 type Opt = { onChange(id: string): void; onNotify(id: string, n: Record<string, unknown>): void; onReach(id: string, ok: boolean): void; onAuthLost(id: string): void; onState(id: string, st: Record<string, unknown>): void; retryMs?: number; idleMs?: number; connectMs?: number }
 const require_ = createRequire(import.meta.url)
 const { createLinks } = require_('../../desktop/macLinks.js') as { createLinks: (o: Opt) => Links }
@@ -46,6 +46,15 @@ describe('macLinks', () => {
     A.push({ ev: 'state', sessionId: 's1', state: 'awaiting_input' })
     await until(() => links!.waiting('A') === 1)
     expect(links.waiting('B')).toBe(0); expect(r.ev).toContain('change:A')
+  })
+  it('포커스 모드 — 상태 답과 신호로 하는 일을 알고, 끊기면 없다고 한다', async () => {
+    const A = await fake('TA'); servers.push(A); const r = rec(), seen: string[] = []
+    ;(A as unknown as { state: Record<string, unknown> }).state = { hostName: 'x', version: '1', sessionsByBot: {}, focus: { title: '강의안' }, focusCfg: { menu: true } }
+    links = createLinks({ ...r.o, onFocus: (id: string) => seen.push(id) } as Opt); links.sync([{ id: 'A', url: A.url }], () => 'TA')
+    await until(() => links!.focus('A').f?.title === '강의안'); expect(links.focus('A').cfg?.menu).toBe(true)
+    A.push({ ev: 'focus', focus: null }); await until(() => links!.focus('A').f === null); A.push({ ev: 'focuscfg', cfg: { menu: false } }); await until(() => links!.focus('A').cfg?.menu === false)
+    expect(seen.length).toBeGreaterThanOrEqual(3); expect(links.focus('B')).toEqual({ f: null, cfg: null })
+    A.push({ ev: 'focus', focus: { title: '메일' } }); await until(() => links!.focus('A').f?.title === '메일'); await A.close(); await until(() => !links!.reachable('A')); expect(links.focus('A').f).toBeNull()
   })
   it('붙는 순간 온 신호를 뒤늦게 온 옛 상태가 덮지 않는다', async () => {
     // 12/10 부터 위 검사가 가끔 빨갰던 까닭(12/23) — 상태 답(옛것)이 신호보다 늦게 오면 답 대기가 지워졌다. 순서를 붙들어 늘 재현한다

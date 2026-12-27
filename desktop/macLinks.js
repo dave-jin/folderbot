@@ -27,6 +27,7 @@ function createLinks(opt) {
   //    그대로 덮으면 «답 대기» 가 지워져 배지가 안 떴다(12/23). 묻는 동안 온 신호를 모아 두었다가 상태 위에 얹는다.
   const put = (L, sid, st) => { L.states.set(sid, st); for (const m of L.asking) m.set(sid, st) }
   function syncState(L, id) {
+    L.focusNew = false
     const newer = new Map(); L.asking.add(newer); const done = () => L.asking.delete(newer)
     const req = mod(L.url).get(L.url + '/api/state', { headers: { authorization: `Bearer ${L.token}` } }, (r) => {
       r.on('close', done)
@@ -40,6 +41,7 @@ function createLinks(opt) {
           for (const list of Object.values(st.sessionsByBot || {})) for (const x of list) L.states.set(x.id, x.state)
           for (const [sid, x] of newer) L.states.set(sid, x)
           opt.onState(id, { hostName: st.hostName, version: st.version, auth: st.auth && st.auth.verdict })
+          if (!L.focusNew) { L.focus = st.focus || null; L.focusCfg = st.focusCfg || null; opt.onFocus?.(id) }
           opt.onChange(id)
         } catch {}
       })
@@ -50,6 +52,9 @@ function createLinks(opt) {
   function onFrame(L, id, f) {
     if (f.ev === 'state') { put(L, f.sessionId, f.state); opt.onChange(id) }
     if (f.ev === 'sessions') { for (const x of f.sessions) put(L, x.id, x.bg ? 'running' : x.state); opt.onChange(id) }
+    // FM · 메뉴 막대의 «하는 일 24:59» — 묻는 사이에 온 신호가 상태 답보다 새것이다
+    if (f.ev === 'focus') { L.focus = f.focus || null; L.focusNew = true; opt.onFocus?.(id) }
+    if (f.ev === 'focuscfg') { L.focusCfg = f.cfg || null; opt.onFocus?.(id) }
     if (f.ev === 'notify') opt.onNotify(id, f.n)
     if (f.ev === 'hello') syncState(L, id)
   }
@@ -100,6 +105,7 @@ function createLinks(opt) {
     waiting: (id) => count(id, (s) => s === 'awaiting_input'),
     working: (id) => count(id, (s) => s === 'running'),
     busy: (id) => count(id, (s) => s === 'running' || s === 'awaiting_input'),
+    focus: (id) => { const L = links.get(id); return L && L.reach ? { f: L.focus || null, cfg: L.focusCfg || null } : { f: null, cfg: null } },
     reachable: (id) => !!links.get(id)?.reach,
     authLost: (id) => !!links.get(id)?.auth,
     stopAll() { for (const L of links.values()) close(L); links.clear() }

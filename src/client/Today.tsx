@@ -3,24 +3,21 @@ import { tellDone } from './TaskSess'
 import { useStore } from './store'
 import { ApiError, api } from './api'
 import { Icon } from './FolderBot'
-import { Modal } from './Modal'
 import { errText } from './errText'
-import { focusAct, reopenPick, useNow } from './Focus'
+import { FocusLeft } from './Focus'
 import type { Say } from './Sheets'
-import { Asks, CalLine, Due, Sec, calOn, goOf, keyOf, lineOf, minText, useUndo, fixLine, type Acts, type Ctl, type Go } from './dayParts'
+import { Asks, CalLine, Due, Sec, calOn, keyOf, lineOf, minText, useUndo, fixLine, type Acts, type Ctl, type Go } from './dayParts'
 import { useLogin } from './GCal'
 import { useEvent } from './EventEdit'
 import { TimeGrid, useGap } from './TimeGrid'
-import { hm, leftCount, nowTodo, timedOf, type DayProposal, type DayTodo, type TodayData } from '../core/day'
-import { FOCUS_MS, REST_MS, clock, leftMs } from '../core/focus'
-import { tickAmount, type HabitView } from '../core/habit'
+import { INBOX_ID, hm, leftCount, nowTodo, timedOf, type DayProposal, type DayTodo, type TodayData } from '../core/day'
 import { isLate, type TaskRow, type TasksData } from '../core/tasks'
 
 /**
  * «오늘» 의 자료와 부품 (DY 2026-12-21 · PL 2026-12-26 에 화면은 플래너(`Planner.tsx`)로 옮겼다)
  *
- * - 지금 할 일 · 폰의 세 시간 시간표 · 습관 · 봇 제안이 여기 산다. 25분 시작은 맥에서만 한다(당근메일 265호 원칙).
- * - 끌어다 놓기로 되는 것은 단추로도 된다. 달성률 · 연속 일수는 보이지 않는다.
+ * - 지금 할 일 · 폰의 세 시간 시간표 · 봇 제안이 여기 산다(습관은 `Habits.tsx`). 집중은 맥에서만 시작한다(당근메일 265호 원칙).
+ * - 끌어다 놓기로 되는 것은 단추로도 된다. 습관의 달성률은 습관 보기(`Habits.tsx`)에만 있다.
  * 자료는 `/api/today` 한 번에 온다. 고치면 답에 고친 뒤의 «오늘» 이 온다 — 계획을 함께 보는 동안에는 모든 할 일도 같은 답에 온다(`share`).
  */
 
@@ -110,27 +107,15 @@ export function useToday(say: Say): TodayCtl {
 // ───────── 작은 부품 ─────────
 /** 레일 맨 위 줄 — 남은 일 수. 집중 중이면 주황 시계 */
 export function TodayRail({ on, open, left, wait = 0 }: { on: boolean; open: () => void; left: number; /** PO · 내 답을 기다리는 세션 수 — 볼트 전체 */ wait?: number }) {
-  const { s } = useStore(); const f = s.focus ?? null; const now = useNow(f?.phase === 'focus')
+  const { s } = useStore()   // FM · 인박스의 일에 집중하는 중이면 폴더 줄이 없으니 여기에 남은 시간을 적는다
   return <button className={`nav td-nav ${on ? 'on' : ''}`} onClick={open} aria-current={on ? 'page' : undefined}><Icon n="plan" size={14} /><span>플래너</span>
-    {wait ? <span className="wt" data-wait={wait}>내 답 {wait}</span> : null}{f?.phase === 'focus' ? <span className="bd fc">{clock(leftMs(f, now))}</span> : left ? <span className="bd">{left}</span> : null}</button>
+    {wait ? <span className="wt" data-wait={wait}>내 답 {wait}</span> : null}{s.focus?.phase === 'focus' && s.focus.botId === INBOX_ID ? <FocusLeft /> : left ? <span className="bd">{left}</span> : null}</button>
 }
 
 // ───────── 지금 할 일 ─────────
 export function NowCard({ a, phone, go, onPlan, onOpen }: { a: Acts; phone?: boolean; go: Go; onPlan: () => void; onOpen: (key: string, el: HTMLElement) => void }) {
-  const { s } = useStore(); const f = s.focus ?? null
-  const now = useNow(!!f && f.phase !== 'pick'); const [skip, setSkip] = useState(0)
-  if (f) {
-    const total = f.phase === 'rest' ? REST_MS : FOCUS_MS; const left = Math.min(total, leftMs(f, now))
-    return <div className={`td-now k-${f.phase}`} data-now={f.phase}>
-      <div className="lab">{f.phase === 'focus' ? '집중 중' : f.phase === 'rest' ? '쉬는 중' : `${f.spentMin}분 집중했어요`}</div>
-      {f.phase !== 'pick' ? <div className="clk">{clock(left)}</div> : null}
-      <div className="t">{f.phase === 'rest' && !f.again ? '물 한 잔 마시고 오세요' : f.title}</div>
-      <div className="a">
-        {f.phase === 'pick' ? <button className="btn primary" onClick={reopenPick}>어떻게 할지 고르기</button> : <button className="btn" onClick={() => void focusAct({ act: f.phase === 'focus' ? 'stop' : 'skiprest' })}>{f.phase === 'focus' ? '멈추기' : '그만 쉬기'}</button>}
-        {f.phase === 'focus' ? <button className="btn ghost" onClick={() => goOf(go, f.botId)}>폴더로 가기</button> : null}
-      </div>
-    </div>
-  }
+  const { s } = useStore(); const [skip, setSkip] = useState(0)
+  if (s.focus) return null   // FM · 맨 위 줄이 말한다 — 같은 말을 두 번 하지 않는다
   const mine = a.d.todos.filter((x) => !isLate(x, a.d.day)), t = nowTodo(mine, a.now, skip)
   if (!t) return <div className="td-now" data-now="empty">
     {mine.length ? <div className="t">오늘 할 일을 다 했어요</div> : <><div className="t">오늘 할 일을 아직 안 골랐어요</div><div className="m">모든 할 일에서 오늘 할 것만 골라 옮겨 두면 여기에는 그것만 보여요.</div></>}
@@ -144,10 +129,10 @@ export function NowCard({ a, phone, go, onPlan, onOpen }: { a: Acts; phone?: boo
     <div className="m">{t.folder} · {minText(t.min)}{t.at !== undefined ? ` · ${hm(t.at)}` : ''} <Due due={t.due} /></div>
     {t.first ? <div className="m">첫 행동 — {t.first}</div> : null}
     <div className="a">
-      {phone ? null : <button className="btn primary" onClick={() => a.start(t)}><Icon n="play" size={12} />25분 시작</button>}
+      {phone ? null : <button className="btn primary" onClick={() => a.start(t)}><Icon n="play" size={12} />{s.focusCfg.len}분 집중</button>}
       {leftCount(mine) > 1 ? <button className="btn" onClick={() => setSkip((n) => n + 1)}>다른 일 보기</button> : null}
     </div>
-    {phone ? <div className="lab">맥에서 시작하면 여기에 남은 시간이 떠요</div> : null}
+    {phone ? <div className="lab">집중은 맥에서 시작해요. 시작하면 맨 위에 남은 시간이 떠요</div> : null}
   </div>
 }
 
@@ -166,24 +151,7 @@ export function Near({ a, say, onWhole, onOpen }: { a: Acts; say: Say; onWhole: 
   </>
 }
 
-// ───────── 습관 · 제안 ─────────
-const habText = (h: HabitView) => (h.goal === 1 && h.unit === 'rep' ? (h.per === 'week' ? '주 1번' : '') : `${h.per === 'week' ? '주 ' : ''}${h.value}/${h.goal}${h.unit === 'min' ? '분' : '번'}`)
-export function Habits({ a, phone, say, openFile }: { a: Acts; phone?: boolean; say: Say; openFile?: () => void }) {
-  const { habits } = a.d; const [adding, setAdding] = useState(false); const [v, setV] = useState('')
-  const tap = async (h: HabitView) => {
-    const n = tickAmount(h); if (!n) return
-    const r = await a.c.act({ act: 'habit', name: h.name, n }); if (!r) return
-    const u = h.unit === 'min' ? '분' : '번'
-    say(n > 0 ? `${h.name} ${n}${u} 더했어요` : `${h.name} 오늘 한 것을 뺐어요`, { label: '되돌리기', run: async () => { await a.c.act({ act: 'habit', name: h.name, n: -n }) } })
-  }
-  return <>
-    <Sec title="습관">{habits.length && openFile && !phone ? <button className="btn ghost sm" onClick={openFile} title="습관을 고치거나 지우는 파일">파일 열기</button> : null}<button className="btn ghost sm" onClick={() => setAdding(!adding)} aria-expanded={adding}>{adding ? '닫기' : '습관 더하기'}</button></Sec>
-    {adding ? <form className="td-add hb" onSubmit={(e) => { e.preventDefault(); if (!v.trim()) return; void a.c.act({ act: 'habit-add', text: v }).then((r) => { if (r) { setV(''); setAdding(false) } }) }}><div className="r"><Icon n="plus" size={14} color="var(--t3)" /><input autoFocus value={v} onChange={(e) => setV(e.target.value)} placeholder="읽기 25분 · 운동 주 3번 · 영어 15분 월수금" aria-label="습관 적기" /></div></form> : null}
-    {habits.length ? <div className="td-habs">{habits.map((h) => <button key={h.name} className={`hab ${h.done ? 'fin' : ''}`} aria-pressed={h.done} onClick={() => void tap(h)} title={h.folder ? `«${h.folder}» 에서 집중한 시간이 저절로 더해져요` : undefined}><span className={`ck ${h.done ? 'on' : ''}`}>{h.done ? <Icon n="check" size={12} /> : null}</span><span className="el">{h.name}</span><span className="r">{habText(h)}</span></button>)}</div>
-      : adding ? null : <div className="td-none">날마다 하고 싶은 것을 적어 두면 여기서 누르기만 하면 돼요.</div>}
-  </>
-}
-
+// ───────── 제안 ─────────
 export function Proposals({ a }: { a: Acts }) {
   const l = a.d.proposals; const [all, setAll] = useState(false); const [busy, setBusy] = useState('')
   if (!l.length) return null

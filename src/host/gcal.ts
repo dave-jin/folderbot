@@ -4,6 +4,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { Remote, Slot } from '../core/calSync'
 import { addDays, type CalEvent, type CalInfo, type TodayData } from '../core/day'
+import { MEET } from '../core/alarms'
 import { isAkiflowCopy } from '../core/event'
 import { ymd } from '../core/due'
 import { GoogleApi, GogCli, type Body, type RawCal, type Run, type Src } from './gapi'
@@ -51,12 +52,12 @@ export function gogBin(): string | null {
 const NONAME = '제목 없는 일정', tidy = (s: string): string => s.replace(/\s+/g, ' ').trim()
 /** 구글의 일정 한 건 → 화면이 쓸 모양. 취소됐거나 내가 거절한 것은 뺀다. 자정을 넘는 일정은 그날 안으로 자른다 */
 export function toCalEvent(raw: unknown, day: string, lock?: (raw: unknown) => string): CalEvent | null {
-  const e = raw as { _cal?: string; htmlLink?: string; id?: string; summary?: string; status?: string; transparency?: string; eventType?: string; start?: { date?: string; dateTime?: string }; end?: { date?: string; dateTime?: string }; recurringEventId?: string; recurrence?: string[]; location?: string; organizer?: { self?: boolean }; attendees?: { self?: boolean; organizer?: boolean; responseStatus?: string }[] }
+  const e = raw as { _cal?: string; htmlLink?: string; id?: string; summary?: string; status?: string; transparency?: string; eventType?: string; start?: { date?: string; dateTime?: string }; end?: { date?: string; dateTime?: string }; recurringEventId?: string; recurrence?: string[]; location?: string; hangoutLink?: string; conferenceData?: { entryPoints?: { entryPointType?: string }[] }; organizer?: { self?: boolean }; attendees?: { self?: boolean; organizer?: boolean; responseStatus?: string }[] }
   if (!e?.id || e.status === 'cancelled' || e.eventType === 'workingLocation' || isAkiflowCopy((raw as { description?: unknown }).description)) return null
   if (e.attendees?.find((a) => a.self)?.responseStatus === 'declined') return null
   const title = (e.summary ?? '').trim() || NONAME
   const why = lock?.(raw), me = e.attendees?.find((a) => a.self), site = (e.location ?? '').trim()
-  const free = { ...(e.recurringEventId || e.recurrence?.length ? { rep: true } : {}), ...(e.attendees?.some((a) => !a.self) ? { guests: true } : {}), ...(me && !me.organizer && !e.organizer?.self ? { asked: true } : {}), ...(site && !/https?:\/\/|온라인|줌|zoom|meet|teams|웨비나|전화/i.test(site) ? { site: true } : {}), ...(e.transparency === 'transparent' ? { free: true } : {}), ...(e._cal ? { cal: e._cal } : {}), ...(why ? { lock: why } : {}), ...(e._cal && /^https:\/\//.test(e.htmlLink ?? '') ? { url: e.htmlLink } : {}) }
+  const free = { ...(e.recurringEventId || e.recurrence?.length ? { rep: true } : {}), ...(e.attendees?.some((a) => !a.self) ? { guests: true } : {}), ...(me && !me.organizer && !e.organizer?.self ? { asked: true } : {}), ...(site && !/https?:\/\/|온라인|줌|zoom|meet|teams|웨비나|전화/i.test(site) ? { site: true } : {}), ...(e.hangoutLink || e.conferenceData?.entryPoints?.some((p) => p.entryPointType === 'video') || MEET.test(site) ? { call: true } : {}), ...(e.transparency === 'transparent' ? { free: true } : {}), ...(e._cal ? { cal: e._cal } : {}), ...(why ? { lock: why } : {}), ...(e._cal && /^https:\/\//.test(e.htmlLink ?? '') ? { url: e.htmlLink } : {}) }
   if (e.start?.date) return e.start.date <= day && day < (e.end?.date ?? '9999') ? { id: e.id, title, from: 0, to: 0, allDay: true, ...free } : null
   const a = Date.parse(e.start?.dateTime ?? ''), b = Date.parse(e.end?.dateTime ?? '')
   if (Number.isNaN(a) || Number.isNaN(b)) return null

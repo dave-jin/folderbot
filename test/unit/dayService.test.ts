@@ -89,12 +89,12 @@ describe('DY · 구글 캘린더에 시간 칸', () => {
 
 describe('DY · 습관 쓰기', () => {
   it('한 줄로 더하고, 누르면 맥마다 다른 파일에 남고, 이어진 폴더의 집중이 더해진다', () => {
-    day.habitAdd('스트레칭'); day.habitAdd('읽기 25분')
-    writeFileSync(join(root, '.folderbot/habits.md'), readFileSync(join(root, '.folderbot/habits.md'), 'utf8').replace(/- 읽기: 25분$/m, '- 읽기: 25분 · 폴더 강의'))
-    day.habitLog('스트레칭', 1); expect(day.focused('b1', 20)).toEqual(['읽기']); expect(day.focused('orch', 20)).toEqual([])
+    day.habits.add('스트레칭'); day.habits.add('읽기 25분')
+    writeFileSync(join(root, '.folderbot/habits.md'), readFileSync(join(root, '.folderbot/habits.md'), 'utf8').replace(/^- 읽기: 25분/m, '- 읽기: 25분 · 폴더 강의'))
+    day.habits.log('스트레칭', 1); expect(day.habits.focused({ botId: 'b1', min: 20, from: Date.now() - 20 * 60_000, to: Date.now() })).toEqual(['읽기']); expect(day.habits.focused({ botId: 'orch', min: 20, from: Date.now() - 20 * 60_000, to: Date.now() })).toEqual([])
     expect(day.data().habits.map((h) => [h.name, h.value, h.done])).toEqual([['스트레칭', 1, true], ['읽기', 20, false]])
     expect(readdirSync(join(root, '.folderbot/habits'))).toHaveLength(1)
-    expect(() => day.habitAdd('스트레칭')).toThrow(/이미 있어요/); expect(() => day.habitLog('없는 것', 1)).toThrow()
+    expect(() => day.habits.add('스트레칭')).toThrow(/이미 있어요/); expect(() => day.habits.log('없는 것', 1)).toThrow()
   })
 })
 

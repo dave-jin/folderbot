@@ -556,7 +556,7 @@ function TodoSec({ bot, items, docs, say, loading = false, open, tog, onDelegate
       </div>
       <TaskDot t={t} /><Tags t={t} /><Marks t={{ has: side.has[t.line] ?? (t.desc ? { text: true } : undefined) }} />
       <span className="tools" onClick={(e) => e.stopPropagation()}>
-        {!t.done && onFocus ? <button className="fgo" data-focus-go title="25분 집중 — 이 폴더가 열리고 남은 시간이 떠요" onClick={() => onFocus(t)}><Icon n="clock" size={12} /></button> : null}
+        {!t.done && onFocus ? <button className="fgo" data-focus-go title="집중 시작 — 맨 위에 하는 일과 남은 시간이 떠요" onClick={() => onFocus(t)}><Icon n="clock" size={12} /></button> : null}
         {!t.done ? <button title={t.due ? `마감 ${dueText(t.due)} — 바꾸기` : '마감 정하기'} onClick={(e) => setDueMenu({ t, at: anchorOf(e.currentTarget as HTMLElement, { gap: 4 }) })}><Icon n="cal" size={12} /></button> : null}
         <button title="고치기" onClick={(e) => onTask(t, e.currentTarget.closest('.todo'))}><Icon n="edit" size={12} /></button>
         {!t.done ? <button title="새 세션에 채우기 — 읽고 고쳐서 보내요" data-give onClick={() => onDelegate(t)}><Icon n="give" size={12} /></button> : null}

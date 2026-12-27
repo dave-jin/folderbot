@@ -8,7 +8,9 @@ import { NotePane, NoteState, type NoteCtl } from './Note'
 import type { Say } from './Sheets'
 import { Cs, DayPop, Due, FolderPop, Marks, Rep, Slots, Tags, calOn, keyOf, makeActs, minText, useMinute, useSplit, useUndoKey, type Go } from './dayParts'
 import { drag, dragProps, useDrop } from './TimeGrid'
-import { Habits, NowCard, Near, Proposals, type TodayCtl } from './Today'
+import { HabitBoard, TodayHabits } from './Habits'
+import { openFocusStart, useFocusIdle } from './Focus'
+import { NowCard, Near, Proposals, type TodayCtl } from './Today'
 import { Moved } from './Replan'
 import { SecAdd, SecHead, type SecAct } from './Sections'
 import { TaskWindow, useKeptTask, usePasteTo } from './TaskDetail'
@@ -28,15 +30,16 @@ import { baseSection, bySection, findTasks, idsOf, isLate, namedSections, planGr
  * 플래너 (PL · 2026-12-26 Dave «할일 섹션을 완전히 없애고 … 전체 할일을 한곳에서 정리하고 매니징 하는 1개의 화면 … 오늘 할일만 포커스»)
  * 승인 시안 `PARA/2. Area/제품_FolderBot/03_디자인/2026-12-26_플래너-시안` · 기획 `01_기획/2026-12-26_기획_플래너와-왼쪽-목록.md`
  *
- * 한 화면에 보기가 셋이다. 다른 화면으로 넘어가는 것이 아니라 칸 하나가 열리고 닫힌다.
+ * 한 화면에 보기가 넷이다. 다른 화면으로 넘어가는 것이 아니라 칸 하나가 열리고 닫힌다.
  * - **오늘** — 오늘 | 시간표 | 오늘 노트. 오늘 할 일만 본다.
  * - **계획** — 모든 할 일 | 오늘 | 시간표. 골라서 오늘이나 시간표로 옮긴다: 끌기 · 줄의 [오늘로] · ⌘ 눌러 여러 개 골라 한 번에.
  * - **세션** — 볼트 전체 세션 | 고른 대화 | 오케스트레이터 (PO).
- * 오케스트레이터는 세 보기에 모두 있다: 오늘 = 오른쪽 칸(노트와 번갈아) · 계획 = 시간표 자리 · 세션 = 늘 오른쪽. 자리가 모자라면 오른쪽에서 덮으며 열린다.
+ * - **습관** — 습관 표 | 고른 습관의 달성률과 설정 (HB · `Habits.tsx`). 폰은 «오늘» 의 «습관 ›» 으로 들어간다.
+ * 오케스트레이터는 모든 보기에 있다: 오늘 = 오른쪽 칸(노트와 번갈아) · 계획 = 시간표 자리 · 세션 = 늘 오른쪽. 자리가 모자라면 오른쪽에서 덮으며 열린다.
  * 폰은 한 장씩이다. 끌기로 되는 것은 모두 단추로도 된다.
  * 한 번 누르면 고르기, 두 번 누르면(또는 Enter) 누른 줄 옆에 상세 편집이 뜬다.
  */
-type View = 'today' | 'plan' | 'sess'
+type View = 'today' | 'plan' | 'sess' | 'hab'
 export interface PlannerP {
   c: TodoCtl; t: TodayCtl; n: NoteCtl; go: Go; say: Say; phone?: boolean
   view: View
@@ -98,23 +101,24 @@ export function Planner(p: PlannerP) {
       : <><Head p={p} /><div className="empty" style={{ flex: 1 }}><div>{(c.err || p.t.err) === 'old' ? '플래너는 메인의 앱이 새 판이어야 보여요. 메인에서 왼쪽 아래 버전을 눌러 주세요.' : c.err || p.t.err || '할 일을 읽는 중…'}</div></div></>}
   </div>
 }
-const PHONE = [['today', '오늘'], ['plan', '계획'], ['cal', '캘린더']] as const, VIEWS = [['today', '오늘'], ['plan', '계획'], ['sess', '세션']] as const
+const PHONE = [['today', '오늘'], ['plan', '계획'], ['cal', '캘린더']] as const, VIEWS = [['today', '오늘'], ['plan', '계획'], ['sess', '세션'], ['hab', '습관']] as const
 function Head({ p, end }: { p: PlannerP; end?: ReactNode }) {
   const { phone } = p
   if (phone && p.view === 'sess') return <div className="hdr td-h pl-h">{p.onList ? <button className="rb glassb" onClick={p.onList} title="목록" aria-label="목록"><Icon n="list" size={20} /></button> : null}<span className="ttl">세션</span><span className="sp" />{end}</div>
-  return <div className="hdr td-h pl-h">{p.onList ? <button className={phone ? 'rb glassb' : 'ib'} onClick={p.onList} title="목록" aria-label="목록"><Icon n="list" size={phone ? 20 : 14} /></button> : null}{phone ? <span className="sp" /> : null}{phone ? <Seg label="플래너 보기" cls="pl-v" value={p.whole && p.view === 'today' ? 'cal' : p.view === 'plan' ? 'plan' : 'today'} options={PHONE} onChange={(v) => p.open(v === 'plan' ? 'all' : 'today', v === 'cal')} /> : <Seg label="플래너 보기" cls="pl-v" value={p.view} options={[VIEWS[0], VIEWS[1], ['sess', p.waitN ? <>세션<span className="cn">{p.waitN}</span></> : '세션']] as const} onChange={(v) => p.open(v === 'plan' ? 'all' : v)} />}<span className="sp" />{end}</div>
+  if (phone && p.view === 'hab') return <div className="hdr td-h pl-h"><button className="rb glassb" onClick={() => p.open('today')} title="오늘로" aria-label="오늘로"><Icon n="back" size={20} /></button><span className="ttl">습관</span><span className="sp" />{end}</div>
+  return <div className="hdr td-h pl-h">{p.onList ? <button className={phone ? 'rb glassb' : 'ib'} onClick={p.onList} title="목록" aria-label="목록"><Icon n="list" size={phone ? 20 : 14} /></button> : null}{phone ? <span className="sp" /> : null}{phone ? <Seg label="플래너 보기" cls="pl-v" value={p.whole && p.view === 'today' ? 'cal' : p.view === 'plan' ? 'plan' : 'today'} options={PHONE} onChange={(v) => p.open(v === 'plan' ? 'all' : 'today', v === 'cal')} /> : <Seg label="플래너 보기" cls="pl-v" value={p.view} options={[VIEWS[0], VIEWS[1], ['sess', p.waitN ? <>세션<span className="cn">{p.waitN}</span></> : '세션'], VIEWS[3]] as const} onChange={(v) => p.open(v === 'plan' ? 'all' : v)} />}<span className="sp" />{end}</div>
 }
 
 function Body({ p, d, now, w, note }: { p: PlannerP; d: TasksData; now: number; w: number; note: ReactNode }) {
   const { s } = useStore()
   const { c, phone, say } = p, plan = p.view === 'plan', x0 = ctxOf(c, d, now, p.go, say, phone, p.openDoc)
-  const one = !!phone || (w > 0 && w < 620), sess = p.view === 'sess', grid = !phone && !sess && (plan ? w >= 960 : true), stack = !plan && one
+  const one = !!phone || (w > 0 && w < 620), sess = p.view === 'sess', hab = p.view === 'hab', idle = useFocusIdle(), grid = !phone && !sess && !hab && (plan ? w >= 960 : true), stack = !plan && one
   const cals = d.cal.via === 'google' && (d.cal.cals ?? []).some((v) => v.on), month = !phone && c.span === 'month'
   // PO · 오케스트레이터의 자리 — 오늘은 오른쪽 칸에서 노트와 번갈아, 계획은 시간표 자리, 세션은 늘 오른쪽. 자리가 모자라면 덮으며 연다
   const [tab, setTab] = useKept<'orch' | 'note'>('fb:pl-side', 'orch'), [po, setPo] = useKept<'0' | '1'>('fb:pl-orch', '0'), [over, setOver] = useState(false)
-  const room = !plan && !sess && !phone && p.side && w >= NOTE_AT, side = room && (tab === 'note' || w >= ORCH_AT)
+  const room = !plan && !sess && !hab && !phone && p.side && w >= NOTE_AT, side = room && (tab === 'note' || w >= ORCH_AT)
   const planOrch = plan && grid && po === '1', sess3 = sess && w >= SESS_AT, shown = (side && tab === 'orch') || planOrch || sess3
-  const openOrch = () => { if (sess3) return; if (plan && grid) setPo('1'); else if (!plan && !sess && w >= ORCH_AT) { p.n.setScreen(false); setTab('orch'); p.setSide(true) } else setOver(true) }
+  const openOrch = () => { if (sess3) return; if (plan && grid) setPo('1'); else if (!plan && !sess && !hab && w >= ORCH_AT) { p.n.setScreen(false); setTab('orch'); p.setSide(true) } else setOver(true) }
   const openNote = () => { setTab('note'); if (!phone && w >= NOTE_AT) p.setSide(true); else p.n.setScreen(true) }
   useEffect(() => { if (p.orchReq && w > 0 && !phone) { openOrch(); p.onOrchReq() } }, [p.orchReq, w > 0])   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (p.n.screen && room) setTab('note') }, [p.n.screen, room])   // 노트에서 찾은 말로 왔다
@@ -137,8 +141,8 @@ function Body({ p, d, now, w, note }: { p: PlannerP; d: TasksData; now: number; 
   usePasteTo(phone ? null : x, () => (edit || choose || chosen.length > 1 ? undefined : chosen[0] ?? d.todos.find((t) => keyOf(t) === c.sel)))
   const det = et && edit ? <TaskWindow key={edit.n} x={x} t={et} by={edit.by} onKey={(k) => setEdit((e) => (e ? { ...e, key: k } : e))} close={() => setEdit(null)} /> : null
 
-  const ends = phone ? (plan ? <button className="btn ghost pl-ch" onClick={() => setChoose(true)}>고르기</button> : <button className={`rb glassb ${sess ? '' : 'orchb'}`} data-orch-btn={sess ? undefined : ''} onClick={sess ? () => setFind(!find) : () => p.go('orch')} title={sess ? '세션 찾기' : '오케스트레이터'} aria-label={sess ? '세션 찾기' : '오케스트레이터'}>{sess ? <Icon n="search" size={20} /> : p.face(26)}</button>)
-    : <>{sess ? <button className="btn sm" data-clean onClick={p.onClean}>세션 정리</button> : null}{shown && !planOrch ? null : <button className={`btn sm orch-t ${planOrch || over ? 'on' : ''}`} data-orch-btn aria-pressed={planOrch || over} onClick={() => flip.current()} title="오케스트레이터 (⌘⇧B)">{p.face(16)}오케스트레이터</button>}{grid ? <Seg label="시간표 보기" cls="pl-s" value={planOrch ? '' as 'day' : c.span === 'cals' && !cals ? 'day' : c.span} options={[['day', '하루'], ['week', '한 주'], ['month', '한 달'], ...(cals ? [['cals', '캘린더별'] as const] : [])] as const} onChange={(v) => { if (planOrch) setPo('0'); c.setSpan(v) }} /> : null}</>
+  const ends = phone ? hab ? <button className="rb glassb" onClick={() => window.dispatchEvent(new Event('fb:habit-new'))} title="습관 더하기" aria-label="습관 더하기"><Icon n="plus" size={20} /></button> : (plan ? <button className="btn ghost pl-ch" onClick={() => setChoose(true)}>고르기</button> : <button className={`rb glassb ${sess ? '' : 'orchb'}`} data-orch-btn={sess ? undefined : ''} onClick={sess ? () => setFind(!find) : () => p.go('orch')} title={sess ? '세션 찾기' : '오케스트레이터'} aria-label={sess ? '세션 찾기' : '오케스트레이터'}>{sess ? <Icon n="search" size={20} /> : p.face(26)}</button>)
+    : <>{idle ? <button className="btn sm" data-focus-new onClick={() => openFocusStart()} title="포커스 모드 — 한 가지에 집중하기"><Icon n="play" size={12} />포커스</button> : null}{sess ? <button className="btn sm" data-clean onClick={p.onClean}>세션 정리</button> : null}{shown && !planOrch ? null : <button className={`btn sm orch-t ${planOrch || over ? 'on' : ''}`} data-orch-btn aria-pressed={planOrch || over} onClick={() => flip.current()} title="오케스트레이터 (⌘⇧B)">{p.face(16)}오케스트레이터</button>}{grid ? <Seg label="시간표 보기" cls="pl-s" value={planOrch ? '' as 'day' : c.span === 'cals' && !cals ? 'day' : c.span} options={[['day', '하루'], ['week', '한 주'], ['month', '한 달'], ...(cals ? [['cals', '캘린더별'] as const] : [])] as const} onChange={(v) => { if (planOrch) setPo('0'); c.setSpan(v) }} /> : null}</>
   const head = phone && choose ? <div className="hdr td-h pl-h ch"><button className="btn ghost" onClick={() => { setChoose(false); setPicked([]) }}>취소</button><b>{chosen.length ? `${chosen.length}개 고름` : '할 일 고르기'}</b><button className="btn ghost" onClick={() => setPicked([...document.querySelectorAll<HTMLElement>('.pl-all .pl-row[data-id]')].map((e) => e.dataset.id!))}>모두</button></div>
       : <Head p={p} end={ends} />
   const time = <TimePane x={x} plan one={false} onOpen={(k) => openEdit(k)} onMany={(l, day, at) => void x.many(l as TaskRow[], { k: 'at', day, at })} />
@@ -155,7 +159,7 @@ function Body({ p, d, now, w, note }: { p: PlannerP; d: TasksData; now: number; 
   const three = (l: ReactNode, m: ReactNode, e: ReactNode, f1: { w: number; bar: object }, f2: { w: number; bar: object }) => <div className="pl-cols three" style={{ gridTemplateColumns: `minmax(0,${f1.w}%) 0 minmax(0,${f2.w - f1.w}%) 0 minmax(${ORCH_MIN}px,1fr)` }}>{l}<i className="td-div" {...f1.bar} />{m}<i className="td-div" {...f2.bar} />{e}</div>
   const sessBody = () => phone ? <>{list}<div className="pl-cl"><button className="btn ghost" data-clean onClick={p.onClean}>세션 정리</button></div></> : one ? (p.picked ? talk(true) : list) : sess3 ? three(list, talk(false), orchCell(), s1, s2) : <div className="pl-cols" style={{ gridTemplateColumns: 'minmax(0,38%) 0 minmax(0,1fr)' }}>{list}<i className="td-div" />{talk(false)}</div>
   const a = useSplit('fb:pl-today', 38, 26, 60), b = useSplit('fb:pl-all', 36, 24, 50), m = useSplit('fb:pl-mid', 63, 44, 82), na = useSplit('fb:pl-n1', 34, 24, 46), nb = useSplit('fb:pl-n2', 73, 58, 84), mid = Math.max(m.w, b.w + 18)
-  const body = sess ? sessBody() : phone ? (p.whole && !plan ? <TimePane x={x} one={false} onOpen={(k) => openEdit(k)} /> : plan ? all : today)
+  const body = hab ? <HabitBoard w={w} phone={phone} go={p.go} say={say} openFile={() => p.openDoc('orch', '.folderbot/habits.md')} /> : sess ? sessBody() : phone ? (p.whole && !plan ? <TimePane x={x} one={false} onOpen={(k) => openEdit(k)} /> : plan ? all : today)
     : plan ? grid ? planOrch ? three(all, today, orchCell(), b, { w: mid, bar: m.bar }) : month ? <div className="pl-cols" style={{ gridTemplateColumns: `minmax(0,${b.w}%) 0 minmax(0,1fr)` }}>{all}<i className="td-div" {...b.bar} />{time}</div> : <div className="pl-cols three" style={{ gridTemplateColumns: `minmax(0,${b.w}%) 0 minmax(0,${mid - b.w}%) 0 minmax(0,1fr)` }}>{all}<i className="td-div" {...b.bar} />{today}<i className="td-div" {...m.bar} />{time}</div>
       : one ? all : <div className="pl-cols" style={{ gridTemplateColumns: 'minmax(0,58%) 0 minmax(0,1fr)' }}>{all}<i className="td-div" />{today}</div>
       : month && grid && !one ? side ? <div className="pl-cols" style={{ gridTemplateColumns: `minmax(0,${nb.w}%) 0 minmax(${tab === 'orch' ? ORCH_MIN : 0}px,1fr)` }}>{time}<i className="td-div" {...nb.bar} />{right}</div> : <div className="pl-cols" style={{ gridTemplateColumns: 'minmax(0,1fr)' }}>{time}</div>
@@ -292,7 +296,7 @@ function TodayPane({ x, p, plan, now, openEdit, stack, onNote }: { x: Ctx; p: Pl
     {plan && !parts.loose.length && !parts.timed.length ? <div className="pl-empty"><b>오늘 할 일을 아직 안 골랐어요</b><span>왼쪽에서 [오늘로] 를 누르거나 여기로 끌어 놓으세요.</span></div> : null}
   </>
   const top = <><NowCard a={a} phone={phone} go={p.go} onPlan={() => p.open('all')} onOpen={openEdit} />{onNote ? <button className="nt-row" onClick={onNote}><Icon n="doc" size={phone ? 18 : 14} /><span className="b"><b>오늘 노트</b><span className="el">{n.peek || '떠오른 것을 적어 두세요'}</span></span><Icon n="chev" size={phone ? 16 : 12} /></button> : null}</>
-  const rest = <><Habits a={a} phone={phone} say={say} openFile={() => p.openDoc('orch', '.folderbot/habits.md')} /><Proposals a={a} /></>
+  const rest = <><TodayHabits a={a} phone={phone} say={say} go={p.go} open={() => p.open('hab')} /><Proposals a={a} /></>
   return <div className={`pl-pane pl-today ${dr.over ? 'drop' : ''} ${stack && !phone ? 'st' : ''}`} {...dr.props}>
     {phone ? null : <div className="pl-t"><h2>오늘</h2><span className="dd el">{dueText(d.day)}</span><span className="sp" />{parts.left ? <span className="su">{parts.left}개 · 약 {minText(parts.min)}</span> : null}</div>}
     <div className="pl-sc">{plan ? null : <Moved v={t.replan} c={c} todos={d.todos} phone={phone} />}{plan ? null : top}{phone ? <Near a={a} say={say} onWhole={() => p.open('today', true)} onOpen={(k) => openEdit(k)} /> : null}{list}{plan ? null : rest}</div>

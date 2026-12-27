@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs'
-import { KEEP_MS, allDayOn, dayTodos, due, sameTask, toAlarmEvent, toAlarmTask, wants, type AlarmEvent, type AlarmRef, type AlarmTask, type NotifyPrefs, type Ring, type Snooze } from '../core/alarms'
+import { KEEP_MS, allDayOn, dayTodos, due, sameTask, toAlarmEvent, toAlarmTask, wants, type AlarmEvent, type AlarmHabit, type AlarmRef, type AlarmTask, type NotifyPrefs, type Ring, type Snooze } from '../core/alarms'
 import { addDays } from '../core/day'
 import { ymd } from '../core/due'
 import type { TodoItem } from '../core/types'
@@ -22,6 +22,8 @@ export interface AlarmDeps {
   file: string
   gcal: Pick<Gcal, 'on' | 'rev' | 'forAlarms'>
   day: Pick<DayService, 'all' | 'calIds'>
+  /** HB · 오늘 아직 안 한 습관 */
+  habits?: () => AlarmHabit[]
   prefs: () => NotifyPrefs
   ring: (r: Ring) => void
   /** 이 맥이 울리는 맥인가 */
@@ -86,7 +88,7 @@ export class Alarms {
     // 먼 것은 한 시간에 한 번 읽으므로, 사흘 안의 일정은 자주 읽는 쪽만 믿는다 — 지운 일정이 먼 쪽에 남아 울리지 않게
     const far = this.far.events.filter((e) => !ids.has(e.id) && !have.has(e.id) && e.start >= edge), events = [...near, ...far], isFar = new Set(far.map((e) => e.id))
     return {
-      now, prefs, events, isFar, tasks: rows.map(({ t, p }) => toAlarmTask(t, p)).filter((t): t is AlarmTask => !!t),
+      now, prefs, events, isFar, tasks: rows.map(({ t, p }) => toAlarmTask(t, p)).filter((t): t is AlarmTask => !!t), habits: wants(prefs, 'habit') ? this.d.habits?.() ?? [] : [],
       day: { todos: dayTodos(rows, today), events: wants(prefs, 'event') || wants(prefs, 'day') ? near.filter((e) => allDayOn(e, today)).map((e) => e.title) : [] },
       since: { event: (e: AlarmEvent) => (isFar.has(e.id) ? this.far.prev : this.near.prev), other: this.checked }, fired: (k: string) => k in this.fired, snoozes: this.snoozes
     }
@@ -98,7 +100,7 @@ export class Alarms {
     if (cal) await load(NEAR_MS, FAR_MS); else this.skip(start)
     let now = this.now(), scene = this.scene(now, prefs), r = due(scene)
     // 울리기 직전 — 들고 있는 것이 낡았으면 다시 읽고 다시 센다
-    const evs = r.rings.filter((x) => x.kind !== 'task' && !(x.ref.k === 'day' && !scene.day.events.length)), far = evs.some((x) => x.ref.k === 'event' && scene.isFar.has(x.ref.id))
+    const evs = r.rings.filter((x) => x.kind !== 'task' && x.kind !== 'habit' && !(x.ref.k === 'day' && !scene.day.events.length)), far = evs.some((x) => x.ref.k === 'event' && scene.isFar.has(x.ref.id))
     if (cal && evs.length && (now - this.near.at > FRESH_MS || (far && now - this.far.at > FRESH_MS))) { await load(FRESH_MS, far ? FRESH_MS : FAR_MS); now = this.now(); scene = this.scene(now, prefs); r = due(scene) }
     if (this.closed) return
     for (const x of r.rings) { for (const k of [x.key, ...x.also]) this.fired[k] = now }

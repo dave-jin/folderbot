@@ -14,6 +14,8 @@ export interface HostConfig {
   quiet?: { from: string; to: string; off?: boolean }
   /** AL · 무엇을 맥과 폰으로 알리나 — 모양과 처음 값은 `core/alarms` 의 `readPrefs` */
   notify?: unknown
+  /** FM · 포커스 모드 설정(`core/focusCfg`) */
+  focus?: unknown
   claudeBin?: string
   /** claude setup-token 으로 만든 1년짜리 토큰 — 키체인을 못 읽는 문맥(헤드리스)의 대안 */
   claudeOauthToken?: string

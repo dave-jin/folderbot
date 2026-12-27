@@ -53,7 +53,7 @@ export interface DayTodo {
   rep?: string
 }
 export interface DayProposal { botId: string; folder: string; line: number; title: string; desc: string }
-export interface CalEvent { id: string; title: string; from: number; to: number; allDay?: boolean; /** «한가함» 으로 표시한 일정 — 빈 시간을 셀 때 막지 않는다 */ free?: boolean; /** GC · 어느 캘린더의 것 — 직접 이은 때만 */ cal?: string; /** 보기만 하는 까닭 — 없으면 여기서 고칠 수 있다 */ lock?: string; url?: string; /** RP · 반복 일정의 하나 — 고칠 때 어디까지인지 묻는다 */ rep?: boolean; /** 초대한 사람이 있다 — 고칠 때 메일을 보낼지 묻는다 */ guests?: boolean; /** 남이 나를 초대했다 — 내 답만 바꾼다 */ asked?: boolean; /** RL · 가서 하는 일정(장소가 있다) — 밀린 일을 넣을 때 앞뒤를 비운다 */ site?: boolean; /** 자정을 넘거나 길이가 없다 — 끌지 못하고 상세에서 고친다 */ odd?: boolean }
+export interface CalEvent { id: string; title: string; from: number; to: number; allDay?: boolean; /** «한가함» 으로 표시한 일정 — 빈 시간을 셀 때 막지 않는다 */ free?: boolean; /** GC · 어느 캘린더의 것 — 직접 이은 때만 */ cal?: string; /** 보기만 하는 까닭 — 없으면 여기서 고칠 수 있다 */ lock?: string; url?: string; /** RP · 반복 일정의 하나 — 고칠 때 어디까지인지 묻는다 */ rep?: boolean; /** 초대한 사람이 있다 — 고칠 때 메일을 보낼지 묻는다 */ guests?: boolean; /** 남이 나를 초대했다 — 내 답만 바꾼다 */ asked?: boolean; /** RL · 가서 하는 일정(장소가 있다) — 밀린 일을 넣을 때 앞뒤를 비운다 */ site?: boolean; /** FM · 화상 회의 링크가 있다 — 그 시간에는 포커스 소리가 저절로 꺼진다 */ call?: boolean; /** 자정을 넘거나 길이가 없다 — 끌지 못하고 상세에서 고친다 */ odd?: boolean }
 /** GC · 내 캘린더 하나 */
 export interface CalInfo { id: string; name: string; color: string; on: boolean; write: boolean; primary?: boolean; /** 이번에 못 읽었다 */ bad?: boolean }
 /** off 안 켬 · none 읽을 도구가 없음 · wait 첫 읽기 중 · ok · err 마지막 읽기·쓰기가 실패 */
@@ -68,7 +68,9 @@ export interface TodayData {
   replan?: ReplanView
   /** TS · 날짜도 폴더도 안 정한 인박스의 일 수 */
   inbox?: number
-  habits: HabitView[]
+  habits: (HabitView & { key: string })[]
+  /** HB · 네 주 동안 비어 있어 오늘에서 뺀 습관의 수 */
+  habitIdle?: number
   cal: {
     state: CalState; account?: string; error?: string; events: CalEvent[]
     /** GC · 구글에 직접 이었나, 옛 `gog` 명령인가 · 내 캘린더들 · 로그인(`can` 할 수 있음 · `wait` 브라우저에서 기다리는 중 · `err` 안 된 까닭 · `need` 풀려서 다시 해야 함) */

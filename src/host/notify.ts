@@ -15,6 +15,8 @@ export class Notifier {
   log: (s: string) => void = () => {}
   /** 마지막 푸시 결과 — /api/health 가 감시기에 내보낸다 */
   lastPush: { t: number; ok: number; fail: number; code?: number } | null = null
+  /** FM · 지금은 모아 둘 소식인가 — 집중하는 동안 다른 폴더의 «끝남» · «루틴» 은 울리지 않고 목록에만 남는다 */
+  held: (kind: NotifyKind, botId: string) => boolean = () => false
   constructor(private cfg: HostConfig) {
     try { this.events = JSON.parse(readFileSync(this.file, 'utf8')) as NotifyEvent[] } catch { this.events = [] }
     if (!cfg.vapid) { const k = webpush.generateVAPIDKeys(); cfg.vapid = { publicKey: k.publicKey, privateKey: k.privateKey }; saveConfig(cfg) }
@@ -34,7 +36,7 @@ export class Notifier {
    * `push: false` 는 이 한 건만 폰에 안 보낸다(루틴마다 끌 수 있다) · `silent` 는 목록에만 · `force` 는 시험(설정과 밤을 안 본다).
    */
   emit(kind: NotifyKind, botId: string, title: string, body: string, sessionId?: string, opts: { push?: boolean; mac?: boolean; force?: boolean; silent?: boolean; ref?: AlarmRef; /** 폰이 꺼져 있으면 이때까지만 들고 있는다 */ until?: number } = {}): NotifyEvent {
-    const p = this.prefs(), loud = !!opts.force || (!opts.silent && !(this.quiet() && kind !== 'awaiting' && !(p.quietPass && isAlarm(kind)))), mac = loud && opts.mac !== false && (!!opts.force || p.kinds[kind].mac), phone = loud && (!!opts.force || (p.kinds[kind].phone && opts.push !== false))
+    const p = this.prefs(), loud = !!opts.force || (!opts.silent && !this.held(kind, botId) && !(this.quiet() && kind !== 'awaiting' && !(p.quietPass && isAlarm(kind)))), mac = loud && opts.mac !== false && (!!opts.force || p.kinds[kind].mac), phone = loud && (!!opts.force || (p.kinds[kind].phone && opts.push !== false))
     const n: NotifyEvent = { id: `n_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, t: Date.now(), kind, botId, sessionId, title, body, read: false, ...(opts.ref ? { ref: opts.ref } : {}), ...(mac ? {} : { mac: false as const }) }
     this.events.unshift(n); this.events = this.events.slice(0, 300)
     atomicWrite(this.file, JSON.stringify(this.events))

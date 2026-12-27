@@ -14,8 +14,8 @@ import type { NotifyKind, TodoItem } from './types'
  */
 
 // ── 무엇을 어디로 ──
-export type AlarmKind = 'event' | 'task' | 'day'
-export const isAlarm = (k: NotifyKind): k is AlarmKind => k === 'event' || k === 'task' || k === 'day'
+export type AlarmKind = 'event' | 'task' | 'day' | 'habit'
+export const isAlarm = (k: NotifyKind): k is AlarmKind => k === 'event' || k === 'task' || k === 'day' || k === 'habit'
 export interface Where { mac: boolean; phone: boolean }
 export interface NotifyPrefs {
   kinds: Record<NotifyKind, Where>
@@ -31,7 +31,7 @@ export interface NotifyPrefs {
 }
 const both: Where = { mac: true, phone: true }, mac: Where = { mac: true, phone: false }
 /** 맥은 모두, 폰은 사람을 부르는 것만 — 끝남 · 오류까지 폰에 보내면 하루 수백 번 울린다(2026-10-19 결정) */
-export const PREFS_DEFAULT: NotifyPrefs = { kinds: { event: both, task: both, day: both, awaiting: both, error: mac, done: mac, routine: mac, todo: mac, focus: mac }, event: 'cal', task: 0, dayAt: '09:00', quietPass: true }
+export const PREFS_DEFAULT: NotifyPrefs = { kinds: { event: both, task: both, day: both, habit: both, awaiting: both, error: mac, done: mac, routine: mac, todo: mac, focus: mac }, event: 'cal', task: 0, dayAt: '09:00', quietPass: true }
 export const PREF_KINDS = Object.keys(PREFS_DEFAULT.kinds) as NotifyKind[]
 
 /** 저장된 것이나 화면이 보낸 것을 `was` 위에 얹는다 — 모르는 칸과 이상한 값은 버린다 */
@@ -53,20 +53,23 @@ export type AlarmRef =
   | { k: 'event'; id: string; cal?: string; day: string; start: number; end: number; allDay?: boolean; place?: string; join?: string; url?: string }
   | { k: 'task'; botId: string; folder: string; rel?: string; tid?: string; title: string; day: string; at: number; min: number }
   | { k: 'day'; day: string }
+  | { k: 'habit'; key: string; name: string; day: string }
 
 export interface AlarmEvent { id: string; cal?: string; title: string; day: string; start: number; end: number; allDay: boolean; /** 몇 분 앞에 울리나 */ mins: number[]; place?: string; join?: string; url?: string }
 export interface AlarmTask { key: string; botId: string; folder: string; rel?: string; tid?: string; title: string; day: string; at: number; min: number }
+/** HB · 오늘 아직 안 한 습관 — `ats` 는 울릴 때들(시각 · 다른 습관을 마친 때) */
+export interface AlarmHabit { key: string; name: string; day: string; body: string; ats: { id: string; at: number }[] }
 /** 그날의 모음에 들 것 */
 export interface DayList { todos: string[]; events: string[] }
 export interface Ring { key: string; /** 이미 울린 것으로 함께 적을 이름표 */ also: string[]; kind: AlarmKind; at: number; title: string; body: string; ref: AlarmRef; /** 배너 없이 목록에만 */ silent: boolean; /** 이때까지 못 전하면 버린다 */ until: number }
 /** «10분 뒤 다시» */
 export interface Snooze { key: string; at: number; ref: AlarmRef; title: string }
 
-const MIN = 60_000, LATE = 10 * MIN, LATE_DAY = 3 * 60 * MIN, DAY = 24 * 60 * MIN
+const MIN = 60_000, LATE = 10 * MIN, LATE_DAY = 3 * 60 * MIN, LATE_HABIT = 60 * MIN, DAY = 24 * 60 * MIN
 const at0 = (day: string, min = 0): number => { const [y, m, d] = day.split('-').map(Number); return new Date(y, m - 1, d, 0, min).getTime() }
 export const taskStart = (t: { day: string; at: number }): number => at0(t.day, t.at)
 
-const LINK = /https:\/\/[^\s<>"']+/, MEET = /https:\/\/(?:[\w-]+\.)*(?:zoom\.us|meet\.google\.com|teams\.microsoft\.com|teams\.live\.com|webex\.com|whereby\.com)\/[^\s<>"']+/i
+const LINK = /https:\/\/[^\s<>"']+/; export const MEET = /https:\/\/(?:[\w-]+\.)*(?:zoom\.us|meet\.google\.com|teams\.microsoft\.com|teams\.live\.com|webex\.com|whereby\.com)\/[^\s<>"']+/i
 /**
  * 구글 일정 한 건 → 울릴 모양. 취소 · 거절 · 근무 위치 · Akiflow 복사본은 null.
  * `basic` 은 그 캘린더의 기본 알림(분) — 구글에서 읽지 못하는 길(옛 `gog`)이면 구글의 처음 값인 10분으로 본다.
@@ -110,7 +113,7 @@ const taskRef = ({ key: _, ...t }: AlarmTask): AlarmRef => ({ k: 'task', ...t })
 
 export interface Scene {
   now: number; prefs: NotifyPrefs
-  events: AlarmEvent[]; tasks: AlarmTask[]; day: DayList
+  events: AlarmEvent[]; tasks: AlarmTask[]; day: DayList; habits?: AlarmHabit[]
   /** 이 뒤에 울릴 것만 본다. 일정은 «직전에 구글을 읽은 때» 다 — 그사이 밖에서 넣은 일정의 알림도 놓치지 않는다 */
   since: { event: (e: AlarmEvent) => number; other: number }
   fired: (key: string) => boolean
@@ -132,6 +135,11 @@ export function due(s: Scene): { rings: Ring[]; next: number | null; /** 버릴 
     if (at > now) { later(at); continue }
     if (at > s.since.other && !s.fired(key)) rings.push({ key, also: [], kind: 'task', at, title: t.title, body: taskBody(t, now), ref: taskRef(t), silent: now > start + LATE, until: start + LATE })
   }
+  // 한 습관의 여러 시각을 한꺼번에 놓쳤으면 마지막 하나만. 하루가 길어 한 시간까지는 늦게라도 울린다
+  if (wants(prefs, 'habit')) for (const h of s.habits ?? []) {
+    const id = (x: { id: string }) => `h:${h.key}:${h.day}:${x.id}`, hit = h.ats.filter((x) => { later(x.at); return x.at <= now && x.at > s.since.other && !s.fired(id(x)) }).sort((a, b) => b.at - a.at); if (!hit.length) continue
+    rings.push({ key: id(hit[0]), also: hit.slice(1).map(id), kind: 'habit', at: hit[0].at, title: h.name, body: h.body, ref: { k: 'habit', key: h.key, name: h.name, day: h.day }, silent: now - hit[0].at > LATE_HABIT, until: hit[0].at + LATE_HABIT })
+  }
   if (wants(prefs, 'day')) {
     const day = ymd(new Date(now)), mins = Number(prefs.dayAt.slice(0, 2)) * 60 + Number(prefs.dayAt.slice(3)), at = at0(day, mins), key = `d:${day}`
     if (at > now) later(at); else {
@@ -150,6 +158,7 @@ function again(z: Snooze, s: Scene): Ring | null {
   const base = { key: z.key, also: [], at: z.at, silent: false, until: s.now + LATE }, r = z.ref
   if (r.k === 'event') { const e = s.events.find((x) => x.id === r.id && x.start === r.start); return e ? { ...base, kind: 'event', title: e.title, body: eventBody(e, s.now), ref: eventRef(e) } : null }
   if (r.k === 'task') { const t = s.tasks.find((x) => sameTask(x, r)); return t ? { ...base, kind: 'task', title: t.title, body: taskBody(t, s.now), ref: taskRef(t) } : null }
+  if (r.k === 'habit') { const h = s.habits?.find((x) => x.key === r.key && x.day === r.day); return h ? { ...base, kind: 'habit', title: h.name, body: h.body, ref: r } : null }
   const txt = r.day === ymd(new Date(s.now)) ? dayText(s.day) : null; return txt ? { ...base, kind: 'day', ...txt, ref: r } : null
 }
 /** 같은 할 일인가 — 번호가 있으면 번호로, 없으면 자리와 이름으로. 시각까지 같아야 한다 */

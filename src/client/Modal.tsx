@@ -82,3 +82,6 @@ export function Seg<T extends string>({ value, options, onChange, label, cls = '
     {options.map(([v, t]) => <button key={v} type="button" role="radio" aria-checked={value === v} data-v={v} className={value === v ? 'on' : ''} onClick={() => onChange(v)}>{t}</button>)}
   </span>
 }
+
+/** 켜고 끄기 하나 — 설정 줄의 오른쪽 */
+export const Sw = ({ on, label, flip }: { on: boolean; label: string; flip: () => void }) => <button type="button" className="nk-sw" role="switch" aria-checked={on} aria-label={label} onClick={flip}><i /></button>
