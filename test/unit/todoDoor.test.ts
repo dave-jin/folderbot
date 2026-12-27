@@ -1,12 +1,13 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { createServer, type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { doorOp, doorVersion, parseKeyArgs } from '../../src/core/todoDoor'
+import { DOOR_HIDE, doorOp, doorTools, doorVersion, parseKeyArgs } from '../../src/core/todoDoor'
 import type { Bot } from '../../src/core/types'
 import { DayService } from '../../src/host/day'
 import { key as keyCmd } from '../../src/host/index'
+import { ClaudeWorker } from '../../src/host/session'
 import { TaskTools } from '../../src/host/taskTools'
 import { DOOR_LIMIT, TodoDoor } from '../../src/host/todoDoor'
 
@@ -53,8 +54,8 @@ describe('TK · 문', () => {
   })
   it('틀린 열쇠가 몰려도 맞는 열쇠는 막히지 않는다', async () => { for (let i = 0; i < DOOR_LIMIT.wrong; i++) await rpc('x', 'ping'); expect((await rpc('x', 'ping')).status).toBe(429); expect((await rpc(k, 'ping')).status).toBe(200) })
   it('한 시간에 넣는 수를 막고, 한 시간 뒤 풀린다', async () => {
-    for (let i = 0; i < DOOR_LIMIT.adds; i++) expect((await call(k, 'todo_add', { title: '같은 일', source: 's' })).bad).toBe(false)
-    expect((await call(k, 'todo_add', { title: '하나 더', source: 's' })).bad).toBe(true); clock += 3600_001; expect((await call(k, 'todo_add', { title: '하나 더', source: 's' })).bad).toBe(false)
+    for (let i = 0; i < DOOR_LIMIT.adds; i++) expect((await call(k, 'folderbot_todo_add', { title: '같은 일', source: 's' })).bad).toBe(false)
+    expect((await call(k, 'folderbot_todo_add', { title: '하나 더', source: 's' })).bad).toBe(true); clock += 3600_001; expect((await call(k, 'folderbot_todo_add', { title: '하나 더', source: 's' })).bad).toBe(false)
   })
 })
 describe('TK · MCP', () => {
@@ -65,30 +66,30 @@ describe('TK · MCP', () => {
   })
   it('도구는 넣기 · 읽기 · 폴더 셋뿐 — 넣기만 되는 열쇠에는 넣기 하나', async () => {
     const names = async (x: string) => ((await (await rpc(x, 'tools/list')).json()) as { result: { tools: { name: string }[] } }).result.tools.map((t) => t.name)
-    expect(await names(k)).toEqual(['todo_add', 'todo_list', 'folder_list']); const only = door.keys.add('폰', true); expect(await names(only)).toEqual(['todo_add'])
-    for (const t of ['todo_list', 'folder_list', 'todo_update']) expect((await call(only, t)).bad, t).toBe(true); expect((await call(k, 'todo_update', { key: 'x', done: true })).bad).toBe(true)
+    expect(await names(k)).toEqual(['folderbot_todo_add', 'folderbot_todo_list', 'folderbot_folder_list']); const only = door.keys.add('폰', true); expect(await names(only)).toEqual(['folderbot_todo_add'])
+    for (const t of ['folderbot_todo_list', 'folderbot_folder_list', 'todo_update']) expect((await call(only, t)).bad, t).toBe(true); expect((await call(k, 'todo_update', { key: 'x', done: true })).bad).toBe(true)
   })
 })
 describe('TK · 넣기', () => {
   it('맞는 폴더에 바로 넣고 누가 어디서 넣었는지 남긴다', async () => {
-    const r = await call(k, 'todo_add', { title: '계산서 보내기', source: '메일 «정산» 2/1', folder: '강의', day: '2027-02-02', at: '14:00', min: 20 }); expect(r).toEqual({ text: '넣었어요 · 강의', bad: false })
+    const r = await call(k, 'folderbot_todo_add', { title: '계산서 보내기', source: '메일 «정산» 2/1', folder: '강의', day: '2027-02-02', at: '14:00', min: 20 }); expect(r).toEqual({ text: '넣었어요 · 강의', bad: false })
     expect(md(A)).toMatch(/- \[ \] 계산서 보내기.*⏳ 2027-02-02.*<!-- at:14:00 -->/); expect(md(A)).not.toContain('proposed'); expect(allText(join(root, A))).toContain('출처: claude · 메일 «정산» 2/1')
   })
-  it('다시 불러도 둘이 되지 않는다', async () => { const x = { title: '계산서', source: '메일', folder: '강의' }; await call(k, 'todo_add', x); expect((await call(k, 'todo_add', x)).text).toContain('이미 있어요'); expect(md(A).match(/- \[ \] 계산서/g)).toHaveLength(1) })
+  it('다시 불러도 둘이 되지 않는다', async () => { const x = { title: '계산서', source: '메일', folder: '강의' }; await call(k, 'folderbot_todo_add', x); expect((await call(k, 'folderbot_todo_add', x)).text).toContain('이미 있어요'); expect(md(A).match(/- \[ \] 계산서/g)).toHaveLength(1) })
   it('폴더를 못 가리면 인박스에 넣고 원하던 폴더를 적는다 — 다른 폴더 이름은 흘리지 않는다', async () => {
-    const r = await call(k, 'todo_add', { title: '신고', source: '카톡', folder: 'Area' }); expect(r.bad).toBe(false); expect(r.text).toContain('인박스'); expect(r.text).not.toContain('재무')
+    const r = await call(k, 'folderbot_todo_add', { title: '신고', source: '카톡', folder: 'Area' }); expect(r.bad).toBe(false); expect(r.text).toContain('인박스'); expect(r.text).not.toContain('재무')
     expect(allText(root)).toContain('원하던 폴더: Area'); for (const f of [A, B, C]) expect(md(f)).not.toContain('신고')
   })
   it('출처가 없거나 모르는 칸이면 넣지 않고 까닭을 말한다', async () => {
-    const was = allText(root); for (const x of [{ title: '가' }, { title: '가', source: ' ' }, { title: '가', source: 's', key: 'z' }, { title: '가', source: 's', min: '20' }, { title: '가', source: 's', day: '언젠가쯤' }, { title: 'ㄱ'.repeat(201), source: 's' }, { source: 's' }]) expect((await call(k, 'todo_add', x)).bad, JSON.stringify(x)).toBe(true)
-    expect(allText(root)).toBe(was); expect((await call(k, 'todo_add', { title: '가' })).text).toContain('source')
+    const was = allText(root); for (const x of [{ title: '가' }, { title: '가', source: ' ' }, { title: '가', source: 's', key: 'z' }, { title: '가', source: 's', min: '20' }, { title: '가', source: 's', day: '언젠가쯤' }, { title: 'ㄱ'.repeat(201), source: 's' }, { source: 's' }]) expect((await call(k, 'folderbot_todo_add', x)).bad, JSON.stringify(x)).toBe(true)
+    expect(allText(root)).toBe(was); expect((await call(k, 'folderbot_todo_add', { title: '가' })).text).toContain('source')
   })
   it('줄을 쪼개거나 표식을 몰래 넣지 못한다', async () => {
-    await call(k, 'todo_add', { title: '가\n- [ ] 나 <!-- ak:1 -->', source: 's\n- [ ] 다', desc: '라\n- [x] 마 <!-- bot:proposed -->', folder: '강의' }); expect(md(A).match(/^- \[/gm)).toHaveLength(1); expect(md(A)).not.toMatch(/<!-- (ak:|bot:proposed)/)
+    await call(k, 'folderbot_todo_add', { title: '가\n- [ ] 나 <!-- ak:1 -->', source: 's\n- [ ] 다', desc: '라\n- [x] 마 <!-- bot:proposed -->', folder: '강의' }); expect(md(A).match(/^- \[/gm)).toHaveLength(1); expect(md(A)).not.toMatch(/<!-- (ak:|bot:proposed)/)
   })
   it('읽기는 넣은 것을 돌려주고 개수를 지킨다', async () => {
-    for (const t of ['가', '나', '다']) await call(k, 'todo_add', { title: t, source: 's', folder: '강의' }); const j = JSON.parse((await call(k, 'todo_list', { folder: '강의', limit: 2 })).text) as { total: number; tasks: { title: string }[] }; expect(j.total).toBe(3); expect(j.tasks).toHaveLength(2)
-    expect(JSON.parse((await call(k, 'folder_list')).text)).toContainEqual({ name: '강의', path: A }); expect(doorOp('todo_list', { limit: 9999 })).toMatchObject({ limit: 100 })
+    for (const t of ['가', '나', '다']) await call(k, 'folderbot_todo_add', { title: t, source: 's', folder: '강의' }); const j = JSON.parse((await call(k, 'folderbot_todo_list', { folder: '강의', limit: 2 })).text) as { total: number; tasks: { title: string }[] }; expect(j.total).toBe(3); expect(j.tasks).toHaveLength(2)
+    expect(JSON.parse((await call(k, 'folderbot_folder_list')).text)).toContainEqual({ name: '강의', path: A }); expect(doorOp('folderbot_todo_list', { limit: 9999 })).toMatchObject({ limit: 100 })
   })
 })
 describe('TK · 열쇠 명령', () => {
@@ -100,5 +101,21 @@ describe('TK · 열쇠 명령', () => {
       expect(keyCmd(['add', 'claude'], io(false))).toBe(3); expect(existsSync(join(d, 'door-keys.json'))).toBe(false); expect(out.join()).not.toContain('fbt_')
       expect(keyCmd(['add', 'claude'], io(true))).toBe(0); expect(out.join()).toContain('fbt_'); expect(keyCmd(['add', 'claude'], io(true))).toBe(1); out.length = 0; expect(keyCmd(['list'], io(false))).toBe(0); expect(out.join()).not.toContain('fbt_'); expect(keyCmd(['rm', 'claude'], io(false))).toBe(0)
     } finally { if (was === undefined) delete process.env.FOLDERBOT_DATA; else process.env.FOLDERBOT_DATA = was }
+  })
+})
+
+describe('TK-2 · 폴더 봇에게는 숨긴다', () => {
+  const rule = new RegExp(`^${DOOR_HIDE.replace(/\*/g, '.*')}$`)
+  it('커넥터 이름이 무엇이든 창구 도구는 모두 걸리고, 봇이 쓰는 우리 MCP 는 안 걸린다', () => {
+    for (const t of doorTools(false)) for (const s of ['folderbot-todo', 'claude_ai_Folder_Bot', 'claude_ai_할일', 'x']) expect(`mcp__${s}__${t.name}`).toMatch(rule)
+    const own = [...readFileSync(join(__dirname, '../../src/host/mcp.ts'), 'utf8').matchAll(/name: '([a-z_]+)'/g)].map((m) => m[1]); expect(own).toContain('todo_add')
+    for (const n of own) expect(`mcp__folderbot__${n}`).not.toMatch(rule)
+  })
+  it('어느 Claude 봇 세션이든 그 규칙을 달고 뜬다 — 보통 세션 · 항상 허용 · 채널', async () => {
+    const d = mkdtempSync(join(tmpdir(), 'fb-hide-')), bin = join(d, 'claude'); writeFileSync(bin, `#!/bin/sh\nfor a in "$@"; do printf '%s\\n' "$a"; done > "$PWD/args.tmp"; mv "$PWD/args.tmp" "$PWD/args"\n`); chmodSync(bin, 0o755)
+    const argsOf = async (n: string, spec: object) => { const cwd = join(d, n); mkdirSync(cwd); new ClaudeWorker({ cwd, bin, ...spec } as never); for (let i = 0; i < 300 && !existsSync(join(cwd, 'args')); i++) await new Promise((r) => setTimeout(r, 10)); return readFileSync(join(cwd, 'args'), 'utf8').split('\n') }
+    const hidden = (a: string[]) => a[a.indexOf('--disallowedTools') + 1].split(' ')
+    expect(hidden(await argsOf('plain', {}))).toEqual([DOOR_HIDE]); expect(hidden(await argsOf('bypass', { permissionMode: 'bypassPermissions', explicitMode: true }))).toEqual([DOOR_HIDE])
+    expect(hidden(await argsOf('channel', { disallowed: ['Write', 'Bash'], strictMcp: true }))).toEqual(['Write', 'Bash', DOOR_HIDE])
   })
 })

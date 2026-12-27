@@ -95,7 +95,7 @@ export class TodoDoor {
   }
 
   private call(key: DoorKey, name: string, args: Record<string, unknown>): string {
-    if (name === 'folder_list') return JSON.stringify(this.d.folders().map((f) => ({ name: f.name, path: f.rel })))
+    if (name === 'folderbot_folder_list') return JSON.stringify(this.d.folders().map((f) => ({ name: f.name, path: f.rel })))
     const op = doorOp(name, args)
     if (op.op === 'list') return JSON.stringify(this.d.tasks.list(op))
     if (op.op !== 'add') throw new Error('넣기와 읽기만 돼요')

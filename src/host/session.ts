@@ -24,6 +24,7 @@ import type { Bot, ChatItem, PermissionMode, PermissionRequest, QueuedMsg, Sessi
 import type { TurnFrom } from '../core/turnGuard'
 import type { DocReq } from '../core/docReq'
 import { channelSpawn, channelVerdict, type Trust } from '../core/bridges'
+import { DOOR_HIDE } from '../core/todoDoor'
 import { compactReason, rotateReason } from '../core/compact'
 import { extraComms, forkHandover, migrateArea, takeoverMode } from '../core/autoArea'
 import { askAdd, askClose, askSeen, type AskMark } from '../core/askMark'
@@ -183,7 +184,7 @@ export class ClaudeWorker extends EventEmitter {
     for (const d of spec.addDirs ?? []) args.push('--add-dir', d)
     if (spec.mcpConfig) args.push('--mcp-config', spec.mcpConfig)
     if (spec.strictMcp) args.push('--strict-mcp-config')
-    if (spec.disallowed?.length) args.push('--disallowedTools', spec.disallowed.join(' '))
+    args.push('--disallowedTools', [...(spec.disallowed ?? []), DOOR_HIDE].join(' '))   // TK-2 · 바깥 에이전트용 할 일 창구는 어느 봇 세션에서도 숨긴다
     if (spec.allowed?.length) args.push('--allowedTools', spec.allowed.join(' '))
     if (spec.model) args.push('--model', spec.model)
     if (spec.effort) args.push('--effort', spec.effort)
