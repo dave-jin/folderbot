@@ -59,7 +59,7 @@ export const gainOf = (v: number): number => (v > 0 ? .9 * Math.pow(Math.min(100
 export type Bed = TickSound | RestSound
 /** 받아서 푼 소리 하나 */
 type Got = Cut & { buf: AudioBuffer }
-/** 묶음을 이만큼 기다린다 — 넘으면 만들어 내는 소리로 시작하고, 다음 소리부터 묶음을 쓴다 */
+/** 묶음을 이만큼 기다린다 — 넘으면 만들어 내는 소리로 시작하고, 묶음이 오는 대로 갈아탄다 */
 const PATIENCE = 2500, BEDS = new Set(['rain', 'wave', 'bird'])
 /** 이어지는 소리를 켜고 끌 때 뚝 끊기지 않게 (초) */
 const FADE = .5
@@ -79,10 +79,10 @@ class Player {
     const p = this.load().then(async (l) => { const m = l?.[k], c = this.c; return m && c ? { ...m, buf: await c.decodeAudioData(m.bytes.slice().buffer) } : null }).catch(() => null).then((g) => { if (!g) this.got.delete(k); return g })
     this.got.set(k, p); return p
   }
-  /** 묶음의 소리로, 없거나 늦으면 만들어 내는 소리로 — `go` 는 꼭 한 번 불린다 */
-  private with(k: string, go: (g: Got | null) => void): void {
+  /** 묶음의 소리로, 없거나 늦으면 만들어 내는 소리로 — `go` 는 꼭 한 번 불린다. 늦어서 물러난 뒤에 묶음이 오면 `came` 을 부른다 */
+  private with(k: string, go: (g: Got | null) => void, came?: () => void): void {
     if (typeof __FB_SOUNDS__ !== 'string' || !__FB_SOUNDS__) return go(null)
-    let did = false; const once = (g: Got | null) => { if (!did) { did = true; window.clearTimeout(late); go(g) } }, late = window.setTimeout(() => once(null), PATIENCE); void this.find(k).then(once)
+    let did = false; const once = (g: Got | null) => { if (!did) { did = true; window.clearTimeout(late); go(g) } }, late = window.setTimeout(() => once(null), PATIENCE); void this.find(k).then((g) => (did ? g && came?.() : once(g)))
   }
   private on(): Ctx | null {
     if (!this.c) { if (typeof AudioContext === 'undefined') return null; this.c = new AudioContext(); this.m = this.c.createGain(); this.m.connect(this.c.destination) }
@@ -105,7 +105,7 @@ class Player {
     this.stop(); if (!kind || kind === 'none') return
     const c = this.on(); if (!c || !this.m) return
     this.kind = kind; const b = this.bus = c.createGain(), turn = this.turn; b.connect(this.m)
-    this.with(kind, (g) => { if (turn === this.turn) this.begin(c, b, kind, g) })
+    this.with(kind, (g) => { if (turn === this.turn) this.begin(c, b, kind, g) }, () => { if (turn === this.turn) { this.play(null); this.play(kind) } })
   }
   private begin(c: Ctx, b: GainNode, kind: Bed, g: Got | null): void {
     const k = TICK[kind as TickSound]

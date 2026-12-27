@@ -1,6 +1,6 @@
 // SO · 소리 묶음 (2026-12-27 Dave «모든 효과음을 고급스럽게») — `focusSound.ts` 만 브라우저에 올려 본다(호스트 없음 · 몇 초)
 // ① 묶음이 있으면 열 가지 모두 받은 소리로 난다(만들어 내는 소리가 하나도 안 섞인다) ② 째깍은 간격이 고르고 한 줄을 돌려 쓴다 ③ 이어지는 소리는 되풀이할 자리로 돌고 끌 때 잦아든다
-// ④ 묶음이 없거나 · 404 거나 · 깨졌으면 예전처럼 만들어 낸다 ⑤ 받는 사이에 끄면 울리지 않고, 다른 소리로 바꾸면 나중 것만 난다 ⑥ 늦으면 만들어 내는 소리로 시작한다
+// ④ 묶음이 없거나 · 404 거나 · 깨졌으면 예전처럼 만들어 낸다 ⑤ 받는 사이에 끄면 울리지 않고, 다른 소리로 바꾸면 나중 것만 난다 ⑥ 늦으면 만들어 내는 소리로 시작하고, 묶음이 오면 갈아탄다(끈 뒤에 오면 조용하다)
 // 고치기 전 판(62d61ad)은 묶음을 모른다 — ①②③ 이 빨갛다. 진짜 묶음(sounds/open)이 풀려 있으면 그것도 한 번 풀어 본다. 실패면 exit 1.
 import { build } from 'esbuild'
 import { existsSync, readFileSync } from 'node:fs'
@@ -36,6 +36,14 @@ await Promise.all([
     for (const [h, k] of [['play', 'timer'], ['play', 'wave'], ...(o?.delay ? [] : [['once', 'gong'], ['play', 'bird']])]) { const { l } = await run(pg, h, k, late); r.push([k, made(l), l.length]) }
     check(`${name} → 만들어 낸 소리`, r.every((x) => x[1]), r)
   })),
+  step('늦게 온 묶음', async () => {
+    const r = {}
+    await Promise.all([['timer', false], ['rain', false], ['timer', true]].map(async ([k, off]) => {
+      const pg = await open('/s.pack', fake, { delay: 3500 })
+      r[k + (off ? ' 끔' : '')] = await pg.evaluate(async ([k, off]) => { const w = (n) => new Promise((x) => setTimeout(x, n)), p = FS.player; L.length = 0; p.play(k); await w(3000); const a = L.slice(); if (off) p.play(null); L.length = 0; await w(1800); const b = L.slice(), now = p.now; p.play(null); return { a, b, now } }, [k, off])
+    }))
+    check('늦게 오면 갈아탄다', ['timer', 'rain'].every((k) => made(r[k].a) && r[k].b.some((x) => x.d === (k === 'rain' ? 2 : .4)) && r[k].now === k) && !r['timer 끔'].b.length && r['timer 끔'].now === null, Object.fromEntries(Object.entries(r).map(([k, v]) => [k, [v.a.length, v.b.map((x) => x.d ?? x.k).slice(-3), v.now]])))
+  }),
   step('진짜 묶음', async () => {
     if (!existsSync(PACK)) return console.log('--   진짜 묶음은 풀려 있지 않다 — 건너뛴다')
     const pg = await open('/s.pack', readFileSync(PACK)), r = {}
