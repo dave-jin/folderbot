@@ -14,14 +14,14 @@ export const OPEN_CACHE = 'fb-open'
 export const OPEN_KEY = '/__fb-open'
 export const OPEN_TTL_MS = 5 * 60_000
 
-export interface PushTarget { botId: string; sessionId?: string; at: number }
+export interface PushTarget { botId: string; sessionId?: string; /** 일정 · 할 일 알림이면 그 알림의 번호 — 창을 연다 */ al?: string; at: number }
 
 /** 칸 내용이 쓸 만한가 — 폴더가 있고 5분 안 */
 export function freshTarget(d: unknown, now = Date.now()): PushTarget | null {
   const t = d as Partial<PushTarget> | null
   if (!t || typeof t.botId !== 'string' || !t.botId) return null
   if (typeof t.at !== 'number' || now - t.at > OPEN_TTL_MS || t.at - now > 60_000) return null
-  return { botId: t.botId, ...(t.sessionId ? { sessionId: String(t.sessionId) } : {}), at: t.at }
+  return { botId: t.botId, ...(t.sessionId ? { sessionId: String(t.sessionId) } : {}), ...(t.al ? { al: String(t.al) } : {}), at: t.at }
 }
 
 /** 칸을 꺼내고 지운다 — 없거나 낡았으면 null */
@@ -46,17 +46,17 @@ export function dropPushOpen(): void {
  * 화면 쪽 — 앞에 나올 때마다 칸을 확인한다. 돌려주는 함수로 떼어 낸다.
  * `go` 는 매번 최신 것을 부르도록 함수로 받는다.
  */
-export function watchPushOpen(go: () => (botId: string, sid?: string) => void): () => void {
+export function watchPushOpen(go: () => (botId: string, sid?: string, al?: string) => void): () => void {
   let busy = false
   const pull = () => {
     if (busy) return
     busy = true
-    void takePushOpen().then((t) => { busy = false; if (t) go()(t.botId, t.sessionId) })
+    void takePushOpen().then((t) => { busy = false; if (t) go()(t.botId, t.sessionId, t.al) })
   }
   const onMsg = (e: MessageEvent) => {
     const t = freshTarget(e.data?.type === 'fb:open' ? e.data : null)
     if (!t) return
-    dropPushOpen(); go()(t.botId, t.sessionId)
+    dropPushOpen(); go()(t.botId, t.sessionId, t.al)
   }
   const onVis = () => { if (document.visibilityState === 'visible') pull() }
   pull()

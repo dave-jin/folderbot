@@ -201,6 +201,15 @@ export class Gcal {
   private async around(from: string, to: string): Promise<unknown[]> {
     const n = this.link; try { const r = await this.src().around(rfc3339(from, 0), rfc3339(to, 0), this.direct ? await this.loadCals() : []); if (n === this.link) { this.bad = r.bad; this.need = false } return r.events } catch (e) { if (n === this.link) this.need = this.direct && e instanceof GcalError && e.kind === 'auth'; throw e }
   }
+  /** AL · 일정이 바뀌었을 수 있다 — 여기서 고쳤거나, 캘린더를 켜고 껐거나, 새로 이었다 */
+  get rev(): number { return this.gen }
+  /** AL · 알림이 쓸 일정 — 보이는 캘린더의 것만, 화면이 들고 있는 것과 따로 읽는다(알림 시각과 회의 링크는 화면에 안 쓴다) */
+  async forAlarms(from: string, to: string): Promise<{ events: unknown[]; bad: string[]; basic: (cal?: string) => number[] }> {
+    if (!this.direct) return { ...(await this.src().around(rfc3339(from, 0), rfc3339(to, 0), [], true)), basic: () => [10] }
+    const on = await this.loadCals(), r = await this.api.around(rfc3339(from, 0), rfc3339(to, 0), on, true)
+    const pops = new Map(this.cals.map((x) => [x.id, (x.defaultReminders ?? []).filter((d) => d.method === 'popup' && typeof d.minutes === 'number').map((d) => d.minutes!)]))
+    return { ...r, basic: (cal) => pops.get(cal ?? '') ?? [] }
+  }
   private extra(): Pick<TodayData['cal'], 'via' | 'cals' | 'login'> {
     const w = this.auth.waiting, l = { ...(w ? { wait: true } : {}), ...(this.loginErr ? { err: this.loginErr } : {}), ...(this.need ? { need: true } : {}), ...(this.auth.can ? { can: true } : {}) }
     return { ...(this.direct ? { via: 'google' as const, cals: this.calList() } : this.st.on ? { via: 'gog' as const } : {}), ...(Object.keys(l).length ? { login: l } : {}) }

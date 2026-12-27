@@ -1563,7 +1563,7 @@ try {
        *    190px 밀린다). 그게 «어떤 날은 되고 어떤 날은 안 되는» 표 검사의 실체였다.
        * ⚠ 지우고 **다시 불러야** 한다 — 앱은 뜰 때 한 번 읽는다.
        */
-      await pg.evaluate(() => { for (const k of ['fb:toc', 'fb:docfs', 'fb:docw', 'fb:railsort', 'fb:thidden', 'fb:tsort', 'fb:theme']) localStorage.removeItem(k) })
+      await pg.evaluate(() => { for (const k of ['fb:toc', 'fb:docfs', 'fb:docwidth', 'fb:railsort', 'fb:thidden', 'fb:tsort', 'fb:theme']) localStorage.removeItem(k) })
       await pg.reload()
       try { await pg.waitForSelector('.col.chat .hdr', { timeout: 15000 }) } catch (e) { mkdirSync('test/tmp', { recursive: true }); await pg.screenshot({ path: `test/tmp/${name}-fail.png` }); console.log('page errors:', errs.join(' | ').slice(0, 1500)); console.log('html:', (await pg.content()).slice(0, 800)); throw e }
       await wait(800)
@@ -1802,9 +1802,9 @@ try {
             if (!c.some((x) => x[0] === 'open' && x[1] === '/cache/3. Area/제품_Rondo/CLAUDE.md')) fail('E ②: 받은 사본을 열어야 한다 ' + JSON.stringify(c.slice(-3))) }
           // MT · 문서 창 ⋯ (2026-12-10 Dave) — 뺀 다섯이 돌아오지 않고, «Finder에서 열기» 는 이 기기의 Finder 로
           await rp.click('.docwrap .dtb .ib[title="더 보기"]'); await wait(300)
-          { const m = await rp.$$eval('.menu button, .menu a', (r) => r.map((b) => b.textContent ?? ''))
+          { const m = await rp.$$eval('.menu button, .menu a, .menu .mrow', (r) => r.map((b) => b.textContent ?? ''))
             for (const no of ['봇에게 이 파일 말하기', '경로 복사', '이 기기에서 열기', '내려받기', '새 창에서 열기']) if (m.some((t) => t.includes(no))) fail('MT: 뺀 항목이 ⋯ 에 있다 «' + no + '» ' + JSON.stringify(m))
-            for (const yes of ['첨부로 보내기', 'Finder에서 열기', '탭 고정', '글줄 넓게']) if (!m.some((t) => t.includes(yes))) fail('MT: ⋯ 에 «' + yes + '» 가 없다 ' + JSON.stringify(m))
+            for (const yes of ['첨부로 보내기', 'Finder에서 열기', '탭 고정', '글 폭']) if (!m.some((t) => t.includes(yes))) fail('MT: ⋯ 에 «' + yes + '» 가 없다 ' + JSON.stringify(m))
             const n0 = (await calls()).length
             await rp.click('.menu button:has-text("Finder에서 열기")'); await wait(600)
             const c = (await calls()).slice(n0); if (!c.some((x) => x[0] === 'reveal' && /CLAUDE\.md$/.test(x[1]))) fail('MT: ⋯ «Finder에서 열기» 가 이 기기의 Finder 로 안 갔다 ' + JSON.stringify(c)) }

@@ -19,7 +19,9 @@ import { Notifier } from './notify'
 import { type HostConfig, absRoot, atomicWrite, dataDir, saveConfig } from './paths'
 import { DraftStore } from './drafts'
 import { FocusStore } from './focusStore'
-import { DayService } from './day'
+import { Alarms } from './alarms'
+import { DayError, DayService } from './day'
+import { readPrefs, type NotifyPrefs } from '../core/alarms'
 import { TaskTools } from './taskTools'
 import { giveTask, type GiveIn, type GiveOut } from './give'
 import { live } from '../core/taskSess'
@@ -81,6 +83,7 @@ export class Host {
   readonly day: DayService
   /** BT · 봇과 할일이가 쓰는 할 일 도구 */
   readonly tasks: TaskTools
+  readonly alarms: Alarms
   readonly note: NoteService
   readonly notifier: Notifier
   readonly routines: Routines
@@ -107,7 +110,7 @@ export class Host {
   broadcast: (f: Frame) => void = () => {}
   /** 🔴 `.bot.yml` 이 밖에서 바뀌면 **UI 로 저장한 것과 같은 길**을 탄다(AA-2) — 화면 갱신 + 스케줄 다시 걸기 */
   watcher = new FolderWatch(
-    (botId) => { mark('폴더 바뀜'); this.broadcast({ ev: 'files', botId }); this.refreshNames(); this.context?.onFiles(botId); this.links?.onFiles(); this.day?.docs.kick(botId); this.day?.sync.kick() },
+    (botId) => { mark('폴더 바뀜'); this.broadcast({ ev: 'files', botId }); this.refreshNames(); this.context?.onFiles(botId); this.links?.onFiles(); this.day?.docs.kick(botId); this.day?.sync.kick(); this.alarmsSoon() },
     (botId) => { mark('설정 다시 읽기'); this.log(`설정 파일이 바뀌어 루틴·연결을 다시 읽어요 · ${this.registry.bot(botId)?.name ?? botId}`); this.afterBotsChanged(); if (botId === ORCH_ID) { this.bridges.reload(); this.ops.reload() } },
   )
   private lastNames = ''
@@ -136,16 +139,19 @@ export class Host {
     this.notifier = new Notifier(cfg)
     this.notifier.onEvent = (n) => this.broadcast({ ev: 'notify', n })
     this.day = new DayService({ root: this.registry.root, dataDir: dataDir(), host: () => hostname(), bots: () => this.registry.bots(), inboxRel: () => this.registry.rules.roles.inbox[0],
-      broadcast: (f) => this.broadcast(f), noteTitle: (id, t) => this.noteTodoTitle(id, t), log: (m) => this.log(m), calOwner: () => (this.ownsRoutines() ? undefined : this.routineOwner()) })
+      broadcast: (f) => { this.broadcast(f); this.alarmsSoon() }, noteTitle: (id, t) => this.noteTodoTitle(id, t), log: (m) => this.log(m), calOwner: () => (this.ownsRoutines() ? undefined : this.routineOwner()) })
+    // AL · 일정 · 시간을 잡은 할 일 · 아침 모음 — 주인 맥 하나만 울린다
+    this.alarms = new Alarms({ file: join(dataDir(), 'alarms.json'), gcal: this.day.gcal, day: this.day, prefs: () => this.notifier.prefs(), owner: () => this.ownsRoutines(), log: (m) => this.log(m),
+      ring: (r) => this.notifier.emit(r.kind, ORCH_ID, r.title, r.body, undefined, { ref: r.ref, silent: r.silent, until: r.until }) })
     this.tasks = new TaskTools({ day: this.day, folders: () => this.registry.bots().filter((b) => !b.orchestrator).map((b) => ({ id: b.id, name: b.name, rel: b.rel })), said: (id, t) => this.noteTodoTitle(id, t) })
     this.note = new NoteService({ root: this.registry.root, orchId: ORCH_ID, bots: () => this.registry.bots(), events: () => this.runs.events(), hasSession: (id) => !!this.sessions.get(id), book: this.clashes, broadcast: (f) => this.broadcast(f) })
     this.focus = new FocusStore({ dataDir: dataDir(), host: () => hostname(), botAbs: (id) => this.day.recordAbs(id), log: (m) => this.log(m),
       onChange: (t, why) => {
         this.broadcast({ ev: 'focus', focus: t })
-        // 끝을 알린다 — 맥 배너만(폰 푸시는 «확인해 주세요» 만 · 10/19 결정). 폰은 화면에서 남은 시간과 세 단추를 본다
-        if (why === 'end' && t) this.notifier.emit('todo', this.registry.bot(t.botId) ? t.botId : ORCH_ID, '25분 끝났어요', `${t.title} — 끝남 · 한 번 더 · 여기까지 중에 골라 주세요`)
-        if (why === 'rest-end') this.notifier.emit('todo', ORCH_ID, '다 쉬었어요', '다음 할 일을 골라 25분 시작해 보세요')
-        if (why === 'again' && t) this.notifier.emit('todo', t.botId, '다시 25분', t.title)
+        // 끝을 알린다 — 처음에는 맥 배너만(설정 › 알림 «집중 타이머»). 폰은 화면에서 남은 시간과 세 단추를 본다
+        if (why === 'end' && t) this.notifier.emit('focus', this.registry.bot(t.botId) ? t.botId : ORCH_ID, '25분 끝났어요', `${t.title} — 끝남 · 한 번 더 · 여기까지 중에 골라 주세요`)
+        if (why === 'rest-end') this.notifier.emit('focus', ORCH_ID, '다 쉬었어요', '다음 할 일을 골라 25분 시작해 보세요')
+        if (why === 'again' && t) this.notifier.emit('focus', t.botId, '다시 25분', t.title)
       } })
     this.sessions.bin = cfg.claudeBin
     void refreshPlan(cfg.claudeBin)   // BD · 첫 화면부터 실제 한도 — 모델을 부르지 않는 CLI 질문 한 번
@@ -217,7 +223,7 @@ export class Host {
     setInterval(() => void this.refreshAuth(), 30 * 60 * 1000).unref()
     setInterval(() => this.watchInbox(), 60 * 1000).unref()
     // CS · 켜질 때 장부에 남은 일을 잇고, 그 뒤로 1분마다 — Inbox 는 봇이 없어 감시 대상이 아니다
-    void this.day.docs.all().then(() => this.day.sync.kick()); setInterval(() => { this.day.tend(); this.day.sync.kick() }, 60_000).unref()
+    void this.day.docs.all().then(() => { this.day.sync.kick(); void this.alarms.kick() }); setInterval(() => { this.day.tend(); this.day.sync.kick() }, 60_000).unref()
     this.sweepClashes(); setInterval(() => this.sweepClashes(), 60 * 60 * 1000).unref()
     // BW · 지운 지 7일 지난 세션 파일 → 앱 데이터 trash(6시간마다)
     const sweepS = () => { try { const n = this.sessions.sweepDeleted(); if (n.length) this.log(`지운 세션 ${n.length}개를 휴지통(앱 데이터 trash/sessions)으로 옮겼어요`) } catch (e) { this.log(`지운 세션 정리 실패: ${(e as Error).message}`) } }
@@ -480,6 +486,7 @@ export class Host {
   /** RB-2 · 맥이 잠들었다 깼다 — 그 사이 놓친 회차를 같은 규칙으로 보충한다(desktop powerMonitor `resume`) */
   onWake(): void {
     this.log('깨어남 — 놓친 루틴 회차를 확인해요')
+    void this.alarms.kick()
     try { this.routines.catchUp(this.registry.bots(), Date.now(), this.sharedRan()) } catch (e) { this.log(`놓친 회차 보충 실패: ${(e as Error).message}`) }
   }
 
@@ -673,6 +680,27 @@ export class Host {
     saveConfig(this.cfg); this.broadcast({ ev: 'cols', cols: v })
     return v
   }
+  /** AL · 바뀐 칸만 받는다 — 모르는 값은 `readPrefs` 가 버린다. 다른 기기의 설정 화면에도 바로 보인다 */
+  setNotifyPrefs(x: unknown): NotifyPrefs {
+    const p = readPrefs(x, this.notifier.prefs()); this.cfg.notify = p; saveConfig(this.cfg)
+    this.broadcast({ ev: 'prefs', prefs: p }); void this.alarms.kick(); return p
+  }
+  /** 할 일이나 일정이 바뀌면 다음 알림을 다시 센다 — 줄줄이 바뀔 때 한 번만 */
+  private alarmTimer: ReturnType<typeof setTimeout> | null = null
+  private alarmsSoon(): void { if (this.alarmTimer || !this.alarms) return; this.alarmTimer = setTimeout(() => { this.alarmTimer = null; void this.alarms.kick() }, 1500); this.alarmTimer.unref?.() }
+  /** AL · 알림을 눌러 연 창의 단추 — 줄 번호를 믿지 않고 할 일을 다시 찾는다 */
+  alarmAct(id: string, act: string): { ok: true; at?: number } {
+    const ref = this.notifier.events.find((n) => n.id === id)?.ref, title = this.notifier.events.find((n) => n.id === id)?.title ?? ''
+    if (!ref) throw new DayError(404, '알림을 찾지 못했어요')
+    if (act === 'later') return { ok: true, at: this.alarms.later(ref, title, ref.k === 'day' ? 60 : 10) }
+    if (ref.k !== 'task' || (act !== 'done' && act !== 'start')) throw new DayError(400, '할 수 없는 일이에요')
+    const hit = this.alarms.find(ref); if (!hit) throw new DayError(409, '그사이 끝냈거나 시간을 옮긴 할 일이에요')
+    const { p, t } = hit
+    if (act === 'done') { this.day.done(p.rel ? `${p.id}|${p.rel}` : p.id, t.line, t.title, true); return { ok: true } }
+    if (p.rel) throw new DayError(400, '문서에 적은 할 일은 집중 타이머를 쓸 수 없어요')
+    if (this.focus.get()) throw new DayError(409, '이미 집중 중이에요. 지금 것을 끝내고 시작해 주세요')
+    this.focus.start(p.id, t.line, t.title); return { ok: true }
+  }
   setQuiet(from: string, to: string, off?: boolean): void {
     const ok = (t: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t)
     if (!ok(from) || !ok(to)) throw new Error('시간은 HH:MM 이어야 해요')
@@ -730,7 +758,7 @@ export class Host {
     if (notify && by === 'bot') this.notifier.emit('todo', bot.id, `${bot.name} · 할 일 남김`, `${title}${desc ? `: ${desc}` : ''}`)
   }
   /** todo.md 를 고친 뒤 — 화면에 알리고 캘린더도 맞춘다(CS) */
-  todoSent(botId: string, items: TodoItem[]): void { this.broadcast({ ev: 'todo', botId, items }); this.day.sync.kick() }
+  todoSent(botId: string, items: TodoItem[]): void { this.broadcast({ ev: 'todo', botId, items }); this.day.sync.kick(); this.alarmsSoon() }
   todo(bot: Bot) { return readTodo(bot.abs) }
   /** 오른쪽 패널 «개요» 칸 — 폴더에 이미 있는 것만 모은다(모델을 부르지 않는다 · 계산은 `core/overview`) */
   overview(bot: Bot): Overview {
@@ -831,7 +859,7 @@ export class Host {
     return out.sort((a, b) => b.m - a.m).slice(0, limit).map((x) => x.rel)
   }
   recentFiles(bot: Bot, limit = 12) { return recentFiles(bot.abs, limit) }
-  shutdown(): void { this.focus.dispose(); this.day.sync.close(); this.sessions.stopAll(); this.watcher.close(); this.bridges.closeAll(); this.wakeBatch.close(); this.ops.stop() }
+  shutdown(): void { this.alarms.close(); this.focus.dispose(); this.day.sync.close(); this.sessions.stopAll(); this.watcher.close(); this.bridges.closeAll(); this.wakeBatch.close(); this.ops.stop() }
 
   /** 오케스트레이터 «🤝 소통» 세션에 시스템이 한 줄 넣는다(봇의 말로 · 일하는 중이면 큐) — 로그인이 막혀 있으면 큐에만 */
   notifyOrch(text: string, from: string): void {

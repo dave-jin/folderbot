@@ -3,6 +3,7 @@ import { useEsc } from './esc'
 import { createRoot, type Root } from 'react-dom/client'
 import type { Bot, NotifyEvent, RoutineDef } from '../core/types'
 import { notePlain } from '../core/mdPlain'
+import { isAlarm } from '../core/alarms'
 import { retryOn } from '../core/routineRetry'
 import { api, pushWhyText, setToken, subscribePush, type PushWhy } from './api'
 import { FolderBot, Icon, Mid } from './FolderBot'
@@ -446,22 +447,23 @@ export function Pairing({ onDone }: { onDone: () => void }) {
 }
 
 /* ── 알림 센터 ───────────────────────────────────────────────────────────── */
+/** AL · 줄 앞의 그림 — 무엇이 왔는지 글을 읽기 전에 갈린다(승인 시안 07). 어느 폴더인지는 제목에 있다 */
+const KIND_ICON: Record<NotifyEvent['kind'], 'plan' | 'chat' | 'check' | 'sun' | 'warn' | 'clock' | 'run'> = { event: 'plan', task: 'check', day: 'sun', awaiting: 'chat', done: 'check', error: 'warn', routine: 'run', todo: 'check', focus: 'clock' }
 export function NotifyCenter({ onClose, onJump }: { onClose: () => void; onJump: (n: NotifyEvent) => void }) {
   const { s, refresh } = useStore()
-  const [only, setOnly] = useState(false)
+  const [only, setOnly] = useState<'all' | 'wait' | 'plan'>('all')
   const [pushOn, setPushOn] = useState<PushWhy | null>(null)
   const [testMsg, setTestMsg] = useState('')
-  const list = s.notifications.filter((n) => !only || n.kind === 'awaiting')
-  const botOf = (id: string) => s.bots.find((b) => b.id === id)
+  const list = s.notifications.filter((n) => only === 'all' || (only === 'wait' ? n.kind === 'awaiting' : isAlarm(n.kind)))
   const readAll = async () => { await api('/read-all', { body: {} }); await refresh() }   // BL · 알림 + 모든 봇의 세션
   const enablePush = async () => { setPushOn(await subscribePush(s.vapidPublic, navigator.userAgent.slice(0, 30))) }
   const waitN = s.notifications.filter((n) => n.kind === 'awaiting' && !n.read).length
   /* 거르기는 거르기 줄의 세그먼트로 (2026-11-13 · 부품 넷) — 종전에는 머리줄의 단추 하나가 눌린 채 흰 단추가 됐다(주 행동처럼 보였다) */
   return <Modal size="s" cls="nmodal" title="알림" sub="모든 봇 · 한 기기에서 처리하면 다른 기기에서도 사라져요" onClose={onClose}
-    bar={<Seg cls="nseg" label="알림 거르기" value={only ? 'wait' : 'all'} options={[['all', '전체'], ['wait', `내 답 기다림 ${waitN}`]] as const} onChange={(v) => setOnly(v === 'wait')} />}
+    bar={<Seg cls="nseg" label="알림 거르기" value={only} options={[['all', '전체'], ['wait', `내 답 기다림 ${waitN}`], ['plan', '일정 · 할 일']] as const} onChange={setOnly} />}
     foot={<><button className="btn" onClick={readAll}>모두 읽음</button><span className="sp" /><button className="btn" onClick={enablePush}>{pushOn ? pushWhyText[pushOn] : '이 기기에 푸시 켜기'}</button><button className="btn" onClick={async () => { try { const r = await api<{ subs: number; mine: boolean }>('/push/test', { body: {} }); setTestMsg(r.subs ? (r.mine ? '보냈어요' : `보냈어요 · 이 기기는 구독 없음(${r.subs}대)`) : '구독한 기기가 없어요') } catch (e) { setTestMsg((e as Error).message) } }}>{testMsg || '푸시 테스트'}</button></>}>
     {/* ⛔ 목록 높이를 인라인으로 묶지 않는다 — 폰에서 `.modal-b { flex:1 }` 을 «55vh» 가 이겨 목록이 화면 중간에서 끊겼다(2026-09-13 Dave). 상한은 데스크톱 전용 규칙으로 */}
-    {list.length ? list.map((n) => { const b = botOf(n.botId); return <button key={n.id} className={`nrow ${n.read ? '' : 'unread'}`} onClick={() => onJump(n)}><FolderBot color={b?.color ?? '#e08850'} size={28} mood={n.kind === 'awaiting' ? 'wait' : n.kind === 'done' ? 'done' : n.kind === 'error' ? 'error' : 'idle'} /><div className="t"><div className="l1"><b>{n.title}</b><time>{fmtTime(n.t)}</time></div><div className="l2">{notePlain(n)}</div></div></button> }) : <div className="empty">알림이 없어요</div>}
+    {list.length ? list.map((n) => { return <button key={n.id} className={`nrow ${n.read ? '' : 'unread'}`} data-kind={n.kind} onClick={() => onJump(n)}><span className={`nk-ic ${n.kind}`}><Icon n={KIND_ICON[n.kind]} size={14} /></span><div className="t"><div className="l1"><b>{n.title}</b><time>{fmtTime(n.t)}</time></div><div className="l2">{notePlain(n)}</div></div></button> }) : <div className="empty">알림이 없어요</div>}
   </Modal>
 }
 

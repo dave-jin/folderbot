@@ -842,7 +842,7 @@ function checkOffline() {
   }
 }
 function notify(n, macId) {
-  if (!Notification.isSupported()) return
+  if (!Notification.isSupported() || n.mac === false) return   // 맥으로는 안 받는 종류거나 조용한 시간 — 목록에는 있다
   const no = new Notification({ title: n.title, body: n.body, silent: false })
   // 여러 맥 — 다른 맥의 알림이면 그 맥으로 바꾸고 그 세션을 연다
   no.on('click', () => { notes.release(no); const h = navHash(n); if (macId && macId !== settings.activeMac) { switchTo(macId, h); return } if (h) navigate(`#${h}`); else showWin() })

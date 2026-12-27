@@ -13,8 +13,8 @@ self.addEventListener('push', (e) => {
 self.addEventListener('notificationclick', (e) => {
   e.notification.close()
   const d = e.notification.data || {}
-  const target = d.botId ? { type: 'fb:open', botId: d.botId, sessionId: d.sessionId || '', at: Date.now() } : null
-  const url = '/' + (target ? `#bot=${encodeURIComponent(d.botId)}${d.sessionId ? `&s=${encodeURIComponent(d.sessionId)}` : ''}` : '')
+  const target = d.botId ? { type: 'fb:open', botId: d.botId, sessionId: d.sessionId || '', ...(d.al ? { al: d.al } : {}), at: Date.now() } : null
+  const url = '/' + (target ? `#bot=${encodeURIComponent(d.botId)}${d.sessionId ? `&s=${encodeURIComponent(d.sessionId)}` : ''}${d.al ? `&al=${encodeURIComponent(d.al)}` : ''}` : '')
   e.waitUntil((async () => {
     if (target) { try { const c = await caches.open('fb-open'); await c.put('/__fb-open', new Response(JSON.stringify(target), { headers: { 'content-type': 'application/json' } })) } catch { /* 칸 없이도 메시지·주소로 간다 */ } }
     const cs = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })

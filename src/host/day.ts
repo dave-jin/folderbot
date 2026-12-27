@@ -91,6 +91,8 @@ export class DayService {
 
   /** 볼트의 할 일 전부 — 재배치와 봇 도구가 쓴다 */
   *all(): Generator<{ p: Place; t: TodoItem }> { for (const p of this.places()) yield* this.each(p) }
+  /** 할 일로 이미 보이는 구글 일정들 — 일정으로 한 번 더 그리거나 울리지 않는다 */
+  calIds(rows: Iterable<{ t: TodoItem }> = this.all()): Set<string> { const ids = new Set<string>(this.sync.gids()); for (const { t } of rows) if (t.gcal && !(t.id && this.sync.link(t.id)?.apart)) ids.add(t.gcal); return ids }
   /** RP · 1분마다 — 봇이나 편집기가 파일에서 바로 끝낸 반복의 다음 줄을 마저 만든다. 두 맥이 같이 만들지 않게 주인만 한다 */
   tend(): void {
     if (this.d.calOwner?.()) return; this.gather(); const todo = new Map<string, Place>()

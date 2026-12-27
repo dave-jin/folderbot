@@ -20,6 +20,16 @@ const MIN = 60_000, HOUR = 3_600_000, DAY = 86_400_000
 /** 시각 — `09:05` (24시간제) */
 export function clock(t: number): string { const d = new Date(t); return `${p2(d.getHours())}:${p2(d.getMinutes())}` }
 
+/**
+ * 일정 · 할 일 알림의 시각 — «오후 2:00» · «오후 2:00–3:00» · «오전 11:30–오후 12:30» (AL · 2026-12-27 승인 시안).
+ * ⚠ 위 표의 예외다. 잠금 화면에서 구글 캘린더 알림 자리에 그대로 서는 글이라, 한눈에 읽는 12시간제로 적는다. 앱 안의 시각은 계속 `clock` 이다.
+ */
+export function spoken(t: number, to?: number): string {
+  const say = (x: number, bare = false): string => { const d = new Date(x), h = d.getHours(); return `${bare ? '' : h < 12 ? '오전 ' : '오후 '}${h % 12 || 12}:${p2(d.getMinutes())}` }
+  if (to === undefined || to <= t) return say(t)
+  return `${say(t)}–${say(to, new Date(t).getHours() < 12 === new Date(to).getHours() < 12 && to - t < 12 * HOUR)}`
+}
+
 /** 날짜와 시각 — `11/9 15:05` */
 export function dayClock(t: number): string { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${clock(t)}` }
 

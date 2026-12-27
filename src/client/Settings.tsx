@@ -1,3 +1,5 @@
+import type { NotifyKind } from '../core/types'
+import { PREFS_DEFAULT, readPrefs, type NotifyPrefs, type Where } from '../core/alarms'
 import { COL_DEFAULT, COL_NAME, colKeys, stepCol } from '../core/columns'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useEsc } from './esc'
@@ -57,8 +59,8 @@ type At = 'main' | 'dev'
 function AtTag({ at }: { at: At }) { return <span className={`scp at-${at}`} title={at === 'main' ? '메인에 저장 — 모든 기기에 같이 보여요' : '이 기기에만 저장'}>{at === 'main' ? '메인' : '이 기기'}</span> }
 
 /** 줄 하나 — 제목 · 설명 · 조작. 조작은 오른쪽 끝에 고정된다 */
-function Row({ t, d, children, danger, at }: { t: string; d?: ReactNode; children?: ReactNode; danger?: boolean; at?: At }) {
-  return <div className={`setr ${danger ? 'danger' : ''}`} data-t={t}>
+function Row({ t, d, children, danger, at, cls = '' }: { t: string; d?: ReactNode; children?: ReactNode; danger?: boolean; at?: At; cls?: string }) {
+  return <div className={`setr ${danger ? 'danger' : ''} ${cls}`} data-t={t}>
     <span className="tx"><span className="t">{t}{at ? <AtTag at={at} /> : null}</span>{d ? <span className="d">{d}</span> : null}</span>
     {children ? <span className="c">{children}</span> : null}
   </div>
@@ -183,9 +185,19 @@ export const INDEX: { sec: SecId; t: string; d: string }[] = [
   { sec: 'sessions', t: '상황판 요약', d: '맥락 상황판 세션 요약 카드 Haiku 켬 끔 멈춤' },
   { sec: 'sessions', t: '하루 호출 상한', d: '맥락 상황판 요약 호출 수 하루 상한 500' },
   { sec: 'sessions', t: '상황판 지금 상태', d: '맥락 상황판 멈춤 이유 오늘 호출 밀린 일' },
+  { sec: 'notify', t: '일정', d: '알림 구글 캘린더 회의 미팅 맥 폰 켜기 끄기 몇 분 전 기본 시각' },
+  { sec: 'notify', t: '시간을 잡은 할 일', d: '알림 맥 폰 켜기 끄기 몇 분 전 시작할 때' },
+  { sec: 'notify', t: '오늘 할 일 모음', d: '알림 아침 9시 시각 종일 일정 맥 폰' },
+  { sec: 'notify', t: '내 답 기다림', d: '알림 승인 질문 맥 폰' },
+  { sec: 'notify', t: '오류', d: '알림 멈춤 실패 맥 폰' },
+  { sec: 'notify', t: '봇 일 끝남', d: '알림 완료 맥 폰' },
+  { sec: 'notify', t: '루틴 결과', d: '알림 자동화 맥 폰' },
+  { sec: 'notify', t: '봇이 남긴 할 일', d: '알림 제안 맥 폰' },
+  { sec: 'notify', t: '집중 타이머', d: '알림 25분 뽀모도로 맥 폰' },
+  { sec: 'notify', t: '조용한 시간', d: '알림 밤 방해 금지' },
+  { sec: 'notify', t: '조용한 시간에도 일정과 할 일은 울리기', d: '알림 밤 새벽' },
   { sec: 'notify', t: '이 기기 푸시', d: '알림 폰 푸시 켜기' },
-  { sec: 'notify', t: '조용한 시간', d: '알림 밤 시간 내 답 기다림만 통과' },
-  { sec: 'notify', t: '푸시 테스트', d: '알림 한 번 보내기' },
+  { sec: 'notify', t: '이 기기로 시험해 보기', d: '알림 푸시 테스트 한 번 보내기' },
   { sec: 'todo', t: '오른쪽으로 짧게', d: '쓸어서 처리 스와이프' },
   { sec: 'todo', t: '오른쪽으로 길게', d: '쓸어서 처리 스와이프' },
   { sec: 'todo', t: '왼쪽으로 짧게', d: '쓸어서 처리 스와이프' },
@@ -653,27 +665,55 @@ function TodoPane() {
 
 
 /** 알림 — 이 기기의 푸시와, 모든 기기에 같이 적용되는 조용한 시간. 조용한 시간은 종전엔 글자만 있고 고칠 길이 없었다(2026-09-17) */
+/** 켜고 끄기 — 초록이 켜진 것이다(승인 시안 01 · 02) */
+const Sw = ({ on, label, flip }: { on: boolean; label: string; flip: () => void }) => <button type="button" className="nk-sw" role="switch" aria-checked={on} aria-label={label} onClick={flip}><i /></button>
 function NotifyPane() {
-  const { s, refresh } = useStore()
+  const { s, refresh, dispatch } = useStore()
   const [pushOn, setPushOn] = useState<PushWhy | null>(null)
-  const q = s.quiet ?? { from: '23:00', to: '07:00' }
-  const [from, setFrom] = useState(q.from); const [to, setTo] = useState(q.to); const [msg, setMsg] = useState('')
+  const q = s.quiet ?? { from: '23:00', to: '07:00' }, p = s.prefs ?? PREFS_DEFAULT
+  const [from, setFrom] = useState(q.from); const [to, setTo] = useState(q.to); const [msg, setMsg] = useState(''); const [how, setHow] = useState(false)
+  const [dayAt, setDayAt] = useState(p.dayAt); useEffect(() => setDayAt(p.dayAt), [p.dayAt])
   useEffect(() => { setFrom(q.from); setTo(q.to) }, [q.from, q.to])
+  useEffect(() => { void refresh().catch(() => undefined) }, [])   // 다른 기기에서 그사이 캘린더를 이었을 수 있다
   const saveQ = async (f: string, t: string, off = !!q.off) => { if (f === q.from && t === q.to && off === !!q.off) return; try { await api('/quiet', { body: { from: f, to: t, off } }); await refresh(); setMsg('저장했어요') } catch (e) { setMsg((e as Error).message) } }
+  /** 바뀐 칸만 보낸다 — 화면을 먼저 바꾸고, 저장이 안 되면 제자리로 */
+  const save = (x: Omit<Partial<NotifyPrefs>, 'kinds' | 'google'> & { kinds?: Partial<Record<NotifyKind, Partial<Where>>>; google?: 'off' | 'both' | null }) => { dispatch({ type: 'frame', f: { ev: 'prefs', prefs: readPrefs(x, p) } }); setMsg(''); api('/notify-prefs', { body: x }).catch((e) => { dispatch({ type: 'frame', f: { ev: 'prefs', prefs: p } }); setMsg((e as Error).message) }) }
+  const two = (k: NotifyKind, t: string) => (['mac', 'phone'] as const).map((w) => <Sw key={w} on={p.kinds[k][w]} label={`${t} · ${w === 'mac' ? '맥' : '폰'}`} flip={() => save({ kinds: { [k]: { [w]: !p.kinds[k][w] } } })} />)
   return <>
-    <Row t="이 기기 푸시" d="폰에는 «내 답 기다림» 만 울려요 — 끝남·오류·할 일은 알림 목록에만 남아요. 폰 푸시는 Tailscale serve 로 HTTPS 를 붙이고 홈 화면에 설치해야 동작해요." at="dev">
-      <button className="btn" onClick={async () => setPushOn(await subscribePush(s.vapidPublic, navigator.userAgent.slice(0, 30)))}>{pushOn ? pushWhyText[pushOn] : '푸시 켜기'}</button>
+    {!s.calOn ? null : p.google ? <div className="nk-dup ok"><span>{p.google === 'off' ? '구글 캘린더 알림은 껐어요. Folder Bot만 울려요' : '구글과 Folder Bot이 둘 다 울려요'}</span><button className="btn ghost" onClick={() => save({ google: null })}>{p.google === 'off' ? '다시 보기' : '바꾸기'}</button></div>
+      : <div className="nk-dup"><b>같은 일정이 두 번 울리지 않게 해 주세요</b><p>구글 캘린더 앱의 알림은 기기에서 직접 꺼야 해요. 일정에 정해 둔 알림 시각은 지우지 마세요. Folder Bot이 그 시각을 읽어서 울려요.</p>
+        <div className="a"><button className="btn primary" onClick={() => save({ google: 'off' })}>껐어요</button><button className="btn" aria-expanded={how} onClick={() => setHow(!how)}>{how ? '접기' : '끄는 방법'}</button><button className="btn ghost" onClick={() => save({ google: 'both' })}>둘 다 받을게요</button></div>
+        {how ? <dl><dt>아이폰</dt><dd>설정 → 알림 → Google Calendar → 알림 허용 끄기</dd><dt>맥의 웹 브라우저</dt><dd>구글 캘린더 설정 → 알림 설정 → 알림을 «사용 안함»으로</dd><dt>다른 캘린더 앱</dt><dd>Akiflow처럼 같은 일정을 알리는 앱도 그 앱 설정에서 꺼 주세요</dd></dl> : null}</div>}
+    <Group t="무엇을 어디로 받을까요" right={<><span className="nk-h">맥</span><span className="nk-h">폰</span></>} />
+    <Row t="일정" cls="nk" d={s.calOn ? '일정에 정해 둔 시각에 울려요. 따로 안 정했으면 구글 캘린더의 기본 시각이에요' : '플래너에서 구글 캘린더를 이으면 울려요'}>{two('event', '일정')}</Row>
+    <Row t="시간을 잡은 할 일" cls="nk" d="잡아 둔 시각이 되면 울려요">{two('task', '시간을 잡은 할 일')}</Row>
+    <Row t="오늘 할 일 모음" cls="nk" d="종일 일정과 시간을 안 잡은 오늘 할 일을 아침에 한 번 모아서">{two('day', '오늘 할 일 모음')}</Row>
+    <Row t="내 답 기다림" cls="nk" d="봇이 물어보고 멈춰 있을 때">{two('awaiting', '내 답 기다림')}</Row>
+    <Row t="오류" cls="nk" d="봇이 하던 일이 멈췄을 때">{two('error', '오류')}</Row>
+    <Row t="봇 일 끝남" cls="nk">{two('done', '봇 일 끝남')}</Row>
+    <Row t="루틴 결과" cls="nk">{two('routine', '루틴 결과')}</Row>
+    <Row t="봇이 남긴 할 일" cls="nk">{two('todo', '봇이 남긴 할 일')}</Row>
+    <Row t="집중 타이머" cls="nk" d="25분이 끝났을 때">{two('focus', '집중 타이머')}</Row>
+    <Group t="일정과 할 일은 언제 울릴까요" />
+    <Row t="일정" cls="nkw" d="플래너에 보이는 캘린더만 울려요. 일정마다 상세 창의 종 모양 줄에서 바꿀 수 있어요" at="main">
+      <select className="ssel" aria-label="일정 · 언제" value={String(p.event)} onChange={(e) => save({ event: e.target.value === 'cal' ? 'cal' : Number(e.target.value) as 5 | 10 | 30 })}><option value="cal">구글 일정에 정한 대로</option>{[5, 10, 30].map((n) => <option key={n} value={n}>모두 {n}분 전</option>)}</select>
     </Row>
-    {/* 켬/끔 — 끄면 시각 칸을 숨기고 밤에도 맥 배너가 뜬다. 시각은 남겨 둬서 다시 켜면 그대로(2026-10-19 Dave) */}
-    <Row t="조용한 시간" d={<>{q.off ? '꺼져 있어요 — 밤에도 맥 배너가 떠요.' : '이 사이에는 «내 답 기다림» 만 통과해요.'} 모든 기기에 같이 적용돼요.{msg ? ` · ${msg}` : ''}</>} at="main">
+    <Row t="시간을 잡은 할 일" cls="nkw" at="main"><select className="ssel" aria-label="시간을 잡은 할 일 · 언제" value={p.task} onChange={(e) => save({ task: Number(e.target.value) as 0 | 5 | 10 })}><option value={0}>시작할 때</option>{[5, 10].map((n) => <option key={n} value={n}>{n}분 전</option>)}</select></Row>
+    <Row t="오늘 할 일 모음" cls="nkw" at="main"><input className="sin tm" type="time" aria-label="오늘 할 일 모음 · 언제" value={dayAt} onChange={(e) => setDayAt(e.target.value)} onBlur={() => { if (dayAt && dayAt !== p.dayAt) save({ dayAt }); else setDayAt(p.dayAt) }} /></Row>
+    {/* 켬/끔 — 끄면 시각 칸을 숨기고 밤에도 울린다. 시각은 남겨 둬서 다시 켜면 그대로(2026-10-19 Dave) */}
+    <Row t="조용한 시간" d={<>{q.off ? '꺼져 있어요. 밤에도 모두 울려요' : `이 사이에는 «내 답 기다림»${p.quietPass ? '과 일정·할 일' : ''}만 울려요`}{msg ? ` · ${msg}` : ''}</>} at="main">
       {q.off ? null : <>
-        <input className="sin tm" type="time" value={from} onChange={(e) => setFrom(e.target.value)} onBlur={() => void saveQ(from, to)} />
+        <input className="sin tm" type="time" aria-label="조용한 시간 시작" value={from} onChange={(e) => setFrom(e.target.value)} onBlur={() => void saveQ(from, to)} />
         <span className="unit">–</span>
-        <input className="sin tm" type="time" value={to} onChange={(e) => setTo(e.target.value)} onBlur={() => void saveQ(from, to)} />
+        <input className="sin tm" type="time" aria-label="조용한 시간 끝" value={to} onChange={(e) => setTo(e.target.value)} onBlur={() => void saveQ(from, to)} />
       </>}
       <span className="seg qseg">{([[false, '켬'], [true, '끔']] as const).map(([v, l]) => <button key={l} className={!!q.off === v ? 'on' : ''} onClick={() => void saveQ(from, to, v)}>{l}</button>)}</span>
     </Row>
-    <Row t="푸시 테스트" d="이 기기로 한 번 보내 봐요." at="dev"><button className="btn ghost" onClick={() => api('/push/test', { body: {} })}>보내기</button></Row>
+    {q.off ? null : <Row t="조용한 시간에도 일정과 할 일은 울리기" cls="nk" d="새벽 비행기나 이른 회의를 놓치지 않게요"><Sw on={p.quietPass} label="조용한 시간에도 일정과 할 일은 울리기" flip={() => save({ quietPass: !p.quietPass })} /></Row>}
+    <Row t="이 기기 푸시" d="폰은 Tailscale serve 로 HTTPS 를 붙이고 홈 화면에 설치한 뒤 한 번 켜야 울려요." at="dev">
+      <button className="btn" onClick={async () => setPushOn(await subscribePush(s.vapidPublic, navigator.userAgent.slice(0, 30)))}>{pushOn ? pushWhyText[pushOn] : '푸시 켜기'}</button>
+    </Row>
+    <Row t="이 기기로 시험해 보기" d="메인이 꺼져 있거나 잠들어 있으면 울리지 않아요" at="dev"><button className="btn" onClick={() => api('/push/test', { body: {} })}>보내기</button></Row>
   </>
 }
 

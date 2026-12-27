@@ -1,3 +1,4 @@
+import type { NotifyPrefs } from '../core/alarms'
 import { COL_DEFAULT, readCols } from '../core/columns'
 import { createContext, useContext, useEffect, useMemo, useReducer, useRef, type ReactNode } from 'react'
 import type { PermissionMode, AuthState, Bot, Candidate, ChatItem, FolderRules, Frame, NotifyEvent, PermissionRequest, SessionInfo, TodoItem } from '../core/types'
@@ -42,6 +43,9 @@ export interface StateShape {
   defaults: { model: string; effort: string; permissionMode?: PermissionMode; idleMinutes?: number; /** EB · 승인 시간 초과(분) · 0 = 끔 */ approvalTimeoutMinutes?: number; codex?: { model: string; effort: string; sandbox: string; auth: { ok: boolean; how: 'login' | 'key' | null; where?: string } } }
   /** 조용한 시간 — 이 사이에는 «확인해 주세요» 만 통과한다 (설정 › 알림) */
   quiet?: { from: string; to: string; off?: boolean }
+  /** AL · 무엇을 맥과 폰으로 알리나 · 구글 캘린더를 이었나 */
+  prefs?: NotifyPrefs
+  calOn?: boolean
   /** 메인(호스트) 이름 · 이 화면이 어디서 보고 있는지 */
   hostName: string
   /** 여러 맥 — 폰 홈 화면 이름(비면 «FB » + 맥 이름) */
@@ -133,6 +137,7 @@ function reducer(s: StateShape, a: Action): StateShape {
         case 'files': return { ...s, filesTick: { ...s.filesTick, [f.botId]: Date.now() }, todayTick: s.todayTick + 1 }
         case 'inbox': return { ...s, inbox: f.count }
         case 'cols': return { ...s, cols: readCols(f.cols) }
+        case 'prefs': return { ...s, prefs: f.prefs }
         case 'focus': return { ...s, focus: f.focus, todayTick: s.todayTick + 1 }
         case 'draft': return { ...s, draftIn: { botId: f.botId, sid: f.sid, draft: f.draft, by: f.by, n: Date.now() } }
         // J-4 · 세션 줄에도 남긴다 — 지금 다른 봇을 보고 있어도 그 봇으로 가면 연다(`core/docReq`)

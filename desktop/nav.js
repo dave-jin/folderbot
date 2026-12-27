@@ -10,11 +10,11 @@
  * ⚠ 정책을 순수 함수로 둔다 — 셸은 넘겨 받아 쓰기만 하고 유닛테스트가 고정한다(`winBounds.js` 와 같은 결).
  */
 
-/** 알림 한 건 → 화면 해시. 세션이 없는 알림(로그인·할 일)은 폴더까지만 */
+/** 알림 한 건 → 화면 해시. 세션이 없는 알림(로그인·할 일)은 폴더까지만. 일정 · 할 일 알림(`ref`)은 그 알림의 창을 연다(`al`) */
 function navHash(n) {
   if (!n || !n.botId) return ''
   const enc = encodeURIComponent
-  return `bot=${enc(n.botId)}${n.sessionId ? `&s=${enc(n.sessionId)}` : ''}`
+  return `bot=${enc(n.botId)}${n.sessionId ? `&s=${enc(n.sessionId)}` : ''}${n.ref && n.id ? `&al=${enc(n.id)}` : ''}`
 }
 
 /** URL 에 해시를 싣는다 — 이미 해시(`#token=…`)가 있으면 `&` 로 잇고, 없으면 `#` 로 연다. 빈 해시면 그대로 */

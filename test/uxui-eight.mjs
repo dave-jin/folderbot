@@ -334,7 +334,7 @@ export async function uxuiEight({ br, check, port = 7481, shots = '' }) {
         if (shots) await pg.screenshot({ path: join(shots, `parts2-${name.replace(/\s/g, '')}-desktop.png`) })
         await esc(); await gone(sel)
       }
-      await segOf('알림', () => pg.click('.side.left .numrow .t-note'), '.modal.nmodal', '.modal-bar .seg', 2)
+      await segOf('알림', () => pg.click('.side.left .numrow .t-note'), '.modal.nmodal', '.modal-bar .seg', 3)
       await segOf('폴더선택', () => pg.keyboard.press('Meta+Shift+N'), '.modal.pk', '.fl .seg', 3)
       // 세션 창의 체크
       await cleanOf(pg); await pg.waitForSelector('.modal.clean', { timeout: 3000 }); await wait(300)

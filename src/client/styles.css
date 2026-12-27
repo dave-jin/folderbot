@@ -84,7 +84,7 @@ b,strong { color:var(--w); font-weight:600 }
 .drawer.left { left:0; width:min(86%, 340px); transform:translateX(-100%); z-index:calc(var(--z-drawer) + 3) } .drawer.left.open { transform:none }
 .scrim.over { z-index:calc(var(--z-drawer) + 2) }
 .drawer.right { right:0; width:min(92%, 440px); transform:translateX(100%) } .drawer.right.open { transform:none }
-.app.smid .drawer.left { left:52px; width:280px } .app.smid .drawer.right { width:min(62%, 560px) }
+.app.smid .drawer.left { left:52px; width:280px } .app.smid .drawer.right { width:min(62%, 560px) } .app.smid.docwide .drawer.right { width:calc(100% - 52px) }
 .app.smid .scrim { left:52px }
 .cols.dragging .drawer, .cols.dragging .scrim { transition:none } .cols.dragging { user-select:none; -webkit-user-select:none }
 .app.smid .strip.left { width:52px } .app.smid .strip.left .fly { left:46px }
@@ -194,6 +194,8 @@ b,strong { color:var(--w); font-weight:600 }
 .cols.ord > .docwrap { order:var(--od) }
 .cols.ord > .col:not(.side), .cols.ord > .strip:not(.left):not(.right) { order:var(--oc) }
 .cols.ord[data-flex=d] > .col:not(.side) { flex:none !important; width:var(--cw) }
+/* DW · 문서를 넓게 볼 때 접은 대화 — 지우지 않고 자리만 뺀다. 폭을 그대로 두어 읽던 자리와 줄바꿈이 안 바뀐다 */
+.cols.ord > .col.chat.folded { position:absolute; top:0; bottom:0; left:0; width:var(--cwf); visibility:hidden; pointer-events:none }
 /* 맥 창 단추 자리 — 맨 왼쪽 칸의 머리줄이 비운다. 맨 왼쪽이 접힌 띠면 그다음 칸이 남은 만큼 더 비운다 */
 .app.desktop .cols.ord:not([data-lit=f]) > .col.side.left .hdr { padding-left:14px }
 .app.desktop .cols.ord[data-lit=t] > .rpwrap .hdr, .app.desktop .cols.ord[data-lit=d] > .docwrap .hdr, .app.desktop .cols.ord[data-lit=c] > .col:not(.side) > .hdr { padding-left:84px !important }
@@ -519,8 +521,8 @@ b,strong { color:var(--w); font-weight:600 }
 .tabs .more { display:flex; align-items:center; font-size:12px; color:var(--t3); padding:0 8px; flex:none }
 .dtb { display:flex; align-items:center; gap:8px; height:34px; flex:none; padding:0 20px; font-size:12px; color:var(--t3); white-space:nowrap; min-width:0 } .dtb .nm { color:var(--t2); overflow:hidden; text-overflow:ellipsis; min-width:0 } .dtb .r { margin-left:auto; display:flex; align-items:center; gap:8px; flex:none } .dtb .pos { font-family:var(--mono); font-size:11px } .dtb .nb { display:inline-flex; color:var(--t3) } .dtb .nb:hover { color:var(--t) } .dtb .st { font-size:12px; color:var(--t3) } .dtb .st.err { color:var(--err) }
 .dbanner { display:flex; align-items:center; gap:8px; padding:4px 20px 0; font-size:12px; color:var(--t3); flex:none } .dbanner button { color:var(--t2) } .dbanner button:hover { color:var(--w) }
-/* 문서 — 읽기 폭 58ch (A 안). 넓은 화면에서 줄이 끝까지 늘어나면 한 줄을 눈으로 되짚게 된다 */
-.dbody { flex:1; overflow:auto; padding:26px 32px } .dbody .md { font-size:15px; line-height:1.9; max-width:58ch } .dbody .md h1 { font-size:22px; margin:0 0 10px } .dbody .md h2 { font-size:17px } .dbody .md h3 { font-size:15px } .dbody pre.raw { font-family:var(--mono); font-size:13px; white-space:pre-wrap; margin:0; color:var(--t) }
+/* 문서 — 글 폭은 창에 맞춤이 기본(2026-12-27 Dave). 문서 ⋯ «글 폭 · 좁게» 가 한 줄 58자로 되돌린다(`--docw` · Doc.tsx) */
+.dbody { flex:1; overflow:auto; padding:26px 32px } .dbody .md { font-size:15px; line-height:1.9; max-width:var(--docw, none) } .dbody .md h1 { font-size:22px; margin:0 0 10px } .dbody .md h2 { font-size:17px } .dbody .md h3 { font-size:15px } .dbody pre.raw { font-family:var(--mono); font-size:13px; white-space:pre-wrap; margin:0; color:var(--t) }
 .dbody.edit { padding:0 } .dbody.edit textarea { width:100%; height:100%; background:var(--bg); border:0; outline:0; padding:18px 28px; font-family:var(--mono); font-size:13px; line-height:1.7; color:var(--t); resize:none }
 .dbody.center { display:flex; align-items:center; justify-content:center }
 .dfoot { display:none }
@@ -1437,6 +1439,7 @@ code.code-path.root { text-decoration:underline dashed color-mix(in srgb, var(--
 .menu .mrow .mb { width:20px; height:20px; border:1px solid var(--line2); border-radius:6px; display:inline-flex; align-items:center; justify-content:center; color:var(--t2); margin-left:auto }
 .menu .mrow .mb + b + .mb { margin-left:0 }
 .menu .mrow .mb:hover { color:var(--w); border-color:var(--t3) }
+.menu .mrow.docw .seg { margin-left:auto }
 
 /* 문서 안에서 찾기 (Rondo 이식 B10) — ⌘F 는 **CodeMirror 의 것**이 이긴다(단축키 계약).
    ⚠ 기본 패널은 밝은 회색 상자라 우리 검은 화면에서 통째로 튄다 — 토큰으로 갈아입힌다.
@@ -3075,3 +3078,20 @@ body:has(.mdtools) .tabbar { display:none } body:has(.mdtools) .app.phone { --ta
 .panel .ftime .tk-th { gap:2px; padding:0 8px 0 14px } .panel .ftime .tk-th b { font-size:13px } .panel .ftime .gc-btn span { display:none }
 .panel.lk-both .tdwrap { flex:4 1 0 } .panel.lk-both .ftime { flex:5 1 0; border-top:1px solid var(--line) }
 .blk.oth { opacity:.55 } .blk.oth:hover, .blk.oth:focus-within { opacity:1 }
+
+/* ── 일정 · 할 일 알림 (AL · 2026-12-27 · 승인 시안 `03_디자인/2026-12-27_일정알림-문서폭-시안`) ──
+   설정 › 알림: 종류마다 맥 · 폰 스위치 두 칸(머리글 `.nk-h` 와 폭이 같다). 폰에서도 스위치는 줄 오른쪽에 남는다 */
+.nk-h, .nk-sw { width:58px; flex:none } .nk-h { text-align:center }
+.sgrp:has(.nk-h) { gap:0 } .setr.nk { align-items:center; padding:11px 0 } .setr.nk .c { gap:0; padding:0; max-width:none }
+.nk-sw { display:flex; align-items:center; justify-content:center; min-height:28px } .nk-sw i { position:relative; width:32px; height:19px; border-radius:999px; background:var(--line2); transition:background var(--t-fast) var(--ease) } .nk-sw i::after { content:''; position:absolute; left:2px; top:2px; width:15px; height:15px; border-radius:50%; background:var(--t2); transition:translate var(--t-fast) var(--ease) }
+.nk-sw[aria-checked=true] i { background:var(--done) } .nk-sw[aria-checked=true] i::after { translate:13px 0; background:#fff }
+.nk-dup { padding:14px 16px; border:1px solid var(--line2); border-radius:8px; background:var(--box); font-size:13px; color:var(--t2) } .nk-dup b { color:var(--w); font-weight:600 } .nk-dup p { margin:2px 0 10px; line-height:1.6 } .nk-dup .a { display:flex; gap:8px; flex-wrap:wrap }
+.nk-dup dl { margin:12px 0 0; padding-top:10px; border-top:1px solid var(--line2) } .nk-dup dt { color:var(--w); font-weight:500 } .nk-dup dd { margin:0 0 8px; font-size:12px } .nk-dup.ok { display:flex; align-items:center; gap:10px; padding:10px 14px } .nk-dup.ok span { flex:1 }
+/* 알림 목록의 그림 · 누르면 뜨는 창 */
+.nk-ic { width:28px; height:28px; flex:none; display:inline-flex; align-items:center; justify-content:center; border-radius:6px; background:var(--sel); color:var(--t2) } .nk-ic.awaiting { color:var(--wait) } .nk-ic.error { color:var(--err) }
+.alcard .modal-b { padding:0 18px 18px } .al-acts a.btn { text-decoration:none } .al-sub { margin:-6px 0 0; font-size:13px; color:var(--t2) } .al-list { margin:8px 0 0; font-size:13px; line-height:1.6; color:var(--t) } .al-acts { display:flex; flex-wrap:wrap; gap:8px; margin-top:14px }
+@media (max-width:767px) {
+  .setr.nk { flex-direction:row; gap:8px; min-height:56px; padding:6px 0 } .setr.nk .c { flex-wrap:nowrap } .nk-h, .nk-sw { width:52px } .nk-sw { min-height:44px }
+  .nk-dup .btn { min-height:44px } .nk-dup dd { font-size:13px } .setr.nkw .ssel { height:44px; width:100%; max-width:none }
+  .modal.alcard { top:auto; height:auto; max-height:calc(100% - var(--sat) - var(--sab) - 16px) } .al-sub, .al-list { font-size:15px } .al-acts { flex-direction:column } .al-acts .btn { width:100%; height:52px; justify-content:center; border-radius:12px; font-size:15px }
+}

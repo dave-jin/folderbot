@@ -8,7 +8,7 @@ import { GcalError, type GoogleAuth } from './gauth'
 export interface Body { title: string; from: string; to: string; props?: Record<string, string> }
 export interface Src {
   /** 볼 캘린더 모두의 일정. `bad` 는 못 읽은 캘린더 */
-  around(from: string, to: string, cals: string[]): Promise<{ events: unknown[]; bad: string[] }>
+  around(from: string, to: string, cals: string[], /** AL · 알림이 쓸 칸(알림 시각 · 회의 링크)까지 */ alarm?: boolean): Promise<{ events: unknown[]; bad: string[] }>
   list(cal: string, q: { from: string; to: string; prop: string; all?: boolean }): Promise<unknown[]>
   get(cal: string, id: string): Promise<unknown>
   add(cal: string, b: Body): Promise<unknown>
@@ -34,8 +34,10 @@ export class GogCli implements Src {
 
 /** 쓰는 칸만 받는다 — 참석자의 주소는 이 맥에 들이지 않는다. 일정 설명은 Akiflow 복사본인지 보고 그 자리에서 버린다(`around`). 만든 이의 주소는 내 것인지 견주기만 하고 화면 · 파일로 넘기지 않는다 */
 const EV = 'id,etag,status,summary,start,end,updated,htmlLink,recurringEventId,recurrence,location,eventType,transparency,locked,creator(email),organizer(email,self),attendees(self,organizer,responseStatus),extendedProperties(private)'
+/** AL · 일정 알림이 더 받는 칸 */
+const EV_ALARM = ',reminders,hangoutLink,conferenceData(entryPoints(entryPointType,uri))'
 const AT_ONCE = 6, PAGES = 40
-export interface RawCal { id: string; summary?: string; summaryOverride?: string; primary?: boolean; selected?: boolean; hidden?: boolean; deleted?: boolean; backgroundColor?: string; accessRole?: string }
+export interface RawCal { id: string; summary?: string; summaryOverride?: string; primary?: boolean; selected?: boolean; hidden?: boolean; deleted?: boolean; backgroundColor?: string; accessRole?: string; /** AL · 이 캘린더의 기본 알림 */ defaultReminders?: { method?: string; minutes?: number }[] }
 
 export class GoogleApi implements Src {
   constructor(private auth: GoogleAuth) {}
@@ -64,10 +66,10 @@ export class GoogleApi implements Src {
 
   /** 로그인하자마자 누구인지 — 아직 열쇠고리에 넣기 전이라 받은 열쇠를 그대로 쓴다 */
   async me(token: string): Promise<string> { return String((await this.call('GET', 'users/me/calendarList/primary', { fields: 'id' }, { token })).id) }
-  async calendars(): Promise<RawCal[]> { return (await this.pages('users/me/calendarList', { maxResults: '250', fields: 'nextPageToken,items(id,summary,summaryOverride,primary,selected,hidden,deleted,backgroundColor,accessRole)' })) as RawCal[] }
-  async around(from: string, to: string, cals: string[]): Promise<{ events: unknown[]; bad: string[] }> {
+  async calendars(): Promise<RawCal[]> { return (await this.pages('users/me/calendarList', { maxResults: '250', fields: 'nextPageToken,items(id,summary,summaryOverride,primary,selected,hidden,deleted,backgroundColor,accessRole,defaultReminders)' })) as RawCal[] }
+  async around(from: string, to: string, cals: string[], alarm = false): Promise<{ events: unknown[]; bad: string[] }> {
     const got = new Map<string, unknown[]>(), bad: string[] = [], left = [...cals]; let last: unknown = null
-    const work = async () => { for (let c = left.shift(); c; c = left.shift()) { try { got.set(c, (await this.pages(this.evs(c), { timeMin: from, timeMax: to, singleEvents: 'true', maxResults: '250', fields: `nextPageToken,items(${EV},description)` })).flatMap((x) => { const { description, ...e } = x as { description?: string }; return isAkiflowCopy(description) ? [] : [this.tag(c, e)] })) } catch (e) { if (e instanceof GcalError && e.kind === 'auth') throw e; last = e; bad.push(c) } } }
+    const work = async () => { for (let c = left.shift(); c; c = left.shift()) { try { got.set(c, (await this.pages(this.evs(c), { timeMin: from, timeMax: to, singleEvents: 'true', maxResults: '250', fields: `nextPageToken,items(${EV}${alarm ? EV_ALARM : ''},description)` })).flatMap((x) => { const { description, ...e } = x as { description?: string }; return isAkiflowCopy(description) ? [] : [this.tag(c, e)] })) } catch (e) { if (e instanceof GcalError && e.kind === 'auth') throw e; last = e; bad.push(c) } } }
     await Promise.all(Array.from({ length: Math.min(AT_ONCE, cals.length) }, work))
     if (last && bad.length === cals.length) throw last
     return { events: cals.flatMap((c) => got.get(c) ?? []), bad }

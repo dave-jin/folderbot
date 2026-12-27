@@ -31,6 +31,7 @@ import { normalizeDepth, outline } from '../core/outline'
 import { Icon, Mid } from './FolderBot'
 import { Md } from './Sheets'
 import { Float, anchorOf, type Anchor } from './Float'
+import { Seg } from './Modal'
 import { fmtTime, useStore } from './store'
 import { localBridge, openOnThisDevice, useLocalSettings, vaultRelOf } from './localOpen'
 import { docLinkRel } from '../core/docLink'
@@ -375,10 +376,12 @@ export function DocPane({ fresh, onFresh, onNew, bot, docs, filesTick, onHide, w
   const [rootEdit, setRootEdit] = useState<Record<string, true>>({})
   const [toc, setToc] = useState(() => localStorage.getItem('fb:toc') === '1')
   const [fs, setFs] = useState(() => Number(localStorage.getItem('fb:docfs')) || 14.5)
-  const [wideText, setWideText] = useState(() => localStorage.getItem('fb:docw') === '1')
+  /** 글 폭 — 기본은 창에 맞춤(2026-12-27 Dave «가로폭 맞춤이 기본»). ⚠ 옛 열쇠 `fb:docw` 는 고른 적 없어도 '0' 이 적혀 있어 읽지 않는다 */
+  const [docW, setDocW] = useState<'fit' | 'slim'>(() => (localStorage.getItem('fb:docwidth') === 'slim' ? 'slim' : 'fit'))
+  const docwVar = docW === 'slim' ? '58ch' : 'none'
   useEffect(() => { localStorage.setItem('fb:toc', toc ? '1' : '0') }, [toc])
   useEffect(() => { localStorage.setItem('fb:docfs', String(fs)) }, [fs])
-  useEffect(() => { localStorage.setItem('fb:docw', wideText ? '1' : '0') }, [wideText])
+  useEffect(() => { localStorage.setItem('fb:docwidth', docW) }, [docW])
   const heads = useMemo(() => (/\.(md|markdown)$/i.test(rel ?? '') ? normalizeDepth(outline(draft)) : []), [draft, rel])
   const edApi = useRef<EditorApi | null>(null)
   /** DW · 이 문서(봇+파일)의 읽던 자리 — 편집기는 줄, 원문은 픽셀 */
@@ -456,7 +459,7 @@ export function DocPane({ fresh, onFresh, onNew, bot, docs, filesTick, onHide, w
       {phone ? <><button className="rb glassb" onClick={onBack} title="봇 목록"><Icon n="list" size={20} /></button><span className="ttl"><Mid s={name || '문서'} /></span><span className="sp" /></> : null}
       <div className="tabs" ref={tabsRef} onWheel={(e) => { const el = e.currentTarget; if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) el.scrollLeft += e.deltaY }}>{docs.tabs.map((t) => <button key={t.rel} data-rel={t.rel} className={`tab ${t.rel === docs.active ? 'on' : ''} ${t.pinned ? '' : 'pv'}`} onClick={() => docs.setActive(t.rel)} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); docs.close(t.rel) } }} onDoubleClick={() => docs.pin(t.rel)} title={isOverviewRel(t.rel) ? '이 폴더의 개요 한 장' : t.rel}>{rootOutAbs(root, bot.abs, t.rel) ? <span className="rdot" title="루트 밖" /> : null}{isOverviewRel(t.rel) ? '개요' : t.rel.split('/').pop()}<span className="x" onClick={(e) => { e.stopPropagation(); docs.close(t.rel) }}><Icon n="x" size={9} /></span></button>)}{!phone && onNew ? <button className="ib tnew" data-newdoc onClick={onNew} title="새 문서 (⌘E)" aria-label="새 문서"><Icon n="plus" size={13} /></button> : null}</div>
       {phone && onNew ? <button className="rb glassb" data-newdoc onClick={onNew} title="새 문서" aria-label="새 문서"><Icon n="plus" size={20} /></button> : null}
-      <div className="acts"><button className={`ib ${wide ? 'on' : ''}`} onClick={onWide} title="넓게"><Icon n="expand" size={13} /></button><button className="ib" onClick={onHide} title="문서 열 접기 (⌘⇧D)"><Icon n="x" size={13} /></button></div>
+      <div className="acts"><button className={`ib ${wide ? 'on' : ''}`} onClick={onWide} title={wide ? '원래대로 (⎋)' : '넓게'} aria-pressed={wide}><Icon n="expand" size={13} /></button><button className="ib" onClick={onHide} title="문서 열 접기 (⌘⇧D)"><Icon n="x" size={13} /></button></div>
     </div>
     {rel && !ovw ? <div className="dtb"><span>{dir}</span><span>/</span><span className="nm">{name}</span>{rootOut ? <span className="scp root" title={`${hostName || '이 맥'} · ${rootAbs}`}>루트 밖</span> : outside ? <span className="scp out" title={`볼트 기준: ${vaultRel}`}>폴더 외</span> : null}{!main && lcfg && lcfg.openMode !== 'sync' ? <span className="scp copy" title="이 기기에서 «열기» 를 누르면 메인에서 받은 사본을 열어요 — 고쳐도 되돌아가지 않아요">사본</span> : null}
       <span className="r">
@@ -491,10 +494,10 @@ export function DocPane({ fresh, onFresh, onNew, bot, docs, filesTick, onHide, w
               {phone && doc?.kind === 'text' ? <button onClick={copyDoc}><Icon n="copy" size={13} /><span>내용 복사</span></button> : null}
               {doc?.kind === 'text' ? <button onClick={() => setPrintHtml(renderMarkdown(draft || doc.text || ''))}><Icon n="file" size={13} /><span>PDF 로 저장</span></button> : null}
               {/* 🔴 **읽기 편한 크기는 사람의 성질이다** (B9) — 문서마다 따로 두지 않고 이 기기에 남긴다.
-                  ⚠ 폭은 «넓게»(문서 열을 키우는 것)와 다른 일이다 — 이건 **글줄 길이**다. */}
-              {/* MA · 2026-12-10 — 크기와 폭은 글 편집기만 읽는다. 그림 · 웹페이지 · PDF · 코드 원문에서는 눌러도 바뀌는 것이 없어 안 보인다. 폰은 화면이 글줄보다 좁아 «넓게» 가 없다 */}
-              {doc?.kind === 'text' && isMd && !doc.truncated && !ro ? <><hr /><div className="mrow"><span>글자 크기</span><button className="mb" onClick={(e) => { e.stopPropagation(); setFs((v) => Math.max(11, +(v - 0.5).toFixed(1))) }}>−</button><b className="mono">{fs}</b><button className="mb" onClick={(e) => { e.stopPropagation(); setFs((v) => Math.min(22, +(v + 0.5).toFixed(1))) }}>＋</button></div>
-                {phone ? null : <button onClick={() => setWideText(!wideText)}><Icon n="expand" size={13} /><span>글줄 넓게</span>{wideText ? <Icon n="check" size={11} /> : null}</button>}</> : null}</div></Float> : null}</span>
+                  ⚠ 폭은 «넓게»(문서 열을 키우는 것)와 다른 일이다 — 이건 **글줄 길이**다. 기본은 창 너비에 맞춤, «좁게» 는 한 줄 58자. */}
+              {/* MA · 2026-12-10 — 크기와 폭은 글 편집기만 읽는다. 그림 · 웹페이지 · PDF · 코드 원문에서는 눌러도 바뀌는 것이 없어 안 보인다. 폰은 화면이 글줄보다 좁아 «글 폭» 이 없다 */}
+              {doc?.kind === 'text' && isMd ? <><hr />{doc.truncated || ro ? null : <div className="mrow"><span>글자 크기</span><button className="mb" onClick={(e) => { e.stopPropagation(); setFs((v) => Math.max(11, +(v - 0.5).toFixed(1))) }}>−</button><b className="mono">{fs}</b><button className="mb" onClick={(e) => { e.stopPropagation(); setFs((v) => Math.min(22, +(v + 0.5).toFixed(1))) }}>＋</button></div>}
+                {phone ? null : <div className="mrow docw" onClick={(e) => e.stopPropagation()}><span>글 폭</span><Seg value={docW} label="글 폭" options={[['fit', '맞춤'], ['slim', '좁게']] as const} onChange={setDocW} /></div>}</> : null}</div></Float> : null}</span>
       </span></div> : null}
     {rootOut && rel && rootAbs ? <div className={`outband root ${phone ? 'ph' : ''}`}>
         <span className="p"><span className="k">루트 밖 문서</span> · {hostName || '이 맥'}에만 있음 · {rootEdit[editKey] ? '고치는 중 — 저장할 때마다 이전 판을 남겨요' : '읽기만'}{phone ? <br /> : ' · '}<span className="mono">{tildePath(rootAbs, home)}</span></span><span className="sp" />
@@ -514,7 +517,7 @@ export function DocPane({ fresh, onFresh, onNew, bot, docs, filesTick, onHide, w
       : !doc ? <div className="dbody"><div className="skel" style={{ width: '60%', marginBottom: 10 }} /><div className="skel" style={{ width: '85%', marginBottom: 10 }} /><div className="skel" style={{ width: '70%' }} /></div>
       : doc.kind === 'locked' ? <div className="dbody"><div className="lockcard"><svg width="22" height="22" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"><rect x="3.5" y="7" width="9" height="6.5" rx="1.2" /><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" /></svg><b>열지 않는 파일이에요</b><span>열쇠·비밀번호가 드는 자리(<code>~/.ssh</code> · <code>~/.config/secrets</code> · 키체인 · <code>.env</code> · <code>.pem</code> 등)는 루트 밖이어도 내용을 보내지 않아요.</span></div></div>
       : doc.kind === 'text' ? (isMd && !doc.truncated && !ro
-        ? <div className={`dbody edit md-edit ${fresh === rel ? 'fresh' : ''}`} style={{ ['--docfs' as string]: `${fs}px`, ['--docw' as string]: wideText ? '86ch' : '58ch' }}>
+        ? <div className={`dbody edit md-edit ${fresh === rel ? 'fresh' : ''}`} style={{ ['--docfs' as string]: `${fs}px`, ['--docw' as string]: docwVar }}>
             {fresh === rel ? <DocTitle key={rel} rel={doc.rel} onDone={(name, next) => void nameDoc(name, next)} /> : null}
             {/* 목차 — 왼쪽에 붙는다. ⚠ 편집기와 **형제**로 둔다: 안에 넣으면 CodeMirror 가 제 DOM 으로 알고 지운다 */}
             {toc && fresh !== rel && heads.length > 1 ? <nav className="dtoc">{heads.map((h) => <button key={`${h.line}`} className={`l${h.level}`} onClick={() => edApi.current?.goToLine(h.line)} title={h.text}>{h.text}</button>)}</nav> : null}
@@ -531,7 +534,7 @@ export function DocPane({ fresh, onFresh, onNew, bot, docs, filesTick, onHide, w
             </Suspense>
           </div>
         : doc.truncated || ro
-          ? <div className="dbody" key={keyOf(doc)} ref={pxRef}>{isMd ? <Md text={doc.text ?? ''} /> : <pre className="raw">{doc.text}</pre>}{doc.truncated ? <div style={{ color: 'var(--t3)', fontSize: 12, marginTop: 12 }}>큰 파일이라 앞부분만 보여요 — 그래서 여기서는 못 고쳐요</div> : null}</div>
+          ? <div className="dbody" key={keyOf(doc)} ref={pxRef} style={{ ['--docw' as string]: docwVar }}>{isMd ? <Md text={doc.text ?? ''} /> : <pre className="raw">{doc.text}</pre>}{doc.truncated ? <div style={{ color: 'var(--t3)', fontSize: 12, marginTop: 12 }}>큰 파일이라 앞부분만 보여요 — 그래서 여기서는 못 고쳐요</div> : null}</div>
           : <div className="dbody edit"><textarea key={keyOf(doc)} ref={pxRef} value={draft} onChange={(e) => typeRaw({ botId: doc.botId, rel: doc.rel }, e.target.value)} spellCheck={false} /></div>)
       : doc.kind === 'canvas' ? <div className="dbody cvswrap">
           {/* Obsidian 의 `.canvas` — 보기만이 아니라 **고치기까지** (2026-09-13 Dave 확정) */}
@@ -547,7 +550,7 @@ export function DocPane({ fresh, onFresh, onNew, bot, docs, filesTick, onHide, w
           <div className="hbar"><span className="dots"><i /><i /><i /></span><span className="addr mono">{rel.split('/').pop()}</span></div>
           <iframe ref={hRef} key={rel} className="hframe" sandbox="allow-scripts allow-popups" src={`${rawV(rel)}&nav=1`} title={rel} />
         </div>
-      : doc.kind === 'pdf' ? <iframe className="dbody" style={{ padding: 0, border: 0, background: '#fff' }} src={rawV(rel)} />
+      : doc.kind === 'pdf' ? <iframe className="dbody" style={{ padding: 0, border: 0, background: '#fff' }} src={`${rawV(rel)}#view=FitH`} />
       /* 영상·음성 (2026-11-12) — 종전에는 «미리보기 없음» 이었다. 원본 응답이 조각(Range)을 주므로 넘겨 보기가 된다 · 폰은 `playsInline` 이 없으면 전체 화면으로 튄다 */
       : doc.kind === 'video' ? <div className="dbody mediabody"><video key={raw(rel)} className="dvideo" src={raw(rel)} controls playsInline preload="metadata" /></div>
       : doc.kind === 'audio' ? <div className="dbody mediabody"><div className="daudio"><span className="nm">{name}</span><audio key={raw(rel)} src={raw(rel)} controls preload="metadata" /></div></div>

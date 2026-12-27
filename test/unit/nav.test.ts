@@ -3,7 +3,7 @@ import { createRequire } from 'node:module'
 
 const require_ = createRequire(import.meta.url)
 const { navHash, withHash } = require_('../../desktop/nav.js') as {
-  navHash: (n: { botId?: string; sessionId?: string } | null) => string
+  navHash: (n: { botId?: string; sessionId?: string; id?: string; ref?: unknown } | null) => string
   withHash: (url: string, hash: string) => string
 }
 
@@ -11,6 +11,7 @@ const { navHash, withHash } = require_('../../desktop/nav.js') as {
 describe('navHash — 알림 한 건이 가리키는 화면', () => {
   it('세션이 있으면 폴더 + 세션', () => expect(navHash({ botId: 'b1', sessionId: 's9' })).toBe('bot=b1&s=s9'))
   it('세션이 없는 알림(로그인·할 일)은 폴더까지만', () => expect(navHash({ botId: 'orch' })).toBe('bot=orch'))
+  it('일정 · 할 일 알림은 그 알림의 창까지, 다른 알림에는 번호를 안 붙인다', () => { expect(navHash({ botId: 'orch', id: 'n_1', ref: { k: 'event' } })).toBe('bot=orch&al=n_1'); expect(navHash({ botId: 'b1', id: 'n_2' })).toBe('bot=b1') })
   it('폴더가 없으면 갈 곳이 없다', () => { expect(navHash({})).toBe(''); expect(navHash(null)).toBe('') })
   it('이상한 글자는 인코딩한다', () => expect(navHash({ botId: 'a b', sessionId: 'x&y' })).toBe('bot=a%20b&s=x%26y'))
 })

@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { platform } from 'node:os'
 import { join } from 'node:path'
 import webpush from 'web-push'
+import { isAlarm, readPrefs, type AlarmRef, type NotifyPrefs } from '../core/alarms'
 import type { NotifyEvent, NotifyKind } from '../core/types'
 import { atomicWrite, dataDir, ensureDir, type HostConfig, saveConfig } from './paths'
 
@@ -26,18 +27,20 @@ export class Notifier {
     const d = new Date(); const cur = d.getHours() * 60 + d.getMinutes(); const f = fh * 60 + fm, t = th * 60 + tm
     return f > t ? cur >= f || cur < t : cur >= f && cur < t
   }
-  emit(kind: NotifyKind, botId: string, title: string, body: string, sessionId?: string, opts: { push?: boolean; mac?: boolean; force?: boolean } = {}): NotifyEvent {
-    const n: NotifyEvent = { id: `n_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, t: Date.now(), kind, botId, sessionId, title, body, read: false }
+  prefs(): NotifyPrefs { return readPrefs(this.cfg.notify) }
+  /**
+   * 목록에는 늘 남기고, 맥 배너와 폰 푸시는 설정(`prefs`)이 정한다 (AL · 2026-12-27 · 종전에는 폰에 «내 답 기다림» 만 갔다).
+   * 조용한 시간에도 «내 답 기다림» 은 울리고, 일정 · 할 일은 «조용한 시간에도 울리기» 를 켠 동안 울린다.
+   * `push: false` 는 이 한 건만 폰에 안 보낸다(루틴마다 끌 수 있다) · `silent` 는 목록에만 · `force` 는 시험(설정과 밤을 안 본다).
+   */
+  emit(kind: NotifyKind, botId: string, title: string, body: string, sessionId?: string, opts: { push?: boolean; mac?: boolean; force?: boolean; silent?: boolean; ref?: AlarmRef; /** 폰이 꺼져 있으면 이때까지만 들고 있는다 */ until?: number } = {}): NotifyEvent {
+    const p = this.prefs(), loud = !!opts.force || (!opts.silent && !(this.quiet() && kind !== 'awaiting' && !(p.quietPass && isAlarm(kind)))), mac = loud && opts.mac !== false && (!!opts.force || p.kinds[kind].mac), phone = loud && (!!opts.force || (p.kinds[kind].phone && opts.push !== false))
+    const n: NotifyEvent = { id: `n_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, t: Date.now(), kind, botId, sessionId, title, body, read: false, ...(opts.ref ? { ref: opts.ref } : {}), ...(mac ? {} : { mac: false as const }) }
     this.events.unshift(n); this.events = this.events.slice(0, 300)
     atomicWrite(this.file, JSON.stringify(this.events))
     this.onEvent(n)
-    const suppressed = this.quiet() && kind !== 'awaiting' && !opts.force   // force — «푸시 테스트» 는 밤에도 간다
-    if (!suppressed) {
-      if (opts.mac !== false) this.mac(title, body, n)
-      // 폰 푸시는 «확인해 주세요»(awaiting)만 — 끝남·오류·할 일·루틴까지 다 보내면 하루 수백 번 울려 진짜 부름이 묻힌다(2026-10-19 Dave «계획대로» · iOS 기획안 ⑩-②).
-      // 나머지는 앱 알림 목록과 맥 배너에만 남는다. «푸시 테스트»(force)는 종류와 상관없이 간다.
-      if (opts.push !== false && (kind === 'awaiting' || opts.force)) void this.push(n)
-    }
+    if (mac) this.mac(title, body, n)
+    if (phone) void this.push(n, opts.until)
     return n
   }
   markRead(ids?: string[]): void {
@@ -58,20 +61,20 @@ export class Notifier {
   private mac(title: string, body: string, n?: NotifyEvent): void {
     if (platform() !== 'darwin' || process.env.FOLDERBOT_NO_MAC_NOTIFY) return
     const tn = ['/opt/homebrew/bin/terminal-notifier', '/usr/local/bin/terminal-notifier'].find((p) => existsSync(p))
-    const hash = n?.botId ? `#bot=${encodeURIComponent(n.botId)}${n.sessionId ? `&s=${encodeURIComponent(n.sessionId)}` : ''}` : ''
+    const hash = n?.botId ? `#bot=${encodeURIComponent(n.botId)}${n.sessionId ? `&s=${encodeURIComponent(n.sessionId)}` : ''}${n.ref ? `&al=${encodeURIComponent(n.id)}` : ''}` : ''
     const url = `http://127.0.0.1:${this.cfg.port}/${hash}`
     if (tn) execFile(tn, ['-title', title, '-message', body, '-open', url, '-sound', 'default', '-group', 'folderbot'], () => {})
     else execFile('/usr/bin/osascript', ['-e', `display notification ${JSON.stringify(body)} with title ${JSON.stringify(title)} sound name "default"`], () => {})
   }
-  async push(n: NotifyEvent): Promise<void> {
+  async push(n: NotifyEvent, until?: number): Promise<void> {
     const subs = this.cfg.pushSubs ?? []
     if (!subs.length) { this.lastPush = { t: Date.now(), ok: 0, fail: 0 }; return }
-    const payload = JSON.stringify({ title: n.title, body: n.body, botId: n.botId, sessionId: n.sessionId, kind: n.kind, id: n.id })
+    const payload = JSON.stringify({ title: n.title, body: n.body, botId: n.botId, sessionId: n.sessionId, kind: n.kind, id: n.id, ...(n.ref ? { al: n.id } : {}) })   // 회의 링크와 장소는 싣지 않는다 — 누르면 화면이 번호로 찾는다
     const dead: string[] = []; let ok = 0, fail = 0, last: number | undefined
     await Promise.all(subs.map(async (s) => {
       const where = pushHost(s.endpoint)
       try {
-        const r = await webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, payload, { TTL: 3600, urgency: n.kind === 'awaiting' ? 'high' : 'normal' })
+        const r = await webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, payload, { TTL: until ? Math.max(60, Math.min(3 * 3600, Math.round((until - Date.now()) / 1000))) : 3600, urgency: n.kind === 'awaiting' || isAlarm(n.kind) ? 'high' : 'normal' })
         ok++; last = r.statusCode; this.log(`푸시 ${n.kind} → ${s.device} (${where}) ${r.statusCode}`)
       } catch (e) {
         const code = (e as { statusCode?: number }).statusCode, why = String((e as { body?: string }).body ?? (e as Error).message ?? '').slice(0, 80)

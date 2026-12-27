@@ -57,6 +57,11 @@ describe('sw.js notificationclick', () => {
     expect(store.has(`${OPEN_CACHE}|${OPEN_KEY}`)).toBe(true)
     expect(opened).toEqual(['/#bot=b%201&s=s1'])
   })
+  it('일정 · 할 일 알림은 번호까지 넘긴다 — 떠 있을 때도 닫혀 있을 때도', async () => {
+    const got: unknown[] = [], on = runSw([{ focus: async () => {}, postMessage: (m) => got.push(m) }]); await click(on.handlers, { botId: 'orch', al: 'n_1' })
+    expect(got[0]).toMatchObject({ botId: 'orch', al: 'n_1' }); expect(freshTarget(JSON.parse(on.store.get(`${OPEN_CACHE}|${OPEN_KEY}`)!), Date.now())).toMatchObject({ al: 'n_1' })
+    const off = runSw([]); await click(off.handlers, { botId: 'orch', al: 'n_1' }); expect(off.opened).toEqual(['/#bot=orch&al=n_1'])
+  })
   it('폴더 없는 알림은 칸을 안 남긴다', async () => {
     const { handlers, store, opened } = runSw([])
     await click(handlers, {})

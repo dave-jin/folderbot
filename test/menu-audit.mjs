@@ -30,13 +30,13 @@ const br = await chromium.launch({ executablePath: PW_CHROMIUM, args: ['--no-san
 const out = {}; let ok = true
 const same = (k, got, want) => { const good = JSON.stringify(got) === JSON.stringify(want); out[k] = good ? 'ok' : { got, want }; if (!good) ok = false }
 /** 메뉴의 항목 이름 — 오른쪽 단축키 글자(.k)는 뺀다 */
-const names = (pg) => pg.$$eval('.menu button:not(.mb)', (l) => l.map((b) => [...b.querySelectorAll(':scope > span:not(.k)')].map((x) => x.textContent.trim()).join('') || b.textContent.trim()))
+const names = (pg) => pg.$$eval('.menu button:not(.mb):not(.seg button)', (l) => l.map((b) => [...b.querySelectorAll(':scope > span:not(.k)')].map((x) => x.textContent.trim()).join('') || b.textContent.trim()))
 const plus = (pg) => pg.$$eval('.cpop.plus > *', (l) => l.map((e) => (e.tagName === 'HR' ? '—' : e.querySelector('.t b')?.textContent.trim())).filter(Boolean))
 const heads = (pg, t) => pg.evaluate((t) => [...([...document.querySelectorAll('.panel .sech, .rfiles .sech')].find((x) => x.querySelector(':scope > span')?.textContent === t)?.querySelectorAll('.tools .ib') ?? [])].map((e) => e.title.split(' — ')[0]), t)
 const docMenu = async (pg, rel, ready, tap) => {
   const r = pg.locator(`.trow[data-rel="${rel}"]`); await (tap ? r.tap() : r.click()); await pg.waitForSelector(ready, { timeout: 8000 }); await wait(400)
   await pg.click('.docwrap .dtb .ib[title="더 보기"]'); await pg.waitForSelector('.menu'); await wait(150)
-  const got = [...await names(pg), ...((await pg.$('.menu .mrow')) ? ['글자 크기'] : [])]; await pg.keyboard.press('Escape'); await wait(200); return got
+  const got = [...await names(pg), ...await pg.$$eval('.menu .mrow > span:first-child', (l) => l.map((x) => x.textContent.trim()))]; await pg.keyboard.press('Escape'); await wait(200); return got
 }
 /** 정렬 메뉴 셋이 잘리지 않고 그 자리에서 눌리나 */
 const sortOk = (pg) => pg.evaluate(() => { const b = [...document.querySelectorAll('.menu button')].filter((x) => /고친 순|이름 \(|숨김/.test(x.textContent)); return b.length === 3 && b.every((x) => { const r = x.getBoundingClientRect(); const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return r.left >= 0 && r.right <= innerWidth && x.contains(t) }) })
@@ -59,7 +59,7 @@ try {
   same('웹페이지 ⋯', await docMenu(pg, '쪽.html', '.docwrap .hframe'), ['첨부로 보내기', 'Finder에서 열기', '탭 고정'])
   same('그림 ⋯', await docMenu(pg, '그림.png', '.docwrap .imgv img'), ['첨부로 보내기', 'Finder에서 열기', '탭 고정'])
   same('그림 복사 단추는 위쪽 하나', [await pg.$$eval('.docwrap .zbar .cp', (l) => l.length), await pg.$$eval('.docwrap .dtb .copyb', (l) => l.length)], [0, 1])
-  same('글 ⋯ 은 그대로', await docMenu(pg, '가.md', '.docwrap .tocb'), ['첨부로 보내기', 'Finder에서 열기', '탭 고정', 'PDF 로 저장', '글줄 넓게', '글자 크기'])
+  same('글 ⋯ 은 그대로', await docMenu(pg, '가.md', '.docwrap .tocb'), ['첨부로 보내기', 'Finder에서 열기', '탭 고정', 'PDF 로 저장', '글자 크기', '글 폭'])
   await pg.click('.cbar button[title="첨부"]'); await pg.waitForSelector('.cpop.plus'); await wait(150)
   same('채팅 +', await plus(pg), ['파일 올리기', '이 폴더에서 고르기', '—', '할 일 불러오기', '루틴으로 만들기']); await pg.screenshot({ path: 'test/tmp/menu-audit-plus.png' }).catch(() => {})
   await pg.keyboard.press('Escape'); await wait(200)

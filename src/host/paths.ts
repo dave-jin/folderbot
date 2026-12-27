@@ -12,6 +12,8 @@ export interface HostConfig {
   vapid?: { publicKey: string; privateKey: string }
   pushSubs?: { endpoint: string; keys: { p256dh: string; auth: string }; device: string }[]
   quiet?: { from: string; to: string; off?: boolean }
+  /** AL · 무엇을 맥과 폰으로 알리나 — 모양과 처음 값은 `core/alarms` 의 `readPrefs` */
+  notify?: unknown
   claudeBin?: string
   /** claude setup-token 으로 만든 1년짜리 토큰 — 키체인을 못 읽는 문맥(헤드리스)의 대안 */
   claudeOauthToken?: string

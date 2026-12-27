@@ -4,6 +4,7 @@ import type { Draft } from './draft'
 import type { AskMark } from './askMark'
 import type { DocReq } from './docReq'
 import type { BgTask } from './bgTasks'
+import type { AlarmRef, NotifyPrefs } from './alarms'
 
 export type SessionState = 'idle' | 'running' | 'awaiting_input' | 'done' | 'error'
 
@@ -334,7 +335,8 @@ export interface AuthState {
   keychain?: boolean
 }
 
-export type NotifyKind = 'awaiting' | 'done' | 'error' | 'todo' | 'routine'
+/** `event` 일정 · `task` 시간을 잡은 할 일 · `day` 아침 모음 · `focus` 집중 타이머 (AL · 2026-12-27) */
+export type NotifyKind = 'awaiting' | 'done' | 'error' | 'todo' | 'routine' | 'event' | 'task' | 'day' | 'focus'
 
 export interface NotifyEvent {
   id: string
@@ -345,6 +347,10 @@ export interface NotifyEvent {
   title: string
   body: string
   read: boolean
+  /** AL · 무엇의 알림인가 — 누르면 여는 창이 쓴다 */
+  ref?: AlarmRef
+  /** 이 알림은 맥 배너를 띄우지 않는다(종류를 껐거나 조용한 시간) */
+  mac?: false
 }
 
 /** SSE 프레임 */
@@ -373,6 +379,8 @@ export type Frame =
   | { ev: 'focus'; focus: FocusTimer | null }
   /** UN · 칸 순서가 바뀌었다 — 다른 기기도 바로 따른다 */
   | { ev: 'cols'; cols: string }
+  /** AL · 알림 설정이 바뀌었다 */
+  | { ev: 'prefs'; prefs: NotifyPrefs }
   /** DY · «오늘» 이 바뀌었다(Inbox 할 일 · 습관 · 캘린더) — 값은 안 싣는다. 화면이 `/api/today` 를 다시 읽는다 */
   | { ev: 'today' }
   /** UN · 그 폴더의 문서 속 할 일이 바뀌었다 */

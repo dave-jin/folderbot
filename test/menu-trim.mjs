@@ -28,7 +28,7 @@ const br = await chromium.launch({ executablePath: PW_CHROMIUM, args: ['--no-san
 const out = {}; let ok = true
 const same = (k, got, want) => { const good = JSON.stringify(got) === JSON.stringify(want); out[k] = good ? 'ok' : { got, want }; if (!good) ok = false }
 /** 메뉴의 항목 이름 — 오른쪽 단축키 글자(.k)는 뺀다 */
-const names = (pg) => pg.$$eval('.menu button:not(.mb)', (l) => l.map((b) => [...b.querySelectorAll(':scope > span:not(.k)')].map((x) => x.textContent.trim()).join('') || b.textContent.trim()))
+const names = (pg) => pg.$$eval('.menu button:not(.mb):not(.seg button)', (l) => l.map((b) => [...b.querySelectorAll(':scope > span:not(.k)')].map((x) => x.textContent.trim()).join('') || b.textContent.trim()))
 const ctxMenu = async (pg, rel) => {
   await pg.locator(`.trow[data-rel="${rel}"]`).dispatchEvent('contextmenu', { clientX: 200, clientY: 200, bubbles: true }); await pg.waitForSelector('.menu.ctx'); await wait(150)
   const r = await names(pg); await pg.keyboard.press('Escape'); if (!(await until(async () => !(await pg.$('.menu.ctx')), 1500))) { await pg.mouse.click(5, 5); await wait(200) }
@@ -51,7 +51,7 @@ try {
   same('⌥⌘C', await pg.evaluate(() => window.__clip), [`${bot.abs}/나.txt`])
   await pg.locator('.trow[data-rel="가.md"]').click(); await pg.waitForSelector('.docwrap .tocb', { timeout: 8000 }); await wait(400)
   await pg.click('.docwrap .dtb .ib[title="더 보기"]'); await pg.waitForSelector('.menu'); await wait(150)
-  same('문서 ⋯', await names(pg), ['첨부로 보내기', 'Finder에서 열기', '탭 고정', 'PDF 로 저장', '글줄 넓게'])
+  same('문서 ⋯', await names(pg), ['첨부로 보내기', 'Finder에서 열기', '탭 고정', 'PDF 로 저장'])
   same('오류', errs, []); await pg.screenshot({ path: 'test/tmp/menu-trim-desk.png' }).catch(() => {}); await pg.close()
   // ── 폰 (390) · 원격 기기로 본다(메인이면 Finder 가 있다) ──
   const ctx = await br.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true })
