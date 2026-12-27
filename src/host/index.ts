@@ -12,6 +12,8 @@ import { fileURLToPath } from 'node:url'
 import { homedir } from 'node:os'
 import { Host, type ShellUpdate } from './host'
 import { Gateway } from './gateway'
+import { DoorKeys, TodoDoor } from './todoDoor'
+import { KEY_CARD, parseKeyArgs } from '../core/todoDoor'
 import { loadConfig, saveConfig, dataDir } from './paths'
 import { DailyLog } from './logfile'
 import { Registry, canon } from './registry'
@@ -41,9 +43,12 @@ export async function startHost(opts: StartOpts = {}): Promise<Started> {
   if (opts.update) host.update = opts.update
   const gw = new Gateway(host, opts.webRoot ?? webRoot)
   gw.start()
+  // TK · 바깥 에이전트의 할 일 창구 — 열쇠가 있을 때만 열린다
+  const door = new TodoDoor({ dir: dataDir(), port: cfg.port + 1, version: VERSION, tasks: host.tasks, folders: () => host.registry.bots().filter((b) => !b.orchestrator).map((b) => ({ name: b.name, rel: b.rel })), log: (s) => host.log(s) })
+  door.start()
   writeHostInfo(cfg.root, cfg.port)
   const urls = gw.addrs.map((a) => `http://${a}:${cfg.port}`)
-  return { host, gateway: gw, cfg, urls, stop: () => { host.shutdown(); gw.stop() } }
+  return { host, gateway: gw, cfg, urls, stop: () => { host.shutdown(); door.stop(); gw.stop() } }
 }
 
 /**
@@ -55,12 +60,12 @@ function writeHostInfo(root: string, port: number): void {
   try { writeFileSync(join(dataDir(), HOST_INFO), JSON.stringify({ root, port, pid: process.pid, version: VERSION, at: new Date().toISOString() })) } catch { /* 안내는 덤이다 — ask 는 기본값으로 */ }
 }
 /** 데스크톱 앱의 호스트는 `<userData>/host` 에 산다(desktop/main.js · `folderbot-desktop`) — CLI 의 기본 dataDir 과 다르다. 가장 최근에 쓴 안내를 쓴다 */
-function readHostInfo(): { root?: string; port: number } {
+function readHostInfo(): { root?: string; port: number; dir: string } {
   // FOLDERBOT_DATA 를 주면 그것만 — 검사가 실 앱의 호스트를 부르지 않게(QA 격리)
   const dirs = process.env.FOLDERBOT_DATA ? [process.env.FOLDERBOT_DATA] : [join(homedir(), 'Library', 'Application Support', 'folderbot-desktop', 'host'), dataDir()]
-  let best: { root?: string; port?: number; at?: string } | null = null
-  for (const d of dirs) { try { const j = JSON.parse(readFileSync(join(d, HOST_INFO), 'utf8')) as { root?: string; port?: number; at?: string }; if (!best || String(j.at ?? '') > String(best.at ?? '')) best = j } catch { /* 없음 */ } }
-  return { root: best?.root || process.env.FOLDERBOT_ROOT, port: Number(best?.port) || DEFAULT_PORT }
+  let best: { root?: string; port?: number; at?: string } | null = null, dir = dirs[0]
+  for (const d of dirs) { try { const j = JSON.parse(readFileSync(join(d, HOST_INFO), 'utf8')) as { root?: string; port?: number; at?: string }; if (!best || String(j.at ?? '') > String(best.at ?? '')) { best = j; dir = d } } catch { /* 없음 */ } }
+  return { root: best?.root || process.env.FOLDERBOT_ROOT, port: Number(best?.port) || DEFAULT_PORT, dir }
 }
 function peerFromVault(root: string | undefined, id: string): PeerDef | undefined {
   if (!root) return undefined
@@ -180,8 +185,21 @@ export async function todo(argv: string[], io: { out: (s: string) => void; err: 
   return j.results.every((x) => x.ok) ? TODO_EXIT.ok : TODO_EXIT.some
 }
 
+/** TK · `folderbot key` — 할 일 창구의 열쇠. 글자는 사람이 보는 터미널에만 찍는다(봇의 대화 기록 · 파일 · 파이프로 새지 않게) */
+export function key(argv: string[], io: { out: (s: string) => void; err: (s: string) => void; tty: boolean }): number {
+  let o: ReturnType<typeof parseKeyArgs>
+  try { o = parseKeyArgs(argv) } catch (e) { io.err(`${(e as Error).message}\n\n${KEY_CARD}`); return 2 }
+  const info = readHostInfo(), keys = new DoorKeys(info.dir)
+  if (o.verb === 'list') { const all = keys.list(); io.out(all.length ? all.map((k) => `${k.name}\t${k.createdAt.slice(0, 10)}\t${k.addOnly ? '넣기만' : '넣기 · 읽기'}`).join('\n') : '열쇠가 없어요 — 창구는 닫혀 있어요'); return 0 }
+  if (o.verb === 'rm') { if (!keys.remove(o.name)) { io.err(`«${o.name}» 열쇠가 없어요`); return 1 } io.out(`«${o.name}» 열쇠를 없앴어요`); return 0 }
+  if (!io.tty) { io.err('열쇠는 터미널에서만 만들어요 — 사람이 직접 실행해 주세요'); return 3 }
+  let k: string; try { k = keys.add(o.name, o.addOnly) } catch (e) { io.err((e as Error).message); return 1 }
+  io.out(`${k}\n\n이 열쇠는 다시 보여 주지 않아요. 에이전트의 MCP 설정에 «Authorization: Bearer <열쇠>» 로 넣어 주세요.\n이 맥 안의 주소: http://127.0.0.1:${info.port + 1}/mcp`); return 0
+}
+
 export async function main(argv: string[]): Promise<void> {
   const cmd = argv[0] ?? 'start'
+  if (cmd === 'key') { process.exitCode = key(argv.slice(1), { out: (s) => process.stdout.write(s + '\n'), err: (s) => process.stderr.write(s + '\n'), tty: process.stdout.isTTY === true }); return }
   if (cmd === 'todo') {
     const stdin = async () => { const chunks: Buffer[] = []; for await (const c of process.stdin) chunks.push(c as Buffer); return Buffer.concat(chunks).toString('utf8') }
     process.exitCode = await todo(argv.slice(1), { out: (s) => process.stdout.write(s + '\n'), err: (s) => process.stderr.write(s + '\n'), stdin })
@@ -228,7 +246,7 @@ export async function main(argv: string[]): Promise<void> {
     console.log(t === 'clear' ? '토큰을 지웠어요. 키체인 로그인을 씁니다.' : '토큰을 저장했어요. 호스트를 다시 시작하면 적용됩니다.'); return
   }
   if (cmd === 'pair') { console.log('호스트가 떠 있는 터미널에서 p + Enter 를 누르면 새 코드가 나옵니다. (또는 앱 설정 › 기기 연결)'); return }
-  console.log(`folderbot <init <폴더> | start [--port N] | status | ask --help>`)
+  console.log(`folderbot <init <폴더> | start [--port N] | status | ask --help | todo --help | key>`)
 }
 
 /**
