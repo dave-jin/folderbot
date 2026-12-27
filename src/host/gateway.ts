@@ -1,4 +1,5 @@
 import { readForm } from '../core/event'
+import type { DoorApps } from './doorApps'
 import { readCols } from '../core/columns'
 import { citeText, rankCites } from '../core/cite'
 import type { StemOp } from '../core/linkMap'
@@ -128,6 +129,8 @@ export class Gateway {
   private clogs: number[] = []
   pairing: { code: string; expiresAt: number } | null = null
   addrs: string[] = []
+  /** TK-3 · 설정 › 연결의 «다른 앱에서 할 일 넣기» — 창구를 연 뒤 `startHost` 가 넣는다 */
+  doorApps: DoorApps | null = null
   /** BJ · 화면 판 — 호스트가 내보내는 `index.html` 의 지문. 화면은 이것이 바뀌면 스스로 다시 읽는다(옛 코드가 계속 돌지 않게) */
   private build: string | null = null
   clientBuild(): string { if (this.build === null) { try { this.build = createHash('sha256').update(readFileSync(join(this.webRoot, 'index.html'))).digest('hex').slice(0, 12) } catch { this.build = '' } } return this.build }
@@ -361,6 +364,12 @@ export class Gateway {
       const ping = setInterval(() => { try { res.write(': ping\n\n') } catch { /* 닫힌 연결 */ } }, 25_000)
       req.on('close', () => { clearInterval(ping); this.clients.delete(c) })
       return
+    }
+    // ── TK-3 · 할 일 창구에 이은 앱 — 열쇠 글자는 어느 답에도 싣지 않는다 ──
+    if (p === '/api/door') {
+      const da = this.doorApps; if (!da) return json(503, { error: '할 일 창구가 아직 준비되지 않았어요' })
+      if (m === 'GET') return json(200, da.view())
+      if (m === 'POST') { const b = await body(); try { return json(200, b.act === 'connect' ? await da.connect(String(b.app ?? '')) : b.act === 'cut' ? await da.cut(String(b.name ?? '')) : (() => { throw new Error('모르는 일이에요') })()) } catch (e) { return json(400, { error: (e as Error).message }) } }
     }
     // ── 연결(Bridge) 화면 — 레일 «연결» 절 · 편지 스레드 · 새 연결 마법사 (BQ-9 · BQ-10) ──
     // ⚠ `/api/bridges/<상대>/messages`(POST)는 상대의 웹훅 창구라 기기 인증 앞에서 따로 받는다(route) — 여기 길과 이름이 안 겹치게 «letters»

@@ -25,6 +25,7 @@ import type { TurnFrom } from '../core/turnGuard'
 import type { DocReq } from '../core/docReq'
 import { channelSpawn, channelVerdict, type Trust } from '../core/bridges'
 import { DOOR_HIDE } from '../core/todoDoor'
+import { DOOR_SERVER } from '../core/doorApps'
 import { compactReason, rotateReason } from '../core/compact'
 import { extraComms, forkHandover, migrateArea, takeoverMode } from '../core/autoArea'
 import { askAdd, askClose, askSeen, type AskMark } from '../core/askMark'
@@ -190,7 +191,8 @@ export class ClaudeWorker extends EventEmitter {
     if (spec.effort) args.push('--effort', spec.effort)
     if (spec.name) args.push('--name', spec.name.replace(/[^\p{L}\p{N}_-]+/gu, '-').slice(0, 60))
     if (spec.appendSystemPrompt) args.push('--append-system-prompt', spec.appendSystemPrompt)
-    args.push('--settings', JSON.stringify({ crossSessionInbound: 'accept', ...(spec.grants ? { permissions: spec.grants } : {}) }))
+    // TK-3 · 앱 연결로 Claude Code 에 넣은 다리는 봇 세션에서 띄우지도 않는다 — 도구는 어차피 숨는데(TK-2) 세션마다 프로세스가 하나씩 붙는다(2.1.358 실측: 막으면 0번 뜬다)
+    args.push('--settings', JSON.stringify({ crossSessionInbound: 'accept', deniedMcpServers: [{ serverName: DOOR_SERVER }], ...(spec.grants ? { permissions: spec.grants } : {}) }))
     if (spec.resume && transcriptExists(spec.cwd, spec.resume)) { args.push('--resume', spec.resume); if (spec.resumeAt) args.push('--resume-session-at', spec.resumeAt, '--fork-session') }
     this.proc = spawn(claudeBin(spec.bin), args, { cwd: spec.cwd, env: cleanClaudeEnv() })
     this.proc.stderr.on('data', (d: Buffer) => { this.stderrBuf = (this.stderrBuf + d.toString()).slice(-4000); this.lastError = this.stderrBuf })

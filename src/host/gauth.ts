@@ -27,12 +27,14 @@ export class MemSecrets implements Secrets {
   async set(k: string, v: string): Promise<void> { this.m.set(k, v) }
   async del(k: string): Promise<void> { this.m.delete(k) }
 }
+/** 앱 데이터 폴더마다 다른 꼬리표 */
+export const secretTag = (dir: string): string => `:${createHash('sha256').update(dir).digest('hex').slice(0, 8)}`
 /** 맥 열쇠고리 — 넣을 때 값은 표준 입력으로만 간다. `tag` 는 앱 데이터 폴더마다 다르다(시험판이 쓰는 판의 열쇠를 덮지 않게) */
 export class Keychain implements Secrets {
   constructor(private service: string, private tag = '') {}
   private run(args: string[], input = ''): Promise<{ code: number; out: string }> {
     return new Promise((res, rej) => {
-      const p = execFile('/usr/bin/security', args, { timeout: 10_000 }, (e, out) => { const code = e ? (typeof e.code === 'number' ? e.code : -1) : 0; if (code === -1) rej(new Error('열쇠고리가 답하지 않아요')); else res({ code, out }) })
+      const p = execFile(process.env.FOLDERBOT_SECURITY_BIN || '/usr/bin/security', args, { timeout: 10_000 }, (e, out) => { const code = e ? (typeof e.code === 'number' ? e.code : -1) : 0; if (code === -1) rej(new Error('열쇠고리가 답하지 않아요')); else res({ code, out }) })
       p.stdin?.on('error', () => {}); p.stdin?.end(input)
     })
   }
@@ -77,7 +79,7 @@ export class GoogleAuth {
   readonly ready: Promise<void>
   constructor(private d: AuthDeps) {
     this.base = d.base ?? fakeBase(); this.fetch = d.fetch ?? fetch; this.client = d.client ?? (this.base ? { id: 'test-client', secret: 'test-secret' } : null)
-    this.secrets = d.secrets ?? (this.base ? new MemSecrets() : new Keychain('Folder Bot Google', `:${createHash('sha256').update(d.dataDir).digest('hex').slice(0, 8)}`))
+    this.secrets = d.secrets ?? (this.base ? new MemSecrets() : new Keychain('Folder Bot Google', secretTag(d.dataDir)))
     this.look = !this.client && process.platform === 'darwin' && !process.env.FOLDERBOT_NO_KEYCHAIN && !process.env.FOLDERBOT_NO_AUTH && !process.env.FOLDERBOT_QA; this.ready = this.look ? this.find() : Promise.resolve()
   }
   private async find(): Promise<void> { try { const k = new Keychain(APP_KEYS), id = await k.get('client_id'), secret = await k.get('client_secret'); if (id && secret) this.client = { id, secret } } catch { /* 못 열면 옛 방식으로 돈다 */ } }

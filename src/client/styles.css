@@ -1942,6 +1942,12 @@ code.code-path.root { text-decoration:underline dashed color-mix(in srgb, var(--
 .brg-note { font-size:12px; color:var(--t2); line-height:1.5 } .brg-err { font-size:12px; color:var(--err) }
 .brg-copy { font-size:12px; line-height:1.5; background:var(--bg); border:1px solid var(--line2); border-radius:8px; padding:8px 10px; color:var(--t); user-select:all; word-break:break-all }
 .brg-btns { display:flex; gap:8px; justify-content:flex-end }
+/* TK-3 · 다른 앱에서 할 일 넣기 */
+.brg-dot { width:8px; height:8px; border-radius:50%; flex:none; background:var(--wait) } .brg-dot.on { background:var(--done) }
+.brg-dh { display:flex; flex-direction:column; gap:3px } .brg-dh b { color:var(--w); font-size:13px; font-weight:600 } .brg-dh small { color:var(--t3); font-size:12px; line-height:1.6 }
+.brg-app { flex-direction:row; align-items:center; gap:12px } .brg-app > span { flex:1; min-width:0; display:flex; flex-direction:column; gap:3px } .brg-app i { font-style:normal; font-size:12px; color:var(--t2); flex:none } .brg-app:disabled { opacity:.55 } .brg-app:disabled:hover { border-color:var(--line2) }
+[data-door] .brg-copy { white-space:pre-wrap } [data-door] .brg-prow small, [data-link] small { white-space:normal !important }
+@media (max-width:767px) { [data-door] .btn, [data-link] .btn, .setr[data-t="다른 앱에서 할 일 넣기"] .btn { min-height:44px; padding:0 16px; font-size:15px; justify-content:center } .setr[data-t="다른 앱에서 할 일 넣기"] .btn, [data-door] .brg-btns .btn { flex:1 } .brg-app { min-height:60px } .brg-dh b, .brg-app b { font-size:15px } [data-door] .brg-copy { font-size:13px } }
 /* BX · 버전 칩 팝업의 «새벽 4시에 적용» (목업 ③A) */
 .updask .dawn-on { display:flex; align-items:center; gap:6px; font-size:12px; color:color-mix(in srgb, var(--hold) 70%, var(--w)) } .updask .dawn-on small { color:var(--t3) }
 .updask .btns { flex-wrap:wrap }

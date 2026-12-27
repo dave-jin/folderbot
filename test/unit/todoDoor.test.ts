@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { DOOR_HIDE, doorOp, doorTools, doorVersion, parseKeyArgs } from '../../src/core/todoDoor'
+import { DOOR_SERVER } from '../../src/core/doorApps'
 import type { Bot } from '../../src/core/types'
 import { DayService } from '../../src/host/day'
 import { key as keyCmd } from '../../src/host/index'
@@ -117,5 +118,10 @@ describe('TK-2 · 폴더 봇에게는 숨긴다', () => {
     const hidden = (a: string[]) => a[a.indexOf('--disallowedTools') + 1].split(' ')
     expect(hidden(await argsOf('plain', {}))).toEqual([DOOR_HIDE]); expect(hidden(await argsOf('bypass', { permissionMode: 'bypassPermissions', explicitMode: true }))).toEqual([DOOR_HIDE])
     expect(hidden(await argsOf('channel', { disallowed: ['Write', 'Bash'], strictMcp: true }))).toEqual(['Write', 'Bash', DOOR_HIDE])
+  })
+  it('TK-3 · 앱 연결로 Claude Code 에 넣은 다리는 봇 세션에서 띄우지도 않는다', async () => {
+    const d = mkdtempSync(join(tmpdir(), 'fb-deny-')), bin = join(d, 'claude'); writeFileSync(bin, `#!/bin/sh\nfor a in "$@"; do printf '%s\\n' "$a"; done > "$PWD/args.tmp"; mv "$PWD/args.tmp" "$PWD/args"\n`); chmodSync(bin, 0o755)
+    new ClaudeWorker({ cwd: d, bin } as never); for (let i = 0; i < 300 && !existsSync(join(d, 'args')); i++) await new Promise((r) => setTimeout(r, 10)); const a = readFileSync(join(d, 'args'), 'utf8').split('\n')
+    expect(JSON.parse(a[a.indexOf('--settings') + 1]).deniedMcpServers).toEqual([{ serverName: DOOR_SERVER }])
   })
 })

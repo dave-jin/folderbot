@@ -10,6 +10,14 @@ const at = (f) => { const i = argv.indexOf(f); return i >= 0 ? argv[i + 1] : und
 /** SG · 허용된 규칙 — 뜰 때 `--settings` 로 받은 것 + 이 프로세스에서 «항상 허용» 으로 받은 것 */
 const ruleText = (r) => (r.ruleContent ? `${r.toolName}(${r.ruleContent})` : r.toolName)
 const granted = (() => { try { return JSON.parse(at('--settings') ?? '{}').permissions?.allow ?? [] } catch { return [] } })()
+/** TK-3 · `claude mcp add|remove --scope user` — 진짜와 같은 답과 종료값(2.1.358). `CLAUDE_CONFIG_DIR/.claude.json` 에 적는다. `STUB_MCP_FAIL` 이면 못 넣는다 */
+if (argv[0] === 'mcp') {
+  const f = join(process.env.CLAUDE_CONFIG_DIR ?? homedir(), '.claude.json'), j = existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : {}, had = j.mcpServers ??= {}, name = argv[4], die = (m) => { process.stderr.write(m + '\n'); process.exit(1) }
+  if (process.env.STUB_MCP_FAIL) die('Invalid configuration')
+  if (argv[1] === 'add') { if (had[name]) die(`MCP server ${name} already exists in user config`); had[name] = { type: 'stdio', command: argv[6], args: argv.slice(7), env: {} } }
+  else { if (!had[name]) die(`No MCP server named "${name}" in user scope`); delete had[name] }
+  writeFileSync(f, JSON.stringify(j)); process.stdout.write('ok\n'); process.exit(0)
+}
 if (argv[0] === 'auth') { process.stdout.write(JSON.stringify({ loggedIn: process.env.STUB_LOGGED_OUT ? false : true, authMethod: 'claude.ai', email: 'qa@example.com', subscriptionType: 'max' }) + '\n'); process.exit(0) }
 /**
  * 맥락 상황판(2026-11-01 · host/context.ts) — 한 번 묻기의 첫 줄 표지(`CARD_MARK`·`GROUP_MARK`·`AXIS_MARK`)로 갈래를 고른다.

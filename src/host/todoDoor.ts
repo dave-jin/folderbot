@@ -13,8 +13,11 @@ import type { TaskTools } from './taskTools'
  *  - 열쇠는 `Authorization` 머리말로만 받는다. 주소에 실린 것은 보지 않는다(기록에 남는다).
  *  - 열쇠가 맞기 전에는 이 자리가 무엇인지 말하지 않는다. 틀린 열쇠가 몰려도 맞는 열쇠는 막히지 않는다.
  */
-export interface DoorKey { name: string; hash: string; createdAt: string; addOnly?: true }
-const FILE = 'door-keys.json'
+/** `app` — 설정 › 연결에서 만든 열쇠가 어느 앱 것인지(TK-3). 손으로 만든 열쇠에는 없다 */
+export interface DoorKey { name: string; hash: string; createdAt: string; addOnly?: true; app?: string }
+/** 마지막으로 부른 때 · 넣은 때(ISO) */
+export interface DoorUse { call?: string; add?: string }
+const FILE = 'door-keys.json', USED = 'door-used.json'
 const sha = (s: string): string => createHash('sha256').update(s).digest('hex')
 
 export class DoorKeys {
@@ -29,10 +32,10 @@ export class DoorKeys {
   }
   private save(rows: DoorKey[]): void { const f = join(this.dir, FILE), tmp = `${f}.tmp-${process.pid}`; writeFileSync(tmp, JSON.stringify(rows, null, 2), { mode: 0o600 }); chmodSync(tmp, 0o600); renameSync(tmp, f) }
   /** 새 열쇠 — 글자는 여기서 한 번만 돌려준다 */
-  add(name: string, addOnly = false): string {
+  add(name: string, addOnly = false, app?: string): string {
     if (this.list().some((k) => k.name === name)) throw new Error(`«${name}» 열쇠가 이미 있어요 — 새로 만들려면 먼저 없애 주세요(folderbot key rm ${name})`)
     const key = `fbt_${randomBytes(32).toString('base64url')}`
-    this.save([...this.list(), { name, hash: sha(key), createdAt: new Date().toISOString(), ...(addOnly ? { addOnly: true as const } : {}) }]); return key
+    this.save([...this.list(), { name, hash: sha(key), createdAt: new Date().toISOString(), ...(addOnly ? { addOnly: true as const } : {}), ...(app ? { app } : {}) }]); return key
   }
   remove(name: string): boolean { const rows = this.list(), left = rows.filter((k) => k.name !== name); if (left.length === rows.length) return false; this.save(left); return true }
   find(key: string): DoorKey | undefined { if (!key) return undefined; const got = Buffer.from(sha(key)); return this.list().find((k) => timingSafeEqual(Buffer.from(k.hash), got)) }
@@ -46,7 +49,20 @@ export class TodoDoor {
   readonly keys: DoorKeys
   private server: Server | null = null; private timer: NodeJS.Timeout | null = null
   private hits = new Map<string, number[]>()
-  constructor(private d: DoorDeps) { this.keys = new DoorKeys(d.dir) }
+  private uses: Record<string, DoorUse> = {}
+  constructor(private d: DoorDeps) { this.keys = new DoorKeys(d.dir); try { const j = JSON.parse(readFileSync(join(d.dir, USED), 'utf8')) as Record<string, DoorUse>; if (j && typeof j === 'object') this.uses = j } catch { /* 아직 없다 */ } }
+
+  /** TK-3 · 설정 화면의 «연결됐어요 · 마지막으로 넣음». 부른 때는 1분에 한 번만 적는다 — 읽기가 잦은 앱이 디스크를 두드리지 않게 */
+  used(name: string): DoorUse { return this.uses[name] ?? {} }
+  private mark(name: string, what: keyof DoorUse): void {
+    const now = this.d.now?.() ?? Date.now(), was = this.uses[name] ?? {}; if (what === 'call' && was.call && now - Date.parse(was.call) < 60_000) return
+    const at = new Date(now).toISOString(); this.uses[name] = what === 'add' ? { call: at, add: at } : { ...was, call: at }; this.saveUses()
+  }
+  private saveUses(): void { const f = join(this.d.dir, USED), tmp = `${f}.tmp-${process.pid}`; try { writeFileSync(tmp, JSON.stringify(this.uses), { mode: 0o600 }); renameSync(tmp, f) } catch { /* 기록일 뿐 — 못 적어도 할 일은 들어간다 */ } }
+  /** 열쇠와 쓴 기록을 함께 없앤다 — 같은 이름으로 다시 이으면 «첫 연결을 기다리는 중» 부터다 */
+  drop(name: string): void { this.keys.remove(name); if (this.uses[name]) { delete this.uses[name]; this.saveUses() } }
+  /** 5초를 기다리지 않고 지금 열거나 닫는다 */
+  poke(): void { if (this.timer) this.tick() }
 
   /** 열쇠가 생기면 열고, 다 없어지면 닫는다 */
   start(everyMs = 5000): void { this.tick(); this.timer = setInterval(() => this.tick(), everyMs); this.timer.unref() }
@@ -78,6 +94,7 @@ export class TodoDoor {
     if (req.method !== 'POST') return end(405, undefined, { allow: 'POST' })   // 흘려보내는 길(GET)과 세션(DELETE)은 없다 — 부를 때마다 끝난다
     if (!String(req.headers['content-type'] ?? '').toLowerCase().startsWith('application/json')) return end(415)
     if (!this.under(`call:${key.name}`, DOOR_LIMIT.calls)) return end(429, { error: 'too many calls — try again in an hour' })
+    this.mark(key.name, 'call')
     const chunks: Buffer[] = []; let size = 0
     for await (const c of req) { size += (c as Buffer).length; if (size > BODY_MAX) return end(413, undefined, { connection: 'close' }); chunks.push(c as Buffer) }
     let msg: { id?: number | string | null; method?: unknown; params?: Record<string, unknown> }
@@ -103,6 +120,7 @@ export class TodoDoor {
     // 폴더를 못 가리면 인박스 — 폴더 이름은 답에 싣지 않는다(넣기만 되는 열쇠가 폴더를 캐지 못하게)
     let folder = op.folder, lost = ''; if (folder) { try { this.d.tasks.folder(folder) } catch { lost = folder; folder = undefined } }
     const r = this.d.tasks.add({ ...op, folder, source: `${key.name} · ${op.source}${lost ? ` · 원하던 폴더: ${lost}` : ''}` })
+    this.mark(key.name, 'add')
     if (!r.same) this.d.log(`할 일 · «${key.name}» 이 1개를 넣었어요 · ${r.folder}`)
     return `${r.same ? '이미 있어요 — 새로 만들지 않았어요' : '넣었어요'} · ${r.folder}${lost ? ` · «${lost}» 폴더를 가리지 못해 인박스에 넣었어요` : ''}`
   }

@@ -13,6 +13,12 @@ import { homedir } from 'node:os'
 import { Host, type ShellUpdate } from './host'
 import { Gateway } from './gateway'
 import { DoorKeys, TodoDoor } from './todoDoor'
+import { DoorApps, doorCli, runClaude } from './doorApps'
+import { doorBridge } from './doorBridge'
+import { Keychain, secretTag } from './gauth'
+import { claudeBin, cleanClaudeEnv } from './session'
+import { providerBin } from './providers'
+import { doorApp, DOOR_APPS } from '../core/doorApps'
 import { KEY_CARD, parseKeyArgs } from '../core/todoDoor'
 import { loadConfig, saveConfig, dataDir } from './paths'
 import { DailyLog } from './logfile'
@@ -23,6 +29,9 @@ const here = dirname(fileURLToPath(import.meta.url))
 const pkgPath = [join(here, '..', 'package.json'), join(here, '..', '..', 'package.json')].find((p) => existsSync(p))
 const VERSION = pkgPath ? (JSON.parse(readFileSync(pkgPath, 'utf8')) as { version: string }).version : '0.0.0'
 const webRoot = [join(here, '..', 'client'), join(here, '..', '..', 'dist', 'client')].find((p) => existsSync(join(p, 'index.html'))) ?? join(here, '..', 'client')
+
+/** TK-3 · 앱마다 하나인 창구 열쇠의 자리 — 넣는 쪽(호스트)과 꺼내는 쪽(`todo-mcp`)이 같은 이름을 쓴다 */
+const doorSecrets = (dir: string) => new Keychain('Folder Bot Todo Door', secretTag(dir))
 
 export interface StartOpts { root?: string; port?: number; webRoot?: string; log?: (s: string) => void; onRoot?: (root: string) => void | Promise<void>; /** BX · 셸의 업데이트 손잡이 — 원격 화면의 «새벽 적용» */ update?: ShellUpdate }
 export interface Started { host: Host; gateway: Gateway; cfg: ReturnType<typeof loadConfig>; urls: string[]; stop: () => void }
@@ -46,6 +55,7 @@ export async function startHost(opts: StartOpts = {}): Promise<Started> {
   // TK · 바깥 에이전트의 할 일 창구 — 열쇠가 있을 때만 열린다
   const door = new TodoDoor({ dir: dataDir(), port: cfg.port + 1, version: VERSION, tasks: host.tasks, folders: () => host.registry.bots().filter((b) => !b.orchestrator).map((b) => ({ name: b.name, rel: b.rel })), log: (s) => host.log(s) })
   door.start()
+  gw.doorApps = new DoorApps({ door, secrets: doorSecrets(dataDir()), cli: doorCli(undefined, dirname(pkgPath ?? here)), claude: runClaude(() => claudeBin(cfg.claudeBin), () => cleanClaudeEnv({ noToken: true })), hasClaude: () => !!(process.env.FOLDERBOT_CLI_BIN || cfg.claudeBin || providerBin('claude')), log: (s) => host.log(s) })
   writeHostInfo(cfg.root, cfg.port)
   const urls = gw.addrs.map((a) => `http://${a}:${cfg.port}`)
   return { host, gateway: gw, cfg, urls, stop: () => { host.shutdown(); door.stop(); gw.stop() } }
@@ -200,6 +210,11 @@ export function key(argv: string[], io: { out: (s: string) => void; err: (s: str
 export async function main(argv: string[]): Promise<void> {
   const cmd = argv[0] ?? 'start'
   if (cmd === 'key') { process.exitCode = key(argv.slice(1), { out: (s) => process.stdout.write(s + '\n'), err: (s) => process.stderr.write(s + '\n'), tty: process.stdout.isTTY === true }); return }
+  if (cmd === 'todo-mcp') {
+    const app = doorApp(argv[1]); if (!app) { process.stderr.write(`사용법: folderbot todo-mcp <${DOOR_APPS.map((a) => a.id).join(' | ')}>   (다른 앱이 띄우는 명령이에요 · 설정 › 연결)\n`); process.exitCode = 2; return }
+    const info = readHostInfo(), box = doorSecrets(info.dir)
+    return doorBridge({ input: process.stdin, out: (s) => process.stdout.write(s + '\n'), url: `http://127.0.0.1:${info.port + 1}/mcp`, key: () => box.get(app.id), version: VERSION })
+  }
   if (cmd === 'todo') {
     const stdin = async () => { const chunks: Buffer[] = []; for await (const c of process.stdin) chunks.push(c as Buffer); return Buffer.concat(chunks).toString('utf8') }
     process.exitCode = await todo(argv.slice(1), { out: (s) => process.stdout.write(s + '\n'), err: (s) => process.stderr.write(s + '\n'), stdin })

@@ -206,6 +206,7 @@ export const INDEX: { sec: SecId; t: string; d: string }[] = [
   { sec: 'todo', t: '왼쪽으로 길게', d: '쓸어서 처리 스와이프' },
   { sec: 'todo', t: '진동', d: '스와이프 햅틱' },
   { sec: 'todo', t: '기본값으로', d: '스와이프 되돌리기' },
+  { sec: 'bridges', t: '다른 앱에서 할 일 넣기', d: '앱 연결 Claude Code Grok Bot MCP 커넥터 창구 열쇠' },
   { sec: 'bridges', t: '지금 연결', d: '바깥 상대 편지 우편함 Bridge 상대 목록' },
   { sec: 'bridges', t: '새 연결 만들기', d: '마법사 Grok 웹훅 우편함 README bridges.yml 연결 추가' },
   { sec: 'ref', t: '커넥터 (MCP)', d: '연결된 도구 서버 mcp' },

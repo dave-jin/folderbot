@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
 import type { LetterView, PeerView, PresetId } from '../core/bridgeView'
-import { dayClock } from '../core/timeText'
+import { clock, dayClock } from '../core/timeText'
 import { PRESETS, agoText, defaultMailbox, freeId, newBridgeProblems, peerColor, peerMood, presetOf } from '../core/bridgeView'
 import type { Trust } from '../core/bridges'
+import { DOOR_APPS, type DoorApp, type DoorLink, type DoorView } from '../core/doorApps'
 
 /** 사람이 직접 쓴 편지의 from — `host/bridge.ts` 의 HUMAN_FROM */
 const HUMAN = 'human'
@@ -11,7 +12,7 @@ import { copySay } from './clip'
 import { FolderBot, Icon } from './FolderBot'
 import { ICON_PX, useIconSize } from './theme'
 import { fmtTime, useStore } from './store'
-import { Md } from './Sheets'
+import { Md, askConfirm } from './Sheets'
 import { errText } from './errText'
 
 /**
@@ -313,15 +314,63 @@ function Row({ t, d, children }: { t: string; d?: ReactNode; children?: ReactNod
 }
 const TRUST_T: Record<Trust, string> = { read: '읽고 답장만', propose: '읽고 답하고 봇에게 나눠 주기까지(추천)', act: '제한 없음 — 믿는 상대만' }
 
+/* ── 다른 앱에서 할 일 넣기 (TK-3 · 2026-12-28 Dave «안 A · 앱이 넣기» · 목업 `03_디자인/2026-12-28_할일-연결-목업`) ── */
+
+const usedText = (l: DoorLink): string => {
+  const at = l.lastAdd ?? l.lastCall; if (!at) return '쓴 기록이 아직 없어요'
+  const t = Date.parse(at), day = new Date(t).toDateString() === new Date().toDateString() ? `오늘 ${clock(t)}` : dayClock(t)
+  return `${day}에 마지막으로 ${l.lastAdd ? '넣음' : '씀'}`
+}
+/** 화면이 하나씩 바뀐다: 목록 → 앱 고르기 → 연결. `only` 가 참이면 이 칸만 보인다(다른 줄을 접는다) */
+function DoorPane({ only, setOnly }: { only: boolean; setOnly: (v: boolean) => void }) {
+  const [v, setV] = useState<DoorView | null>(null)
+  const [app, setApp] = useState<{ a: DoorApp; name: string; paste?: string } | null>(null)
+  const [busy, setBusy] = useState(''), [msg, setMsg] = useState(''), [err, setErr] = useState('')
+  const load = () => api<DoorView>('/door').then(setV).catch((e) => setErr(errText('못 불러왔어요', e)))
+  useEffect(() => { void load() }, [])
+  const link = app ? v?.links.find((l) => l.name === app.name) : undefined, ok = !!link?.lastCall
+  useEffect(() => { if (!app || ok) return; const t = setInterval(() => { if (!document.hidden) void load() }, 2000); return () => clearInterval(t) }, [app, ok])
+  const go = async (a: DoorApp) => { setBusy(a.id); setErr(''); setMsg(''); try { const r = await api<{ name: string; paste?: string }>('/door', { body: { act: 'connect', app: a.id } }); await load(); setApp({ a, ...r }) } catch (e) { setErr(errText('못 연결했어요', e)) } finally { setBusy('') } }
+  const cut = async (l: DoorLink) => {
+    if (!(await askConfirm({ title: `«${l.name}» 연결을 끊을까요?`, body: `이 앱은 바로 할 일을 넣거나 읽지 못하게 돼요. 이미 넣은 할 일은 그대로 있어요.${l.app ? '' : '\n\n손으로 만든 열쇠라, 다시 쓰려면 열쇠를 새로 만들어야 해요.'}`, ok: '끊기', danger: true }))) return
+    setBusy(l.name); setErr(''); setMsg(''); try { const r = await api<{ note?: string }>('/door', { body: { act: 'cut', name: l.name } }); setMsg(r.note ?? '') } catch (e) { setErr(errText('못 끊었어요', e)) } finally { setBusy(''); void load() }
+  }
+  const back = () => { setApp(null); setErr(''); setMsg('') }, list = () => { back(); setOnly(false); void load() }
+  const errs = <>{msg ? <div className="brg-note" role="status">{msg}</div> : null}{err ? <div className="brg-err" role="alert">{err}</div> : null}</>
+  if (app) return <div className="brg-wiz" data-door="app">
+    <div className="brg-dh"><b>{app.a.name} 연결</b><small>{app.a.how}</small></div>
+    {app.paste ? <><div className="brg-copy mono">{app.paste}</div><div><button className="btn" onClick={() => void copySay(app.paste!, setMsg)}><Icon n="copy" size={12} /> 복사</button></div></> : null}
+    <div className="brg-prow" data-ok={ok || undefined} role="status"><i className={`brg-dot ${ok ? 'on' : ''}`} /><span className="n"><b>{ok ? '연결됐어요' : '첫 연결을 기다리는 중'}</b><small>{ok ? '이제 «할 일로 넣어 줘» 라고 말하면 돼요.' : `${app.a.id === 'other' ? '그 앱' : app.a.name}에서 «할 일 폴더 보여 줘» 라고 해 보세요. 연결되면 여기가 바뀌어요.`}</small></span></div>
+    {errs}
+    <div className="brg-btns"><button className="btn ghost" onClick={back}>이전</button><button className={`btn ${ok ? 'primary' : ''}`} onClick={list}>{ok ? '완료' : '나중에 확인'}</button></div>
+  </div>
+  if (only) return <div className="brg-wiz" data-door="pick">
+    <div className="brg-dh"><b>어느 앱을 연결할까요?</b><small>Folder Bot 이 도는 맥{v ? `(${v.host})` : ''}의 앱만 연결할 수 있어요.</small></div>
+    {DOOR_APPS.map((a) => { const no = !!a.auto && v?.claude === false; return <button key={a.id} data-app={a.id} className="brg-card brg-app" disabled={no || !!busy} onClick={() => void go(a)}><span><b>{a.name}</b><span className="s">{no ? '깔려 있지 않아요' : a.sub}</span></span><i>{busy === a.id ? '연결하는 중…' : no ? '' : a.auto ? '바로 연결' : '글 복사'}</i></button> })}
+    {errs}
+    <div className="brg-btns"><button className="btn ghost" onClick={list}>취소</button></div>
+  </div>
+  return <>
+    <Row t="다른 앱에서 할 일 넣기" d="Claude Code 나 Grok Bot 이 할 일을 바로 넣고 읽어요. 고치거나 지우지는 못해요."><button className="btn primary" onClick={() => { setErr(''); setMsg(''); setOnly(true) }}>앱 연결</button></Row>
+    {v?.links.length ? <div className="sgrp"><span>연결된 앱</span></div> : null}
+    {v?.links.map((l) => <div className="brg-prow" key={l.name} data-link={l.name}><i className={`brg-dot ${l.lastCall ? 'on' : ''}`} /><span className="n"><b>{l.name}</b><small>{l.addOnly ? '넣기만' : '넣기 · 읽기'} · {usedText(l)}</small></span><button className="btn ghost sm" disabled={!!busy} onClick={() => void cut(l)}>끊기</button></div>)}
+    {errs}
+    <div className="sgrp"><span>편지를 주고받는 상대</span></div>
+  </>
+}
+
 export function BridgesPane() {
   const b = useBridges()
-  const [wiz, setWiz] = useState(false)
+  const [wiz, setWiz] = useState(false), [door, setDoor] = useState(false)
   if (wiz) return <BridgeWizard onDone={() => setWiz(false)} />
   return <>
+    <DoorPane only={door} setOnly={setDoor} />
+    {door ? null : <>
     <Row t="지금 연결" d={b?.peers.length ? '왼쪽 목록의 «연결» 절에도 보여요. 누르면 주고받은 편지가 열려요' : '아직 연결이 없어요 — 바깥 상대(클라우드 비서·스크립트·자동화)와 편지 파일로 말을 주고받는 길이에요'} />
     {b?.peers.map((p) => <div className="brg-prow" key={p.id} data-peer={p.id}><PeerIcon p={p} size={24} /><span className="n"><b>{p.name}</b><small>{p.mailbox} · trust {p.trust}{p.host ? ` · ${p.host}` : ''}</small></span>{p.stale ? <span className="brg-pill e">끊김</span> : null}</div>)}
     {b?.errors.length ? <div className="brg-err">⚠ .claude/bridges.yml — {b.errors.join(' · ')}</div> : null}
     <Row t="새 연결 만들기" d="세 단계 — 상대 종류 → 우편함 자리·권한 → 만들기. 우편함 폴더와 README 를 만들고, 상대에게 줄 한 줄을 알려 드려요"><button className="btn primary" onClick={() => setWiz(true)}>만들기</button></Row>
+    </>}
   </>
 }
 
