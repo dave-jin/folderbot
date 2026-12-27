@@ -57,7 +57,7 @@ export function bucketOf(t: When, day: string): 'today' | 'soon' | 'any' | 'some
 }
 export const isLate = (t: When, day: string): boolean => bucketOf(t, day) === 'today' && whenOf(t)! < day
 interface TaskSec { key: string; title: string; rows: TaskRow[] }
-const byWhen = (a: TaskRow, b: TaskRow) => (whenOf(a) ?? '9999').localeCompare(whenOf(b) ?? '9999') || (a.at ?? 1440) - (b.at ?? 1440)
+export const byWhen = (a: TaskRow, b: TaskRow) => (whenOf(a) ?? '9999').localeCompare(whenOf(b) ?? '9999') || (a.at ?? 1440) - (b.at ?? 1440)
 const groupBy = (rows: TaskRow[], key: (t: TaskRow) => string, title: (k: string, t: TaskRow) => string): TaskSec[] => {
   const m = new Map<string, TaskSec>(); for (const t of rows) { const k = key(t); const s = m.get(k) ?? { key: k, title: title(k, t), rows: [] }; s.rows.push(t); m.set(k, s) }
   return [...m.values()]

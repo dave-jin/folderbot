@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { Icon } from './FolderBot'
+import { fromLeftEdge } from '../core/drawer'
 import { decide } from './gesture'
 import { ACT_COLOR, ACT_ICON, ACT_LABEL, LONG, actOf, buzz, slotOf, type SwipeAct, type SwipeCfg } from './swipe'
 
@@ -12,17 +13,17 @@ import { ACT_COLOR, ACT_ICON, ACT_LABEL, LONG, actOf, buzz, slotOf, type SwipeAc
  *   «고정» 하려고 쓸었는데 폴더가 열린다. `onClickCapture` 에서 한 번 삼킨다.
  * - `labelFor` 로 예고 글자를 상황에 맞춘다(«고정» ↔ «고정 풀기»).
  */
-export function SwipeRow({ cfg, onAct, labelFor, children, className }: { cfg: SwipeCfg; onAct: (a: SwipeAct) => void; labelFor?: (a: SwipeAct) => string | undefined; children: ReactNode; className?: string }) {
+export function SwipeRow({ cfg, onAct, labelFor, children, className, plain }: { /** PT · 한쪽에 한 가지뿐인 줄 — 걸리는 순간 이름까지 보이고, 화면 왼쪽 끝은 폴더 목록 쓸기에 내준다 */ plain?: boolean; cfg: SwipeCfg; onAct: (a: SwipeAct) => void; labelFor?: (a: SwipeAct) => string | undefined; children: ReactNode; className?: string }) {
   const [sw, setSw] = useState<{ dx: number; w: number } | null>(null)
   const ref = useRef<{ x0: number; y0: number; w: number; on: boolean; dead: boolean; last: SwipeAct | null } | null>(null)
   const swiped = useRef(false)
   const act = sw ? actOf(cfg, slotOf(sw.dx, sw.w)) : null
-  const long = !!sw && Math.abs(sw.dx) / Math.max(1, sw.w) >= LONG
+  const long = !!sw && (plain || Math.abs(sw.dx) / Math.max(1, sw.w) >= LONG)
   const label = act ? (labelFor?.(act) ?? ACT_LABEL[act]) : ''
   return <div className={`swwrap ${act ? 'armed' : ''} ${className ?? ''}`} style={act ? { background: `color-mix(in srgb, ${ACT_COLOR[act]} ${long ? 100 : 45}%, var(--bg))` } : undefined}>
     {act ? <div className={`swhint ${sw!.dx > 0 ? 'l' : 'r'}`}><span className={`cir ${long ? 'on' : ''}`} style={long ? { color: ACT_COLOR[act] } : undefined}><Icon n={ACT_ICON[act] as 'edit'} size={15} /></span>{long ? <b>{label}</b> : null}</div> : null}
     <div className="swrow" style={sw ? { transform: `translateX(${Math.max(-0.72 * sw.w, Math.min(0.72 * sw.w, sw.dx))}px)`, transition: 'none' } : undefined}
-      onPointerDown={(e) => { if (e.pointerType === 'mouse') return; ref.current = { x0: e.clientX, y0: e.clientY, w: (e.currentTarget as HTMLElement).getBoundingClientRect().width, on: false, dead: false, last: null } }}
+      onPointerDown={(e) => { if (e.pointerType === 'mouse' || (plain && fromLeftEdge(e.clientX))) return; ref.current = { x0: e.clientX, y0: e.clientY, w: (e.currentTarget as HTMLElement).getBoundingClientRect().width, on: false, dead: false, last: null } }}
       onPointerMove={(e) => {
         const r = ref.current; if (!r || r.dead) return
         const dx = e.clientX - r.x0, dy = e.clientY - r.y0

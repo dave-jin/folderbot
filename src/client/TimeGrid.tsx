@@ -21,7 +21,6 @@ import { WHOLE, clashOf, hm, layoutCols, looseOf, snap, timedOf, type CalEvent, 
 const PAD = 12            // 0:00 과 24:00 글자가 안 잘리게 위아래로 두는 자리
 const STEP = 15
 const DAY = 24 * 60
-const NEAR = 80           // 폰 «오늘» 의 세 시간짜리는 늘 이 간격
 
 // ───────── 간격 ─────────
 const STEPS = [32, 40, 48, 56, 64, 80, 96, 120, 160], ZKEY = 'fb:day-gap'
@@ -88,8 +87,6 @@ export interface TimeGridP {
   days: Acts[]
   gap: Gap
   phone?: boolean
-  /** 이 창만 — 폰 «오늘» 의 지금부터 세 시간. 스크롤 칸 없이 바깥 스크롤에 얹힌다 */
-  near?: Span
   /** 칸을 누르면 옆에 메뉴를 띄운다. 아니면 고르기만 하고 화면이 시트를 연다 */
   menu: boolean
   /** 이 폴더의 화면이면 그 폴더 — 다른 폴더의 일은 한 발 물러나 보인다 */
@@ -107,26 +104,26 @@ export interface TimeGridP {
   onMake?: (a: Acts, m: Make) => void
 }
 export function TimeGrid(p: TimeGridP) {
-  const { days, gap, phone, near } = p; const sc = useRef<HTMLDivElement>(null); const [h, setH] = useState(0)
-  const ppm = near ? NEAR / 60 : Math.max(gap.px / 60, h ? (h - PAD * 2) / DAY : 0), nowA = days.find((a) => a.d.day === a.today), now = nowA?.now ?? 0
-  useEffect(() => { const el = sc.current; if (!el || near) return; const f = () => { setH(el.clientHeight); gap.setFit(((el.clientHeight - PAD * 2) / DAY) * 60) }; f(); const o = new ResizeObserver(f); o.observe(el); return () => o.disconnect() }, [!!near]) // eslint-disable-line react-hooks/exhaustive-deps
+  const { days, gap, phone } = p; const sc = useRef<HTMLDivElement>(null); const [h, setH] = useState(0)
+  const ppm = Math.max(gap.px / 60, h ? (h - PAD * 2) / DAY : 0), nowA = days.find((a) => a.d.day === a.today), now = nowA?.now ?? 0
+  useEffect(() => { const el = sc.current; if (!el) return; const f = () => { setH(el.clientHeight); gap.setFit(((el.clientHeight - PAD * 2) / DAY) * 60) }; f(); const o = new ResizeObserver(f); o.observe(el); return () => o.disconnect() }, []) // eslint-disable-line react-hooks/exhaustive-deps
   // 간격이나 창 높이가 바뀌어도 보던 시각은 제자리에 — 짚은 자리(휠)가 있으면 그 시각, 없으면 칸 가운데
   const was = useRef(0), keep = useRef<{ m: number; y: number } | null>(null), mid = useRef<number | null>(null)
   useLayoutEffect(() => {
-    const el = sc.current; if (!el || !h || near) return
+    const el = sc.current; if (!el || !h) return
     if (!was.current) el.scrollTop = (nowA ? now : 9 * 60) * ppm + PAD - h * 0.3   // 처음에는 지금이 위에서 세 번째쯤 줄에
     else if (was.current !== ppm) { const flat = was.current * DAY + PAD * 2 <= h + 1, k = keep.current ?? (flat || mid.current === null ? { m: now, y: Math.min(h * 0.3, now * was.current + PAD) } : { m: mid.current, y: h / 2 }); el.scrollTop = k.m * ppm + PAD - k.y }
     was.current = ppm; keep.current = null; mid.current = (el.scrollTop + h / 2 - PAD) / ppm
   }, [ppm, h]) // eslint-disable-line react-hooks/exhaustive-deps
   const live = useRef({ ppm, gap }); live.current = { ppm, gap }
   useEffect(() => {
-    const el = sc.current; if (!el || near) return
+    const el = sc.current; if (!el) return
     const wheel = (e: WheelEvent) => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); const v = live.current, y = e.clientY - el.getBoundingClientRect().top; keep.current = { m: (el.scrollTop + y - PAD) / v.ppm, y }; v.gap.set(v.ppm * 60 * Math.exp(-Math.max(-40, Math.min(40, e.deltaY)) * 0.01)) }
     el.addEventListener('wheel', wheel, { passive: false }); return () => el.removeEventListener('wheel', wheel)
-  }, [!!near]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const [ghost, setGhost] = useState<Ghost | null>(null); const box = useRef<HTMLDivElement>(null)
-  const win = near ?? WHOLE
+  const win = WHOLE
   /** 화면의 한 점 → 어느 날 몇 시 */
   const spot = (x: number, y: number): Ghost | null => {
     const c = drag.cur, v = drag.ev, g = c ?? v, el = g && [...(box.current?.querySelectorAll<HTMLElement>('.tg-col') ?? [])].find((q) => { const r = q.getBoundingClientRect(); return x >= r.left && x < r.right }); if (!g || !el) return null
@@ -144,7 +141,7 @@ export function TimeGrid(p: TimeGridP) {
   const onEv: OnEv = (a, e, el) => p.ev.show(a, { k: 'ev', e, day: a.d.day }, el)
   const fg = useRef<Ghost | null>(null)
   useEffect(() => {
-    if (!phone || near) return
+    if (!phone) return
     const over = (x: number, y: number) => { const el = sc.current, r = el?.getBoundingClientRect(); if (!el || !r) return; if (y < r.top || y > r.bottom) { fg.current = null; show(null); return } if (y < r.top + 44) el.scrollTop -= 10; else if (y > r.bottom - 44) el.scrollTop += 10; fg.current = spot(x, y - 24); show(fg.current) }
     const drop = (go: boolean) => { put(go ? fg.current : null); fg.current = null }
     finger.over = over; finger.drop = drop; return () => { if (finger.over === over) { finger.over = null; finger.drop = null } }
@@ -160,7 +157,6 @@ export function TimeGrid(p: TimeGridP) {
     {showNow ? <div className="nwt" style={{ top: y(now) }}>{hm(now)}</div> : null}
     <div className="tg-cols">{days.map((a) => <DayCol key={colOf(a)} a={a} p={p} win={win} ppm={ppm} ghost={ghost?.col === colOf(a) ? ghost : null} end={() => setGhost(null)} going={going} sendEv={sendEv} onEv={onEv} />)}</div>
   </div>
-  if (near) return inner
   return <div className="tg">
     {days[0]?.col ? <div className="tg-h cals"><span className="tg-g" />{days.map((a) => <span key={a.col!.id} className="c" title={a.col!.name}>{a.col!.info ? <Dot c={a.col!.info} /> : null}<span className="el">{a.col!.name}</span></span>)}</div> : p.head ? <div className="tg-h"><span className="tg-g" />{days.map((a) => { const [, , dd] = a.d.day.split('-'); const w = new Date(`${a.d.day}T12:00`).getDay(); return <button key={a.d.day} className={`${a.d.day === a.today ? 'now' : ''} ${w === 0 || w === 6 ? 'end' : ''}`} onClick={() => p.onDay?.(a.d.day)} title="이날만 보기">{'일월화수목금토'[w]}<b>{Number(dd)}</b></button> })}</div> : null}
     <AllDay days={days} head={!!p.head} onOpen={p.onOpen} onEv={onEv} draft={p.ev.draft} />
@@ -236,7 +232,7 @@ function DayCol({ a, p, win, ppm, ghost, end, going, sendEv, onEv }: { a: Acts; 
         const v = x.e, cal = calOf(v), can = canEdit(v, d.cal), sent = going?.id === v.id, at = { at: v.from, min: v.to - v.from }
         return <div key={key} data-kind="e" className={`blk ev ${cal ? 'tint' : ''} ${c.sel === key ? 'on' : ''} ${sent ? 'sent' : ''} ${size}`} style={{ ...style, ...tint(cal) }} title={`${v.title} · ${hm(v.from)}–${hm(x.to)} · ${cal?.name ?? '구글'}${v.lock ? ` · ${v.lock}` : ''}`}
           draggable={can && !phone && !sent} onDragStart={(e) => { if (rzOn.current) { e.preventDefault(); return } drag.ev = { e: v, day: d.day, off: e.clientY - e.currentTarget.getBoundingClientRect().top }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', v.title) }} onDragEnd={() => { drag.ev = null; end() }}
-          onTouchStart={can && phone && !p.near && !sent && !(many && !a.col) ? (e) => hold(e, v, { e: v, day: d.day }) : undefined}>
+          onTouchStart={can && phone && !sent && !(many && !a.col) ? (e) => hold(e, v, { e: v, day: d.day }) : undefined}>
           <button className="bb" onClick={(e) => open(x, e.currentTarget.parentElement!)}><span className="el">{v.title}{v.rep ? <Icon n="loop" size={12} /> : null}</span><span className="s el">{hm(v.from)}–{hm(x.to)}</span></button>
           {can && !phone && !sent ? <i className="rz" onPointerDown={(e) => grip(e, at, key, (min) => void sendEv(a, v, d.day, { ...slotOf(v, d.day), min }).then(() => setRz(null)), DAY)} title="끌어서 길이 바꾸기" /> : null}
         </div>
@@ -244,7 +240,7 @@ function DayCol({ a, p, win, ppm, ghost, end, going, sendEv, onEv }: { a: Acts; 
       const t = x.t, min = minOf(t)
       return <div key={key} data-kind="t" data-cal={t.cal} className={`blk ${c.sel === key ? 'on' : ''} ${t.done ? 'fin' : ''} ${p.mine && t.botId !== p.mine ? 'oth' : ''} ${size}`} style={{ ...style, ...dye(t.botId) }} title={`${t.title} · ${hm(t.at!)}–${hm(t.at! + min)} · ${t.folder}${t.cal ? ` · 캘린더 ${CAL_TEXT[t.cal]}` : ''}`}
         draggable={!phone && !t.done} onDragStart={(e) => { if (rzOn.current) { e.preventDefault(); return } drag.cur = { t, off: e.clientY - e.currentTarget.getBoundingClientRect().top }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', t.title) }} onDragEnd={() => { drag.cur = null; end() }}
-        onTouchStart={phone && !p.near ? (e) => hold(e, t) : undefined}>
+        onTouchStart={phone ? (e) => hold(e, t) : undefined}>
         {phone && many && !a.col ? null : <label className="hit"><input type="checkbox" className="chk" checked={t.done} onChange={() => a.done(t)} aria-label={`«${t.title}» 끝냄`} /></label>}
         <button className="bb" onClick={(e) => open(x, e.currentTarget.parentElement!)} onDoubleClick={() => { if (!p.menu || !p.onOpen) return; setMenu(null); p.onOpen(key) }}><span className="el">{plainTitle(t.title)}{t.rep ? <Icon n="loop" size={12} /> : null}</span><span className="s el">{hm(t.at!)} · {minText(min)}{many || p.mine === t.botId ? '' : ` · ${t.folder}`}</span></button>
         {t.done ? null : <TaskDot t={t} />}

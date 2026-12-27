@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
  * 폰 «쓸어서 처리» (V16, Dave 승인 2026-09-13) — 행에 붙어 있던 도구 아이콘 대신 좌·우 × 짧게·길게 네 동작.
  * 설정에서 각 자리에 무엇을 놓을지 고른다. 판정과 기본값은 여기 한 곳에만 있다(화면은 결과만 그린다).
  */
-export type SwipeAct = 'edit' | 'done' | 'menu' | 'delete' | 'delegate' | 'expand' | 'none' | 'pin' | 'unlink' | 'retire' | 'unfix' | 'color'
+export type SwipeAct = 'edit' | 'done' | 'menu' | 'delete' | 'delegate' | 'expand' | 'none' | 'pin' | 'unlink' | 'retire' | 'unfix' | 'color' | 'today' | 'day' | 'someday'
 export type SwipeSlot = 'rightShort' | 'rightLong' | 'leftShort' | 'leftLong'
 export type SwipeCfg = Record<SwipeSlot, SwipeAct> & { haptics: boolean }
 
@@ -17,13 +17,18 @@ export const SWIPE_DEFAULT: SwipeCfg = { rightShort: 'edit', rightLong: 'done', 
  *    레일에서 사라지는 일은 두지 않는다.
  */
 export const FOLDER_SWIPE: SwipeCfg = { rightShort: 'pin', rightLong: 'pin', leftShort: 'menu', leftLong: 'retire', haptics: true }
+/**
+ * PT · 폰 플래너의 할 일 줄 (2026-12-28) — 오른쪽은 오늘로, 왼쪽은 날짜 고르기. 줄 오른쪽의 해 단추를 없앤 대신이다.
+ * 폴더의 할 일 칸(`SWIPE_DEFAULT`)과 하는 일이 달라 따로 기억한다. 한쪽에 한 가지뿐이라 짧게 · 길게를 가르지 않는다.
+ */
+export const PLAN_SWIPE: SwipeCfg = { rightShort: 'today', rightLong: 'today', leftShort: 'day', leftLong: 'day', haptics: true }
 /** 임계 — 행 너비의 몇 %를 넘어야 «짧게»·«길게» 가 예고되나 */
 export const SHORT = 0.25, LONG = 0.45
 
-export const ACT_LABEL: Record<SwipeAct, string> = { edit: '고치기', done: '완료', menu: '메뉴', delete: '지우기', delegate: '맡기기', expand: '펼치기', none: '없음', pin: '고정', unlink: '빼기', retire: '은퇴', unfix: '순서 고정 해제', color: '색 바꾸기' }
-export const ACT_ICON: Record<SwipeAct, string> = { edit: 'edit', done: 'check', menu: 'more', delete: 'x', delegate: 'sub', expand: 'chevd', none: 'x', pin: 'pin', unlink: 'x', retire: 'archive', unfix: 'sort', color: 'edit' }
+export const ACT_LABEL: Record<SwipeAct, string> = { edit: '고치기', done: '완료', menu: '메뉴', delete: '지우기', delegate: '맡기기', expand: '펼치기', none: '없음', pin: '고정', unlink: '빼기', retire: '은퇴', unfix: '순서 고정 해제', color: '색 바꾸기', today: '오늘로', day: '날짜', someday: '언젠가' }
+export const ACT_ICON: Record<SwipeAct, string> = { edit: 'edit', done: 'check', menu: 'more', delete: 'x', delegate: 'sub', expand: 'chevd', none: 'x', pin: 'pin', unlink: 'x', retire: 'archive', unfix: 'sort', color: 'edit', today: 'sun', day: 'cal', someday: 'archive' }
 /** 예고 색 — 무엇이 일어날지 손을 떼기 전에 색으로 먼저 말한다 */
-export const ACT_COLOR: Record<SwipeAct, string> = { edit: '#4a90d9', done: 'var(--done)', menu: '#8b7fd4', delete: 'var(--err)', delegate: '#d9a13f', expand: 'var(--t3)', none: 'transparent', pin: '#4a90d9', unlink: 'var(--err)', retire: '#d9a13f', unfix: '#8b7fd4', color: '#8b7fd4' }
+export const ACT_COLOR: Record<SwipeAct, string> = { edit: '#4a90d9', done: 'var(--done)', menu: '#8b7fd4', delete: 'var(--err)', delegate: '#d9a13f', expand: 'var(--t3)', none: 'transparent', pin: '#4a90d9', unlink: 'var(--err)', retire: '#d9a13f', unfix: '#8b7fd4', color: '#8b7fd4', today: 'var(--done)', day: 'var(--run)', someday: '#8b7fd4' }
 
 /** 지금 끌린 거리(px)와 행 너비로 어느 자리인지 — 넘지 못했으면 null(놓으면 제자리) */
 export function slotOf(dx: number, width: number): SwipeSlot | null {
@@ -52,13 +57,14 @@ export function actOf(cfg: SwipeCfg, slot: SwipeSlot | null): SwipeAct | null {
   return a === 'none' ? null : a
 }
 
-export function readSwipe(): SwipeCfg {
-  try { return { ...SWIPE_DEFAULT, ...(JSON.parse(localStorage.getItem('fb:swipe') ?? '{}') as Partial<SwipeCfg>) } } catch { return SWIPE_DEFAULT }
+export function readSwipe(key = 'fb:swipe', def = SWIPE_DEFAULT): SwipeCfg {
+  try { return { ...def, ...(JSON.parse(localStorage.getItem(key) ?? '{}') as Partial<SwipeCfg>) } } catch { return def }
 }
-export function useSwipeCfg(): [SwipeCfg, (c: SwipeCfg) => void] {
-  const [cfg, set] = useState<SwipeCfg>(readSwipe)
-  useEffect(() => { const f = () => set(readSwipe()); window.addEventListener('fb:swipecfg', f); return () => window.removeEventListener('fb:swipecfg', f) }, [])
-  const save = (c: SwipeCfg) => { localStorage.setItem('fb:swipe', JSON.stringify(c)); set(c); window.dispatchEvent(new Event('fb:swipecfg')) }
+export const usePlanSwipe = () => useSwipeCfg('fb:swipe-plan', PLAN_SWIPE)
+export function useSwipeCfg(key = 'fb:swipe', def = SWIPE_DEFAULT): [SwipeCfg, (c: SwipeCfg) => void] {
+  const [cfg, set] = useState<SwipeCfg>(() => readSwipe(key, def))
+  useEffect(() => { const f = () => set(readSwipe(key, def)); window.addEventListener('fb:swipecfg', f); return () => window.removeEventListener('fb:swipecfg', f) }, [])   // eslint-disable-line react-hooks/exhaustive-deps
+  const save = (c: SwipeCfg) => { localStorage.setItem(key, JSON.stringify(c)); set(c); window.dispatchEvent(new Event('fb:swipecfg')) }
   return [cfg, save]
 }
 export function buzz(on: boolean, ms = 12): void { if (on && typeof navigator !== 'undefined' && navigator.vibrate) try { navigator.vibrate(ms) } catch { /* 무시 */ } }

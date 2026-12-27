@@ -6,11 +6,8 @@ import { Icon } from './FolderBot'
 import { errText } from './errText'
 import { FocusLeft } from './Focus'
 import type { Say } from './Sheets'
-import { Asks, CalLine, Due, Sec, calOn, keyOf, lineOf, minText, useUndo, fixLine, type Acts, type Ctl, type Go } from './dayParts'
-import { useLogin } from './GCal'
-import { useEvent } from './EventEdit'
-import { TimeGrid, useGap } from './TimeGrid'
-import { INBOX_ID, hm, leftCount, nowTodo, timedOf, type DayProposal, type DayTodo, type TodayData } from '../core/day'
+import { Due, Sec, calOn, keyOf, lineOf, minText, useUndo, fixLine, type Acts, type Ctl, type Go } from './dayParts'
+import { INBOX_ID, hm, leftCount, nowTodo, type DayProposal, type DayTodo, type TodayData } from '../core/day'
 import { isLate, type TaskRow, type TasksData } from '../core/tasks'
 
 /**
@@ -113,7 +110,7 @@ export function TodayRail({ on, open, left, wait = 0 }: { on: boolean; open: () 
 }
 
 // ───────── 지금 할 일 ─────────
-export function NowCard({ a, phone, go, onPlan, onOpen }: { a: Acts; phone?: boolean; go: Go; onPlan: () => void; onOpen: (key: string, el: HTMLElement) => void }) {
+export function NowCard({ a, go, onPlan, onOpen }: { a: Acts; go: Go; onPlan: () => void; onOpen: (key: string, el: HTMLElement) => void }) {
   const { s } = useStore(); const [skip, setSkip] = useState(0)
   if (s.focus) return null   // FM · 맨 위 줄이 말한다 — 같은 말을 두 번 하지 않는다
   const mine = a.d.todos.filter((x) => !isLate(x, a.d.day)), t = nowTodo(mine, a.now, skip)
@@ -129,26 +126,10 @@ export function NowCard({ a, phone, go, onPlan, onOpen }: { a: Acts; phone?: boo
     <div className="m">{t.folder} · {minText(t.min)}{t.at !== undefined ? ` · ${hm(t.at)}` : ''} <Due due={t.due} /></div>
     {t.first ? <div className="m">첫 행동 — {t.first}</div> : null}
     <div className="a">
-      {phone ? null : <button className="btn primary" onClick={() => a.start(t)}><Icon n="play" size={12} />{s.focusCfg.len}분 집중</button>}
+      <button className="btn primary" onClick={() => a.start(t)}><Icon n="play" size={12} />{s.focusCfg.len}분 집중</button>
       {leftCount(mine) > 1 ? <button className="btn" onClick={() => setSkip((n) => n + 1)}>다른 일 보기</button> : null}
     </div>
-    {phone ? <div className="lab">집중은 맥에서 시작해요. 시작하면 맨 위에 남은 시간이 떠요</div> : null}
   </div>
-}
-
-// ───────── 시간표 ─────────
-/** 폰의 «오늘» — 지금부터 세 시간. 하루 전체는 «할 일» 의 시간표가 보여 준다 */
-export function Near({ a, say, onWhole, onOpen }: { a: Acts; say: Say; onWhole: () => void; onOpen: (key: string) => void }) {
-  const { d } = a, gap = useGap(true), login = useLogin(d.cal, say); const from = Math.min(Math.floor(a.now / 60) * 60, 24 * 60 - 180), later = [...timedOf(d.todos).map((t) => t.at!), ...d.cal.events.filter((e) => !e.allDay).map((e) => e.from)].filter((m) => m >= from + 180).length
-  const days = d.cal.events.filter((e) => e.allDay), ev = useEvent(true)
-  return <>
-    <Sec title="시간표"><button className="btn ghost" onClick={onWhole}>하루 전체{later ? ` · 뒤에 ${later}개` : ''}</button></Sec>
-    <CalLine a={a} say={say} login={login} />
-    <Asks a={a} login={login} />{login.ui}
-    {days.length ? <div className="td-days">{days.map((e) => <button key={e.id} className="el" onClick={(x) => ev.show(a, { k: 'ev', e, day: d.day }, x.currentTarget)} title={e.title}>{e.title}</button>)}</div> : null}
-    {ev.ui}
-    <TimeGrid days={[a]} gap={gap} phone near={{ from, to: from + 180 }} menu={false} ev={ev} onOpen={onOpen} />
-  </>
 }
 
 // ───────── 제안 ─────────

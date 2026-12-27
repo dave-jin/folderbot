@@ -6,6 +6,7 @@ import { Icon } from './FolderBot'
 import { Float, anchorOf, type Anchor } from './Float'
 import { useEsc } from './esc'
 import { useSwipeClose } from './swipeClose'
+import { useSheet } from './Sheet'
 import { errText } from './errText'
 import { askExists } from './existsCache'
 import { GLOBE, faviconNow, onFavicon } from './favicons'
@@ -142,10 +143,10 @@ const AGAIN = [4000, 15_000, 60_000]
 const flying = new Set<string>()
 
 // ───────── 창 ─────────
-export function TaskWindow({ x, t, by, onKey, close, from = '할 일' }: { x: Ctx; /** PT · 폰 — 어느 화면 위에 떴나. «‹» 옆에 적힌다 */ from?: string; t: TaskRow; by: HTMLElement | null; /** 이름이나 폴더가 바뀌면 새 열쇠 */ onKey: (k: string) => void; close: () => void }) {
+export function TaskWindow({ x, t, by, onKey, close, from = '할 일', nav }: { x: Ctx; /** PT · 폰 — 보던 목록에서 몇 번째인가. 위아래 화살표로 앞뒤 일을 본다 */ nav?: { at: number; n: number; go: (by: 1 | -1) => void }; /** PT · 폰 — 어느 화면 위에 떴나. «‹» 옆에 적힌다 */ from?: string; t: TaskRow; by: HTMLElement | null; /** 이름이나 폴더가 바뀌면 새 열쇠 */ onKey: (k: string) => void; close: () => void }) {
   const { c, d, say, phone } = x, { s } = useStore(), inbox = t.botId === INBOX_ID, bid = inbox ? 'orch' : t.botId
   const [at] = useState(() => beside(by)), [v, setV] = useState<TaskDetail | null>(null), [name, setName] = useState(t.title), [first, setFirst] = useState(t.first), [body, setBodyS] = useState('')
-  const [pop, setPop] = useState<Pop | null>(null), [past, setPast] = useState(false), [ask, setAsk] = useState(false), [look, setLook] = useState<TaskFile | null>(null), [over, setOver] = useState(false), [busy, setBusy] = useState(0)
+  const [pop, setPop] = useState<Pop | null>(null), [past, setPast] = useState(false), [wide, setWide] = useState(false), [ask, setAsk] = useState(false), [look, setLook] = useState<TaskFile | null>(null), [over, setOver] = useState(false), [busy, setBusy] = useState(0)
   const box = useRef<HTMLDivElement>(null), pic = useRef<HTMLInputElement>(null), file = useRef<HTMLInputElement>(null), ed = useRef<EditorApi | null>(null), edBox = useRef<HTMLDivElement>(null)
   useEsc(close, !!phone); const edge = useSwipeClose(close, !!phone), see = useGive(), sess = useSessOf(t)
 
@@ -279,7 +280,6 @@ export function TaskWindow({ x, t, by, onKey, close, from = '할 일' }: { x: Ct
   const sec = v && v.section !== baseSection(v.sections) ? v.section : ''
   const when = done ? null : <>
     {chip('day', 'cal', t.sched ? (t.sched < today ? dueText(t.sched) : whenText(t.sched, undefined, today)) : t.someday ? '언젠가' : '할 날', !!t.sched || !!t.someday, '할 날', t.sched && t.sched < today ? 'late' : '')}
-    {phone ? <button className="tkd-c no" data-k="some" onClick={() => void move(t.someday ? (w) => x.toDay(w, null) : x.someday)}>{t.someday ? '할 일로' : '언젠가로'}</button> : null}
     {chip('time', 'clock', t.sched && t.at !== undefined ? hm(t.at) : '시각', !!t.sched && t.at !== undefined, '시각')}
     {chip('len', 'sand', v && v.min !== null ? minText(v.min) : '걸리는 시간', !!v && v.min !== null, '걸리는 시간')}
     {t.rel ? null : chip('rep', 'loop', t.rep ? ruleText(t.rep, true) : '반복', !!t.rep, '반복')}
@@ -287,25 +287,32 @@ export function TaskWindow({ x, t, by, onKey, close, from = '할 일' }: { x: Ct
   </>
   const place = t.rel ? <button className="tkd-c" data-godoc onClick={() => x.openDoc(t)} title={t.rel}><Icon n="doc" size={12} /><span className="el">{docName(t.rel)}</span></button> : <>
     {chip('folder', inbox ? 'inbox' : 'folder', inbox ? '인박스' : t.folder, true, '폴더 옮기기')}{chip('sec', 'sort', sec || '섹션', !!sec, '섹션')}</>
-  const flag = <button className={`ib tkd-i ${v?.flag ? 'imp' : ''}`} aria-pressed={!!v?.flag} title={v?.flag ? '중요 표시 빼기' : '중요 표시'} aria-label="중요" disabled={!v} onClick={() => void prop({ flag: !v!.flag }, { flag: v!.flag }, v!.flag ? '중요 표시를 뺐어요' : '중요 표시를 했어요')}><Icon n="imp" size={phone ? 20 : 15} /></button>
+  const star = () => void prop({ flag: !v!.flag }, { flag: v!.flag }, v!.flag ? '중요 표시를 뺐어요' : '중요 표시를 했어요')
+  const flag = <button className={`ib tkd-i ${v?.flag ? 'imp' : ''}`} aria-pressed={!!v?.flag} title={v?.flag ? '중요 표시 빼기' : '중요 표시'} aria-label="중요" disabled={!v} onClick={star}><Icon n="imp" size={15} /></button>
   const more = <button className="ib tkd-i" title="더 보기" aria-label="더 보기" aria-expanded={pop?.k === 'more'} onClick={open('more', true)}><Icon n="more" size={phone ? 18 : 14} /></button>
-  const adds = <><button className="ib tkd-i" title="링크 넣기" aria-label="링크 넣기" onClick={open('link')}><Icon n="link" size={phone ? 20 : 15} /></button><button className="ib tkd-i" title="파일 붙이기" aria-label="파일 붙이기" onClick={open('clip')}><Icon n="att" size={phone ? 20 : 15} /></button></>
+  const adds = <><button className="ib tkd-i" title="링크 넣기" aria-label="링크 넣기" onClick={open('link')}><Icon n="link" size={15} /></button><button className="ib tkd-i" title="파일 붙이기" aria-label="파일 붙이기" onClick={open('clip')}><Icon n="att" size={15} /></button></>
   /** 적던 글까지 저장한 뒤에 넘긴다 — 봇이 옛 글을 읽지 않게 */
   const ready = async () => { await flush(); while (waiting.current) await q.current; if (dirty.current.size) { say('적은 글이 아직 저장되지 않았어요. 잠시 뒤에 다시 넘겨 주세요'); return null } return { ...row.current, ...who.current } }
-  const give = done ? null : <GiveSplit t={t} phone={phone} ready={ready} close={close} />
+  const give = done ? null : <GiveSplit t={t} to={t.folder} phone={phone} ready={ready} close={close} />
+  /** 폰의 ⋯ — 단추 하나에 다 못 싣는 다른 길 */
+  const hand = (f: (w: TaskRow) => void) => { shut(); void ready().then((w) => { if (w) f(w as TaskRow) }) }
 
-  const pops = !pop ? null : pop.k === 'day' ? <DayPop at={pop.at} day={today} cur={t.sched} none={t.sched || t.someday ? '날짜 없이' : false} someday={t.someday ? undefined : () => { shut(); void move(x.someday) }} onClose={shut} onPick={(k) => { shut(); void move((w) => x.toDay(w, k)) }} />
+  const pops = !pop ? null : pop.k === 'day' ? <DayPop at={pop.at} day={today} cur={t.sched} title="언제 할까요?" none={t.sched || t.someday ? phone ? '날짜 빼기' : '날짜 없이' : false} someday={t.someday ? undefined : () => { shut(); void move(x.someday) }} onClose={shut} onPick={(k) => { shut(); void move((w) => x.toDay(w, k)) }} />
     : pop.k === 'rep' ? <RepeatPop at={pop.at} phone={phone} day={t.sched && t.sched >= today ? t.sched : today} rule={t.rep} onClose={shut} onPick={(rule) => { shut(); if (rule === (t.rep ?? null)) return; void move((w) => x.repeat(w, rule)) }} />
-    : pop.k === 'due' ? <DayPop at={pop.at} day={today} cur={t.due} past none={t.due ? '마감 빼기' : false} onClose={shut} onPick={(k) => { shut(); void prop({ due: k }, { due: t.due ?? null }, k ? `마감을 ${dueText(k)}로 적었어요` : '마감을 뺐어요') }} />
-    : pop.k === 'time' ? <Float at={pop.at} onClose={shut} className="menu td-pop" width={268}><Slots a={x.acts(on)} t={t} after={shut} /></Float>
-    : pop.k === 'len' ? <Float at={pop.at} onClose={shut} className="menu tkd-len" width={200}><div className="td-slot"><Long min={v?.min ?? t.min} onLen={(n) => void prop({ min: n }, { min: v?.min ?? null }, '')} /></div>{v && v.min !== null ? <button onClick={() => { shut(); void prop({ min: null }, { min: v.min }, '걸리는 시간을 뺐어요') }}>시간 빼기</button> : null}</Float>
+    : pop.k === 'due' ? <DayPop at={pop.at} day={today} cur={t.due} title="언제까지 해야 하나요?" past none={t.due ? '마감 빼기' : false} onClose={shut} onPick={(k) => { shut(); void prop({ due: k }, { due: t.due ?? null }, k ? `마감을 ${dueText(k)}로 적었어요` : '마감을 뺐어요') }} />
+    : pop.k === 'time' ? <Float at={pop.at} onClose={shut} className="menu td-pop" width={268} sheet="몇 시에 할까요?"><Slots a={x.acts(on)} t={t} after={shut} /></Float>
+    : pop.k === 'len' ? <Float at={pop.at} onClose={shut} className="menu tkd-len" width={200} sheet="얼마나 걸릴까요?">{phone ? <div className="q">{[15, 30, 45, 60, 90, 120].map((n) => <button key={n} className={`c ${v?.min === n ? 'on' : ''}`} onClick={() => { shut(); void prop({ min: n }, { min: v?.min ?? null }, '') }}>{minText(n)}</button>)}</div> : null}<div className="td-slot"><Long min={v?.min ?? t.min} onLen={(n) => void prop({ min: n }, { min: v?.min ?? null }, '')} /></div>{v && v.min !== null ? <button onClick={() => { shut(); void prop({ min: null }, { min: v.min }, '걸리는 시간을 뺐어요') }}>시간 빼기</button> : null}</Float>
     : pop.k === 'folder' ? <FolderPop at={pop.at} inbox={!inbox} onClose={shut} onPick={(id) => { shut(); void move(async (w) => { const r = await x.assign(w, id); if (r) moved({ botId: id, line: w.line, title: w.title }); return r }) }} />
     : pop.k === 'sec' ? <SecPop at={pop.at} v={v} onClose={shut} onPick={(n, make) => { shut(); void move((w) => x.toSection(w, n, make)) }} />
     : pop.k === 'tag' ? <TagPop at={pop.at} have={tags} all={d.todos.flatMap((w) => w.tags ?? [])} onClose={shut} onSet={(l) => void prop({ tags: l }, { tags }, '')} />
     : pop.k === 'link' ? <LinkPop at={pop.at} phone={phone} onClose={shut} onPaste={pasteNow} onAdd={(u) => { shut(); void addUrls([u]) }} />
     : pop.k === 'cite' ? <CitePop at={pop.at} bid={bid} onClose={shut} onPick={(p) => { shut(); void cite(p) }} />
-    : pop.k === 'clip' ? <Float at={pop.at} onClose={shut} className="menu tkd-m" width={220}>{phone ? <button onClick={pasteNow}><Icon n="copy" size={14} />복사한 것 붙여넣기</button> : null}{phone ? <button onClick={() => { shut(); pic.current?.click() }}><Icon n="pic" size={14} />사진 고르기</button> : null}<button onClick={() => { shut(); file.current?.click() }}><Icon n="att" size={14} />파일 고르기</button><button onClick={() => setPop({ ...pop, k: 'cite' })}><Icon n="doc" size={14} />볼트 문서 가리키기</button>{phone ? null : <div className="h">그림이나 파일은 ⌘V 나 끌어 놓기로도 들어가요</div>}</Float>
-    : <Float at={pop.at} onClose={shut} className="menu tkd-m" width={210}>
+    : pop.k === 'clip' ? <Float at={pop.at} onClose={shut} className="menu tkd-m" width={220} sheet="무엇을 넣을까요?">{phone ? <button onClick={pasteNow}><Icon n="copy" size={14} />복사한 것 붙여넣기</button> : null}{phone ? <button onClick={() => { shut(); pic.current?.click() }}><Icon n="pic" size={14} />사진 고르기</button> : null}<button onClick={() => { shut(); file.current?.click() }}><Icon n="att" size={14} />파일 고르기</button><button onClick={() => setPop({ ...pop, k: 'cite' })}><Icon n="doc" size={14} />볼트 문서 가리키기</button>{phone ? <button onClick={() => setPop({ ...pop, k: 'link' })}><Icon n="link" size={14} />링크 넣기</button> : <div className="h">그림이나 파일은 ⌘V 나 끌어 놓기로도 들어가요</div>}</Float>
+    : <Float at={pop.at} onClose={shut} className="menu tkd-m" width={210} sheet="이 할 일">
+      {phone && v ? <button data-star onClick={() => { shut(); star() }}><Icon n="imp" size={14} />{v.flag ? '중요 표시 빼기' : '중요 표시'}</button> : null}
+      {phone && !done ? <button data-some onClick={() => { shut(); void move(t.someday ? (w) => x.toDay(w, null) : x.someday) }}><Icon n="archive" size={14} />{t.someday ? '할 일로' : '언젠가로'}</button> : null}
+      {phone && see && !done && !inbox ? <button onClick={() => hand((w) => { see.cont(w); close() })}><Icon n="chat" size={14} />하던 세션에 이어서 넘기기</button> : null}
+      {phone && see && !done && !inbox ? <button data-give-orch onClick={() => hand((w) => see.give(w, null, { to: see.orchId, after: close }))}><Icon n="sub" size={14} />오케스트레이터에게 맡기기</button> : null}
       {done || t.rel || inbox || v?.prompt || ask ? null : <button onClick={() => { shut(); setAsk(true) }}><Icon n="chat" size={14} />봇에게 맡길 글 쓰기</button>}
       {t.calUrl ? <a href={t.calUrl} target="_blank" rel="noreferrer" onClick={shut}><Icon n="cal" size={14} />구글 캘린더에서 열기</a> : null}
       {t.rel || inbox ? null : <button onClick={() => { shut(); x.openAt?.(bid, 'todo.md') }}><Icon n="doc" size={14} />todo.md 에서 보기</button>}
@@ -316,7 +323,8 @@ export function TaskWindow({ x, t, by, onKey, close, from = '할 일' }: { x: Ct
   const inner = <>
     {done && !v?.first ? null : <label className="tkd-1"><span>첫 행동</span><Auto value={first} set={(n) => { dirty.current.add('first'); setFirst(n) }} done={() => void text('first', draft.current.first)} placeholder="시작할 때 5초 안에 할 것" aria-label="첫 행동" /></label>}
     {t.cal && t.cal !== 'ok' && !done ? <div className="tkd-cal">구글 캘린더 · {CAL_TEXT[t.cal]}{t.cal === 'late' || t.cal === 'auth' ? <button className="btn ghost sm" onClick={() => void c.act({ act: 'cal-retry' })}>{t.cal === 'late' ? '다시 넣기' : '다시 잇기'}</button> : null}{t.cal === 'apart' ? <span className="why">참석자나 반복이 있는 일정이라 구글 쪽은 그대로 뒀어요. 구글의 시각은 시간표에 따로 보여요.</span> : null}</div> : null}
-    <div className="tkd-ed" ref={edBox} onClick={(e) => { if (e.target === e.currentTarget) edBox.current?.querySelector<HTMLElement>('[contenteditable]')?.focus() }}>{v ? <Suspense fallback={null}><MdEditor value={body} bar={phone} hint="내용" onChange={(b) => { dirty.current.add('body'); setBody(b) }} onCommit={(b) => void text('body', b)} onOpen={(k) => void openCite(k)} cite={citeApi} rawUrl={(p) => (/^(https?:|data:)/.test(p) ? p : rawUrl(v.base, p))} onFiles={(l) => void addFiles(l)} onReady={(a) => { ed.current = a }} /></Suspense> : null}</div>
+    {phone ? <h4 className="tkd-lb">내용</h4> : null}
+    <div className="tkd-ed" ref={edBox} onClick={(e) => { if (e.target === e.currentTarget) edBox.current?.querySelector<HTMLElement>('[contenteditable]')?.focus() }}>{v ? <Suspense fallback={null}><MdEditor value={body} bar={phone} hint={phone ? '여기에 적으세요' : '내용'} onChange={(b) => { dirty.current.add('body'); setBody(b) }} onCommit={(b) => void text('body', b)} onOpen={(k) => void openCite(k)} cite={citeApi} rawUrl={(p) => (/^(https?:|data:)/.test(p) ? p : rawUrl(v.base, p))} onFiles={(l) => void addFiles(l)} onReady={(a) => { ed.current = a }} /></Suspense> : null}</div>
     {v?.past.length ? <div className="tkd-past"><button className="tkd-f1" onClick={() => setPast(!past)} aria-expanded={past}><Icon n={past ? 'chevd' : 'chev'} size={10} />지난 경위 {v.past.length}개</button>{past ? <ol>{v.past.map((p, i) => <li key={i}><time>{p.when.split(' ').map((w) => <span key={w}>{w}</span>)}</time><p>{p.text}</p></li>)}</ol> : null}</div> : null}
     {v && !t.rel && !inbox && (v.prompt || ask) ? <Prompt key={bid} bid={bid} who={who} text={v.prompt} say={say} load={load} auto={ask} /> : null}
     {v?.links.length ? <section className="tkd-s"><h4>링크</h4>{v.links.map((l) => <div key={l.url} className="tkd-l"><a href={l.url} target="_blank" rel="noreferrer" title={l.url}><Fav url={l.url} /><span className="n el">{l.title || hostOf(l.url)}</span><span className="h el">{l.title ? hostOf(l.url) : l.url.replace(/^https?:\/\/(www\.)?/, '')}</span></a><button className="ib" title="링크 빼기" aria-label={`«${l.title || hostOf(l.url)}» 링크 빼기`} onClick={() => void prop({ links: v.links.filter((k) => k !== l) }, { links: v.links }, '링크를 뺐어요')}><Icon n="x" size={12} /></button></div>)}</section> : null}
@@ -330,11 +338,23 @@ export function TaskWindow({ x, t, by, onKey, close, from = '할 일' }: { x: Ct
     onDrop: (e: React.DragEvent) => { setOver(false); if (e.defaultPrevented) return; const k = clipOf(e.dataTransfer); if (k.files.length || k.urls.length) { e.preventDefault(); got(k) } }
   }
   const tagChip = chip('tag', 'tag', tags.length ? tags.join(' · ') : phone ? '태그' : '', tags.length > 0, '태그')
+  // PT · 폰 — 자주 정하는 넷은 칸으로, 나머지는 정해진 것만 보이다가 펴면 다 선다
+  const cell = (k: PopK, label: string, val: string, tone = '') => <button key={k} className="pt-ce" data-k={k} aria-expanded={pop?.k === k} onClick={open(k)}><small>{label}</small><span className={`el ${val ? tone : 'no'}`}>{val || '정하기'}</span></button>
+  const cells = <div className="pt-gr">{done ? null : <>
+    {cell('day', '할 날', t.sched ? (t.sched < today ? dueText(t.sched) : whenText(t.sched, undefined, today)) : t.someday ? '언젠가' : '', t.sched && t.sched < today ? 'hot' : '')}
+    {cell('due', '마감', t.due ? dueWord(t.due, today) : '', late ? 'hot' : '')}
+    {cell('len', '걸리는 시간', v && v.min !== null ? minText(v.min) : '')}</>}
+    {t.rel ? <button className="pt-ce" data-godoc onClick={() => x.openDoc(t)}><small>적힌 문서</small><span className="el">{docName(t.rel)}</span></button> : cell('folder', '폴더', inbox ? '인박스' : t.folder)}
+    {done ? <div className="pt-ce"><small>끝낸 날</small><span className="el">{t.doneAt ? dueText(t.doneAt) : '모름'}</span></div> : null}</div>
+  const timed = !!t.sched && t.at !== undefined, extra = ([['time', timed, !done], ['rep', !!t.rep, !done && !t.rel], ['sec', !!sec, !t.rel], ['tag', tags.length > 0, true]] as const).filter(([, , can]) => can), rest = extra.filter(([, set]) => !set)
+  const chipOf: Record<string, ReactNode> = { time: chip('time', 'clock', timed ? hm(t.at!) : '시각', timed, '시각'), rep: chip('rep', 'loop', t.rep ? ruleText(t.rep, true) : '반복', !!t.rep, '반복'), sec: chip('sec', 'sort', sec || '섹션', !!sec, '섹션'), tag: tagChip }
+  const more4 = <>{v?.flag || extra.some(([, set]) => set) || wide ? <div className="tkd-cs">{v?.flag ? <button className="tkd-c imp" onClick={star} aria-label="중요 표시 빼기"><Icon n="imp" size={14} />중요</button> : null}{extra.filter(([, set]) => set || wide).map(([k]) => chipOf[k])}</div> : null}
+    {rest.length && !wide ? <button className="pt-mo" onClick={() => setWide(true)}>{rest.map(([k]) => ({ time: '시각', rep: '반복', sec: '섹션', tag: '태그' })[k]).join(', ')}도 정하기</button> : null}</>
   const win = <div ref={box} {...edge} className={`tkd ${phone ? 'ph ph-layer' : ''} ${over ? 'over' : ''} ${done ? 'fin' : ''}`} role="dialog" aria-label="할 일 고치기" style={phone ? undefined : { maxHeight: window.innerHeight - at.y - 10 }} {...drop}
     onMouseDownCapture={(e) => { if (pop && box.current?.contains(e.target as Node) && !pop.by.contains(e.target as Node)) setPop(null) }}>
-    {phone ? <><div className="tkd-h"><button className="tk-back" onClick={close}><Icon n="back" size={18} /><span className="el">{from}</span></button><span className="sp" />{flag}{more}</div>
-      <div className="tkd-b">{title}<div className="tkd-cs">{when}{place}{tagChip}</div><div className="tkd-in">{inner}</div></div>
-      <div className="tkd-ft"><button className="tkd-aa" aria-label="내용 쓰기" onClick={() => edBox.current?.querySelector<HTMLElement>('[contenteditable]')?.focus()}>Aa</button>{adds}<span className="sp" />{give}</div></>
+    {phone ? <><div className="tkd-h"><button className="tk-back" onClick={close}><Icon n="back" size={18} /><span className="el">{from}</span></button><span className="sp" />{nav ? <span className="pt-nv"><button className="ib tkd-i up" disabled={nav.at <= 0} onClick={() => nav.go(-1)} aria-label="앞의 할 일"><Icon n="chevd" size={16} /></button><span aria-label={`${nav.n}개 가운데 ${nav.at + 1}번째`}>{nav.at + 1} / {nav.n}</span><button className="ib tkd-i" disabled={nav.at >= nav.n - 1} onClick={() => nav.go(1)} aria-label="다음 할 일"><Icon n="chevd" size={16} /></button></span> : null}{more}</div>
+      <div className="tkd-b">{title}{cells}{more4}<div className="tkd-in">{inner}</div></div>
+      <div className="tkd-ft"><button className="btn pl-plus" aria-label="사진 · 파일 · 링크 넣기" onClick={open('clip')}><Icon n="plus" size={20} /></button>{give}</div></>
       : <><div className="tkd-h">{when}{done ? <span className="tkd-done">끝낸 일{t.doneAt ? ` · ${dueText(t.doneAt)}` : ''}</span> : null}<span className="sp" />{flag}{more}<button className="ib tkd-i" onClick={close} title="닫기 ⎋" aria-label="닫기"><Icon n="x" size={14} /></button></div>
         <div className="tkd-b">{title}<div className="tkd-in">{inner}</div></div>
         <div className="tkd-ft">{place}{tagChip}{adds}<span className="sp" />{give}</div></>}
@@ -347,21 +367,21 @@ export function TaskWindow({ x, t, by, onKey, close, from = '할 일' }: { x: Ct
 
 // ───────── 고르는 창들 ─────────
 function SecPop({ at, v, onClose, onPick }: { at: Anchor; v: TaskDetail | null; onClose: () => void; onPick: (name: string, make?: boolean) => void }) {
-  const [q, setQ] = useState(''), l = namedSections(v?.sections), base = baseSection(v?.sections), name = q.trim()
-  return <Float at={at} onClose={onClose} className="menu td-fold" width={220}>
+  const [q, setQ] = useState(''), sheet = useSheet(), l = namedSections(v?.sections), base = baseSection(v?.sections), name = q.trim()
+  return <Float at={at} onClose={onClose} className="menu td-fold" width={220} sheet="어느 섹션에 둘까요?">
     {l.map((n) => <button key={n} className={v?.section === n ? 'on' : ''} onClick={() => (v?.section === n ? onClose() : onPick(n))}><span className="el" style={{ flex: 1 }}>{n}</span>{v?.section === n ? <Icon n="check" size={12} /> : null}</button>)}
     {v?.section && v.section !== base ? <button onClick={() => onPick(base)}>섹션 없이</button> : null}
-    <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="새 섹션 이름" aria-label="새 섹션 이름" autoFocus={!l.length} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && name) onPick(name, !v?.sections.includes(name)) }} />
+    <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="새 섹션 이름" aria-label="새 섹션 이름" autoFocus={!l.length && !sheet} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && name) onPick(name, !v?.sections.includes(name)) }} />
     {name && !l.includes(name) ? <button onClick={() => onPick(name, true)}><Icon n="plus" size={12} /><span className="el">«{name}» 만들기</span></button> : null}
   </Float>
 }
 function TagPop({ at, have, all, onClose, onSet }: { at: Anchor; have: string[]; all: string[]; onClose: () => void; onSet: (l: string[]) => void }) {
-  const [q, setQ] = useState(''), [on, setOn] = useState(have), name = cleanTag(q)
+  const [q, setQ] = useState(''), sheet = useSheet(), [on, setOn] = useState(have), name = cleanTag(q)
   const list = useMemo(() => { const n = new Map<string, number>(); for (const t of all) n.set(t, (n.get(t) ?? 0) + 1); for (const t of have) if (!n.has(t)) n.set(t, 1); return [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([t]) => t) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const hits = [...new Set([...on, ...list])].filter((t) => !name || t.toLowerCase().includes(name.toLowerCase())).slice(0, 12)
   const flip = (t: string) => { const l = on.includes(t) ? on.filter((k) => k !== t) : [...on, t]; setOn(l); setQ(''); onSet(l) }
-  return <Float at={at} onClose={onClose} className="menu td-fold" width={220}>
-    <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="태그 찾기나 새로 적기" aria-label="태그 찾기나 새로 적기" onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && name) flip(hits.find((t) => t === name) ?? name) }} />
+  return <Float at={at} onClose={onClose} className="menu td-fold" width={220} sheet="태그">
+    <input autoFocus={!sheet} value={q} onChange={(e) => setQ(e.target.value)} placeholder="태그 찾기나 새로 적기" aria-label="태그 찾기나 새로 적기" onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && name) flip(hits.find((t) => t === name) ?? name) }} />
     {hits.map((t) => <button key={t} role="menuitemcheckbox" aria-checked={on.includes(t)} className={on.includes(t) ? 'on' : ''} onClick={() => flip(t)}><span className="el" style={{ flex: 1 }}>{t}</span>{on.includes(t) ? <Icon n="check" size={12} /> : null}</button>)}
     {name && !hits.includes(name) ? <button onClick={() => flip(name)}><Icon n="plus" size={12} /><span className="el">«{name}» 만들기</span></button> : null}
     {!hits.length && !name ? <div className="h">아직 태그가 없어요</div> : null}
@@ -369,17 +389,17 @@ function TagPop({ at, have, all, onClose, onSet }: { at: Anchor; have: string[];
 }
 function LinkPop({ at, phone, onClose, onPaste, onAdd }: { at: Anchor; phone?: boolean; onClose: () => void; onPaste: () => void; onAdd: (url: string) => void }) {
   const [q, setQ] = useState(''), t = q.trim(), url = isUrl(t) ? t : /^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(t) ? `https://${t}` : ''
-  return <Float at={at} onClose={onClose} className="menu td-fold tkd-m" width={260}>
+  return <Float at={at} onClose={onClose} className="menu td-fold tkd-m" width={260} sheet="링크 넣기">
     {phone ? <button onClick={onPaste}><Icon n="copy" size={14} />복사한 것 붙여넣기</button> : null}
     <input autoFocus={!phone} inputMode="url" value={q} onChange={(e) => setQ(e.target.value)} placeholder="주소 붙여넣기" aria-label="링크 주소" onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && url) onAdd(url) }} />
     <button disabled={!url} onClick={() => onAdd(url)}><Icon n="link" size={14} />링크 넣기</button>
   </Float>
 }
 function CitePop({ at, bid, onClose, onPick }: { at: Anchor; bid: string; onClose: () => void; onPick: (path: string) => void }) {
-  const [q, setQ] = useState(''), [l, setL] = useState<CiteItem[] | null>(null)
+  const [q, setQ] = useState(''), sheet = useSheet(), [l, setL] = useState<CiteItem[] | null>(null)
   useEffect(() => { let on = true; const t = window.setTimeout(() => void api<CiteItem[]>(`/bots/${bid}/cite?q=${encodeURIComponent(q)}`).then((r) => { if (on) setL(r.filter((c) => c.vrel).slice(0, 8)) }).catch(() => { if (on) setL([]) }), 150); return () => { on = false; window.clearTimeout(t) } }, [q, bid])
-  return <Float at={at} onClose={onClose} className="menu td-fold tkd-cite" width={280}>
-    <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="문서 찾기" aria-label="문서 찾기" onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && l?.[0]) onPick(l[0].vrel!) }} />
+  return <Float at={at} onClose={onClose} className="menu td-fold tkd-cite" width={280} sheet="어느 문서인가요?">
+    <input autoFocus={!sheet} value={q} onChange={(e) => setQ(e.target.value)} placeholder="문서 찾기" aria-label="문서 찾기" onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && l?.[0]) onPick(l[0].vrel!) }} />
     {l?.map((c) => <button key={c.vrel} onClick={() => onPick(c.vrel!)} title={c.vrel}><Icon n="doc" size={13} /><span className="b"><span className="el">{c.name}</span><small className="el">{c.dir}</small></span></button>)}
     {l && !l.length ? <div className="h">맞는 문서가 없어요</div> : null}
   </Float>

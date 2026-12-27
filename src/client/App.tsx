@@ -87,6 +87,8 @@ import { PermGate, usePerms } from './Perms'
 import { Palette } from './Palette'
 import { startSession } from './newSession'
 import { Dot, GiveCtx, useGiving } from './TaskSess'
+import { SheetCtx } from './Sheet'
+import { TIDY } from './PhoneTodo'
 import { OrchMenu, SyncDot, firstSess } from './Sessions'
 import { STATE_LABEL, stateOf } from '../core/taskSess'
 import { findChips } from '../core/chipFind'
@@ -1021,7 +1023,7 @@ function Main() {
   const ghost = chatLoading && shownRef.current && shownRef.current.sid !== sessionId && shownRef.current.items.length ? shownRef.current : null
   const phase = useChatPhase(chatLoading ? sessionId! : '', !!ghost)
   // PO · 할 일을 새 세션으로 넘기는 길 — 할 일 줄 · 상세 창 · 폴더의 할 일 칸이 함께 쓴다
-  const giving = useGiving({ say, see: (x, key) => { leaveTodo({ bot: x.botId, sid: x.id, key }); see(x) }, cont: giveTodo, open: (x) => { setWide(false); leaveTodo({ bot: x.botId, sid: x.id, gave: true }); see(x) } })
+  const giving = useGiving({ say, see: (x, key) => { leaveTodo({ bot: x.botId, sid: x.id, key }); see(x) }, cont: giveTodo, open: (x) => { setWide(false); leaveTodo({ bot: x.botId, sid: x.id, gave: true, key: document.querySelector('.pt-tidy') ? TIDY : undefined }); see(x) } })
   /** 폴더마다 지금 상태 하나 — 왼쪽 줄의 점. 내 답을 기다리는 것이 일하는 것보다 앞이다 */
   const { waitN, botK } = useMemo(() => { const known = new Set(s.bots.map((b) => b.id)), m = new Map<string, 'wait' | 'run'>(); let n = 0; for (const x of allSessions) { if (!known.has(x.botId)) continue; const k = stateOf(x); if (k === 'wait') { n++; m.set(x.botId, 'wait') } else if (k === 'run' && !m.has(x.botId)) m.set(x.botId, 'run') } return { waitN: n, botK: m } }, [allSessions, s.bots, minute])
   if (!bot || !railBot) return <div className="app"><div className="empty">봇이 없어요</div></div>
@@ -1160,7 +1162,7 @@ function Main() {
     if (!phone || e.button !== 0 || gref.current || presentOn()) return   // 보여 주는 동안에는 쓸어도 봇 목록이 안 나온다
     const t = e.target as HTMLElement
     if (t.closest?.('.ph-layer, .ev-find, .backdrop, .topw')) return   // PT · 화면을 덮은 층의 손가락은 그 층의 것이다(`swipeClose.ts`)
-    const inInput = !!t.closest?.('textarea, input, select, [contenteditable="true"], .cchips, .chat-foot, .composer, .menu, .cpop, .modal, .modal-w, .tsheet, .swrow, .swwrap, .dock, .zbar')
+    const inInput = !!t.closest?.('textarea, input, select, [contenteditable="true"], .cchips, .chat-foot, .composer, .menu, .cpop, .modal, .modal-w, .tsheet, .swwrap:not(.pt-sw), .dock, .zbar')
     const sel = window.getSelection(); const selecting = !!sel && !sel.isCollapsed
     // AH · 🔴 **맨 왼쪽 가장자리에서 잡았을 때만** — 안쪽에서 잡히면 쓸리는 행(할 일·폴더)과 손가락을 두고 다툰다
     if (!fromLeftEdge(e.clientX)) return
@@ -1457,7 +1459,7 @@ function Main() {
         <button className="ib" onClick={() => openRp('todo')}><Icon n="list" size={14} />{(s.todos[bot.id] ?? []).filter((t) => !t.done).length ? <span className="bd">{(s.todos[bot.id] ?? []).filter((t) => !t.done).length}</span> : null}<span className="fly"><b>{bot.orchestrator ? 'Inbox' : '할 일'}</b><span>{bot.orchestrator ? `${s.inbox}개` : `미완료 ${(s.todos[bot.id] ?? []).filter((t) => !t.done).length}`}</span></span></button>
         <button className="ib" onClick={() => openRp('routines')}><Icon n="cal" size={14} /><span className="fly"><b>루틴</b><span>{bot.routines.length}개</span></span></button>
       </div>
-  return <GiveCtx.Provider value={giving.api}><div className={`app ${isDesktop ? 'desktop' : ''} ${phone ? 'phone' : ''} ${mid ? 'smid' : ''} ${wideOn && mid ? 'docwide' : ''} ${kb ? 'kb' : ''} ${drag === 'x' ? 'dragx' : ''} ${phone && !tabsHere ? 'notabs' : ''} ${present ? 'present' : ''} ${s.focus && !present ? 'has-fbar' : ''} ${s.focus?.phase === 'focus' ? 'focusing' : ''}`} data-view={view === 'doc' && !showDoc && !phone ? 'panel' : view} data-nav={`${nav.stack.join('>')}${nav.fwd.length ? ' |' + [...nav.fwd].reverse().join('>') : ''}`}>
+  return <SheetCtx.Provider value={phone}><GiveCtx.Provider value={giving.api}><div className={`app ${isDesktop ? 'desktop' : ''} ${phone ? 'phone' : ''} ${mid ? 'smid' : ''} ${wideOn && mid ? 'docwide' : ''} ${kb ? 'kb' : ''} ${drag === 'x' ? 'dragx' : ''} ${phone && !tabsHere ? 'notabs' : ''} ${present ? 'present' : ''} ${s.focus && !present ? 'has-fbar' : ''} ${s.focus?.phase === 'focus' ? 'focusing' : ''}`} data-view={view === 'doc' && !showDoc && !phone ? 'panel' : view} data-nav={`${nav.stack.join('>')}${nav.fwd.length ? ' |' + [...nav.fwd].reverse().join('>') : ''}`}>
     {s.online === 'off' ? <div className="offline">{s.hostName || '메인'} 와 다시 연결하는 중…</div> : null}
     {s.auth.verdict === 'unreadable' || s.auth.verdict === 'loggedout' ? <div className="banner"><span className="dot wait" /><span><b>{s.hostName} 에서 Claude 로그인이 필요해요.</b> 메인에서 <span className="mono">claude</span> → <span className="mono">/login</span>, 또는 설정 › Claude 토큰. 보낸 지시는 대기열에 두었다가 복구되면 이어서 해요.</span><span style={{ marginLeft: 'auto' }} /><button className="btn" onClick={() => api('/auth/refresh', { body: {} }).then(refresh)}>다시 확인</button></div> : null}
     {present ? null : <FocusBar m={fm} phone={phone} />}
@@ -1564,7 +1566,7 @@ function Main() {
     <CopyProgressHost />
     {/* FM · 되묻기 · 끝났을 때 고르기 · 시작 창 · 설정 창 · 소리 */}
     <FocusHost m={fm} phone={phone} say={say} today={today.d} note={(text) => today.add(text, INBOX_ID)} />
-  </div></GiveCtx.Provider>
+  </div></GiveCtx.Provider></SheetCtx.Provider>
 }
 
 /** 레일 행 호버 카드 — 이름 · 경로 · 상태 · 세션(모델·컨텍스트) · 할 일 · 마지막 말 · 시간 */

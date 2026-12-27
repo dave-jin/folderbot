@@ -75,7 +75,7 @@ export function useGiving({ say, see, cont, open }: { say: Say; see: GiveApi['se
     window.addEventListener('fb:task-done', on); return () => window.removeEventListener('fb:task-done', on)
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const ui = <>
-    {pick ? <FolderPop at={pick.at} cands head="어느 폴더로 넘길까요?" onClose={() => setPick(null)} onPick={(id) => { setPick(null); void send(pick.t, { ...pick.o, to: id }) }} onStart={(rel, name) => { setPick(null); void start(rel, name, pick.t, pick.o) }} /> : null}
+    {pick ? <FolderPop at={pick.at} cands head="어느 폴더로 넘길까요?" onClose={() => setPick(null)} onPick={(id) => { setPick(null); void send(pick.t, { ...pick.o, to: id }) }} onStart={(rel, name) => { setPick(null); void start(rel, name, pick.t, pick.o) }} title="누구에게 맡길까요?" orch /> : null}
   </>
   return { api: { by, orchId, orchColor, give, cont, see, busy }, ui }
 }
@@ -103,13 +103,15 @@ export function GiveBtn({ t, onDone }: { t: TaskRow; onDone: () => void }) {
     <button className="btn sm" data-give title="폴더로 넘기기" aria-label="폴더로 넘기기" disabled={g.busy === keyOf(t)} onClick={(e) => g.give(t, e.currentTarget)}><Icon n="give" size={12} />{t.botId === INBOX_ID ? null : '넘기기'}</button></>
 }
 /** 상세 창 바닥 — 큰 단추와 다른 길 둘. `ready` 는 적던 글을 먼저 저장한다 */
-export function GiveSplit({ t, phone, ready, close }: { t: T; phone?: boolean; ready: () => Promise<T | null>; close: () => void }) {
+export function GiveSplit({ t, to, phone, ready, close }: { /** 맡을 폴더의 이름 — 폰의 단추가 누구에게 맡기는지 말한다 */ to?: string; t: T; phone?: boolean; ready: () => Promise<T | null>; close: () => void }) {
   const g = useGive(), l = useSessOf(t), [menu, setMenu] = useState<Anchor | null>(null), [wait, setWait] = useState(false), main = useRef<HTMLButtonElement>(null); if (!g) return null
   const run = (f: (w: T) => void) => { setMenu(null); if (wait) return; setWait(true); void ready().then((w) => { if (w) f(w) }).finally(() => setWait(false)) }, on = l.some((x) => live(x)), no = wait || !!g.busy
-  if (t.botId === INBOX_ID) return <span className="split pl-give two"><button className="btn primary" data-give-orch title="오케스트레이터에게 맡기기" disabled={no} onClick={() => run((w) => g.give(w, null, { to: g.orchId, again: on, after: close }))}><FolderBot color={g.orchColor} size={phone ? 18 : 14} mood="idle" mono />{on ? '새 세션으로 하나 더' : phone ? '오케스트레이터에게 맡기기' : '맡기기'}</button>
-    <button ref={main} className="btn" data-give title="폴더로 넘기기" disabled={no} onClick={() => run((w) => g.give(w, main.current, { after: close }))}><Icon n="give" size={phone ? 18 : 13} />폴더로</button></span>
-  return <span className="split pl-give"><button ref={main} className="btn primary" data-give disabled={no} onClick={() => run((w) => g.give(w, main.current, { again: on, after: close }))}><Icon n="give" size={phone ? 18 : 13} />{on ? '새 세션으로 하나 더' : '폴더로 넘기기'}</button>
-    <button className={`btn ${phone ? 'ghost' : 'primary'} way`} disabled={no} aria-label="다른 방법으로 넘기기" aria-haspopup="menu" aria-expanded={!!menu} onClick={(e) => setMenu(menu ? null : anchorOf(e.currentTarget, { right: true }))}><Icon n={phone ? 'more' : 'chevd'} size={phone ? 18 : 10} /></button>
+  // PT · 폰 — 단추 하나다. 인박스의 일이면 누구에게 맡길지 고르는 창(오케스트레이터가 맨 위)이 올라온다. 다른 길 둘은 ⋯ 에 있다
+  if (phone) return <button ref={main} className="btn primary pl-hand" data-give disabled={no} onClick={() => run((w) => g.give(w, main.current, { again: on, after: close }))}><span className="el">{on ? '새 세션으로 하나 더' : t.botId === INBOX_ID ? '봇에게 맡기기' : `${to ?? '폴더'}에 맡기기`}</span></button>
+  if (t.botId === INBOX_ID) return <span className="split pl-give two"><button className="btn primary" data-give-orch title="오케스트레이터에게 맡기기" disabled={no} onClick={() => run((w) => g.give(w, null, { to: g.orchId, again: on, after: close }))}><FolderBot color={g.orchColor} size={14} mood="idle" mono />{on ? '새 세션으로 하나 더' : '맡기기'}</button>
+    <button ref={main} className="btn" data-give title="폴더로 넘기기" disabled={no} onClick={() => run((w) => g.give(w, main.current, { after: close }))}><Icon n="give" size={13} />폴더로</button></span>
+  return <span className="split pl-give"><button ref={main} className="btn primary" data-give disabled={no} onClick={() => run((w) => g.give(w, main.current, { again: on, after: close }))}><Icon n="give" size={13} />{on ? '새 세션으로 하나 더' : '폴더로 넘기기'}</button>
+    <button className="btn primary pl-way" disabled={no} aria-label="다른 방법으로 넘기기" aria-haspopup="menu" aria-expanded={!!menu} onClick={(e) => setMenu(menu ? null : anchorOf(e.currentTarget, { right: true }))}><Icon n="chevd" size={10} /></button>
     {menu ? <Float at={menu} onClose={() => setMenu(null)} className="menu tkd-m" width={230}>
       <button onClick={() => run((w) => { g.cont(w); close() })}><Icon n="chat" size={14} />하던 세션에 이어서 넘기기</button>
       <button onClick={() => run((w) => g.give(w, null, { to: g.orchId, again: on, after: close }))}><Icon n="sub" size={14} />오케스트레이터에게 맡기기</button></Float> : null}</span>

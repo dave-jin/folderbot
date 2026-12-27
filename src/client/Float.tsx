@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { escPush } from './esc'
+import { Sheet, useSheet } from './Sheet'
 
 /**
  * 떠 있는 것 — 팝업·메뉴를 **화면 맨 위(body)** 에 그린다 (2026-09-13 Dave: *«팝업이 짤리니깐»*).
@@ -22,7 +23,12 @@ export function anchorOf(el: HTMLElement, opt: { right?: boolean; gap?: number }
   return { x: opt.right ? r.right : r.left, y: up ? r.top - gap : r.bottom + gap, right: opt.right, up }
 }
 
-export function Float({ at, onClose, children, className = 'menu', width = 200, by, keep }: { at: Anchor; onClose: () => void; children: ReactNode; className?: string; width?: number; /** 기준이 되는 것 — 주면 스크롤이 와도 이것이 제자리에 있는 동안은 안 닫는다 */ by?: HTMLElement | null; /** 글을 적는 창 — 스크롤이나 창 크기가 바뀌어도 안 닫는다(바깥을 누르거나 ⎋ 로만) */ keep?: boolean }) {
+interface FloatP { at: Anchor; onClose: () => void; children: ReactNode; className?: string; width?: number; /** 기준이 되는 것 — 주면 스크롤이 와도 이것이 제자리에 있는 동안은 안 닫는다 */ by?: HTMLElement | null; /** 글을 적는 창 — 스크롤이나 창 크기가 바뀌어도 안 닫는다(바깥을 누르거나 ⎋ 로만) */ keep?: boolean; /** PT · 폰에서는 이 제목을 달고 아래에서 올라온다(`Sheet.tsx`). 안 주면 폰에서도 누른 것 옆에 뜬다 */ sheet?: string }
+export function Float(p: FloatP) {
+  const on = useSheet()
+  return on && p.sheet ? <Sheet title={p.sheet} onClose={p.onClose} className={p.className ?? 'menu'}>{p.children}</Sheet> : <Pop {...p} />
+}
+function Pop({ at, onClose, children, className = 'menu', width = 200, by, keep }: FloatP) {
   const [el] = useState(() => (typeof document === 'undefined' ? null : document.createElement('div')))
   useEffect(() => {
     if (!el) return

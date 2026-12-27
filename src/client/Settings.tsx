@@ -13,7 +13,7 @@ import { FolderBot, Icon, Mid } from './FolderBot'
 import { Mark } from './Brand'
 import { ICON_LABEL, ICON_PX, useIconSize, useTheme, type IconSize, type Theme } from './theme'
 import { useAskPrefs } from './askUi'
-import { ACT_ICON, ACT_LABEL, SWIPE_DEFAULT, useSwipeCfg, type SwipeAct, type SwipeSlot } from './swipe'
+import { ACT_ICON, ACT_LABEL, PLAN_SWIPE, SWIPE_DEFAULT, usePlanSwipe, useSwipeCfg, type SwipeAct, type SwipeSlot } from './swipe'
 import { CacheRow } from './fileCopy'
 import { fmtTime, useStore } from './store'
 import { LocalOpenPicker, localBridge, useLocalSettings } from './localOpen'
@@ -653,16 +653,21 @@ function ContextRows() {
 }
 
 function TodoPane() {
-  const [cfg, save] = useSwipeCfg()
+  const [cfg, save] = useSwipeCfg(), [plan, savePlan] = usePlanSwipe()
   const slots: [SwipeSlot, string, string][] = [['rightShort', '오른쪽으로 짧게', '→ 25~45%'], ['rightLong', '오른쪽으로 길게', '→ 45% 이상'], ['leftShort', '왼쪽으로 짧게', '← 25~45%'], ['leftLong', '왼쪽으로 길게', '← 45% 이상']]
-  const acts: SwipeAct[] = ['edit', 'done', 'menu', 'delete', 'delegate', 'expand', 'none']
+  const acts: SwipeAct[] = ['edit', 'done', 'menu', 'delete', 'delegate', 'expand', 'none'], pacts: SwipeAct[] = ['today', 'day', 'done', 'someday', 'delegate', 'delete', 'none']
   return <>
     <p className="lead">폰에서 할 일을 쓸어서 처리해요. 데스크톱은 마우스를 올리면 나오는 도구를 써요.</p>
+    <Group t="플래너" />
+    {([['오른쪽으로 쓸기', 'rightShort', 'rightLong'], ['왼쪽으로 쓸기', 'leftShort', 'leftLong']] as const).map(([l, a, b]) => <Row key={a} t={l} d="오늘과 계획의 할 일 줄">
+      <span className="seg wrap" data-plan-sw={a}>{pacts.map((k) => <button key={k} className={plan[a] === k ? 'on' : ''} onClick={() => savePlan({ ...plan, [a]: k, [b]: k })}><Icon n={ACT_ICON[k] as 'edit'} size={11} />{ACT_LABEL[k]}</button>)}</span>
+    </Row>)}
+    <Group t="폴더의 할 일" />
     {slots.map(([k, l, sub]) => <Row key={k} t={l} d={sub}>
       <span className="seg wrap">{acts.map((a) => <button key={a} className={cfg[k] === a ? 'on' : ''} onClick={() => save({ ...cfg, [k]: a })} title={ACT_LABEL[a]}><Icon n={ACT_ICON[a] as 'edit'} size={11} />{ACT_LABEL[a]}</button>)}</span>
     </Row>)}
-    <Row t="진동" d="쓸어서 걸릴 때 짧게 울려요."><span className="seg">{[[true, '켬'], [false, '끔']].map(([v, l]) => <button key={String(v)} className={cfg.haptics === v ? 'on' : ''} onClick={() => save({ ...cfg, haptics: v as boolean })}>{l as string}</button>)}</span></Row>
-    <Row t="기본값으로" d="네 자리를 처음 설정으로 되돌려요."><button className="btn" onClick={() => save(SWIPE_DEFAULT)}>되돌리기</button></Row>
+    <Row t="진동" d="쓸어서 걸릴 때 짧게 울려요."><span className="seg">{[[true, '켬'], [false, '끔']].map(([v, l]) => <button key={String(v)} className={cfg.haptics === v ? 'on' : ''} onClick={() => { save({ ...cfg, haptics: v as boolean }); savePlan({ ...plan, haptics: v as boolean }) }}>{l as string}</button>)}</span></Row>
+    <Row t="기본값으로" d="모든 자리를 처음 설정으로 되돌려요."><button className="btn" onClick={() => { save(SWIPE_DEFAULT); savePlan(PLAN_SWIPE) }}>되돌리기</button></Row>
   </>
 }
 

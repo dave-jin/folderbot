@@ -102,9 +102,9 @@ await step('좁은 창과 밝은 화면', async () => {
 const ph = await open({ width: 390, height: 844 }, true)
 const small = (pg, sel) => pg.$$eval(sel, (l) => l.filter((b) => b.offsetParent || getComputedStyle(b.closest('.mdtools') ?? b).position === 'fixed').filter((b) => b.getBoundingClientRect().height < 43.5).map((b) => `${b.className}:${Math.round(b.getBoundingClientRect().height)}`))
 await step('폰 노트와 글 도구', async () => {
-  await ph.waitForSelector('.mhome', { timeout: 15000 }); await ph.tap('.ncell.t-day'); await ph.waitForSelector('.today .nt-row'); await wait(400); await shot(ph, '10_폰-오늘'); const s0 = await small(ph, '.today button')
+  await ph.waitForSelector('.mhome', { timeout: 15000 }); await ph.tap('.ncell.t-day'); await ph.waitForSelector('.today .pt-l'); await wait(400); await shot(ph, '10_폰-오늘'); const s0 = await small(ph, '.today button')
   const hd = await ph.evaluate(() => { const d = document.querySelector('.td-h'); return { cut: d.scrollWidth > d.clientWidth + 1, over: document.documentElement.scrollWidth > innerWidth } })
-  await ph.tap('.nt-row'); await ph.waitForSelector('.nts .cm-content'); await wait(300); const before = !!(await ph.$('.mdtools')); await ph.tap('.nts .cm-content'); await end(ph); await ph.waitForSelector('.mdtools')
+  await ph.tap('.pt-l:has-text("오늘 노트")'); await ph.waitForSelector('.nts .cm-content'); await wait(300); const before = !!(await ph.$('.mdtools')); await ph.tap('.nts .cm-content'); await end(ph); await ph.waitForSelector('.mdtools')
   await ph.keyboard.press('Enter'); await ph.keyboard.type('폰에서'); await ph.tap('.mdtools [aria-label="체크 칸"]'); const f1 = await ph.evaluate(() => window.__fbEditor.hasFocus); await ph.tap('.mdtools [aria-label="목록"]'); await ph.tap('.mdtools [aria-label="굵게"]'); await ph.keyboard.type('굵은 말'); await shot(ph, '11_폰-노트-글-도구')
   const s1 = await small(ph, '.mdtools button, .nts button:not(.mdbar button)'); const tab = await ph.evaluate(() => { const t = document.querySelector('.tabbar'); return !!t && getComputedStyle(t).display !== 'none' })
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
@@ -114,13 +114,13 @@ await step('폰 노트와 글 도구', async () => {
   const line = await until(() => md().split('\n').find((l) => /폰에서/.test(l))); check('폰 노트와 글 도구', { s0, hd, before, f1, s1, tab, pic, img, gone, line, ok: !s0.length && !hd.over && !hd.cut && !before && f1 && !s1.length && !tab && !!pic && !!img && !!gone && line === '- 폰에서**굵은 말**' })
 })
 await step('폰 적기 칸', async () => {
-  await ph.tap('.nts .td-h .rb >> nth=0'); await ph.waitForSelector('.td-qa'); await ph.tap('.td-qa .seg button:has-text("노트")'); await ph.fill('.td-qa .qpill input', '적기 칸으로 적은 생각'); await shot(ph, '12_폰-적기-칸'); await ph.press('.td-qa .qpill input', 'Enter')
-  const put = await until(() => md().endsWith('- 적기 칸으로 적은 생각\n')); const inbox = existsSync(join(root, 'todo.md')) && /적은 생각/.test(readFileSync(join(root, 'todo.md'), 'utf8')); const s = await small(ph, '.td-qa button')
-  await ph.tap('.td-qa .seg button:has-text("할 일")'); await ph.fill('.td-qa .qpill input', '우유'); const to = (await txt(ph, '.td-qa .tk-chips [title="넣을 폴더"]')).join(); await shot(ph, '13_폰-넣을-곳'); await ph.fill('.td-qa .qpill input', '')
+  await ph.tap('.nts .td-h .rb >> nth=0'); await ph.tap('.pt-add'); await ph.tap('.pt-kind button:has-text("노트")'); await ph.fill('.pt-wr input', '적기 칸으로 적은 생각'); await shot(ph, '12_폰-적기-칸'); await ph.press('.pt-wr input', 'Enter')
+  const put = await until(() => md().endsWith('- 적기 칸으로 적은 생각\n')); const inbox = existsSync(join(root, 'todo.md')) && /적은 생각/.test(readFileSync(join(root, 'todo.md'), 'utf8')); const s = await small(ph, '.pt-wr button')
+  await ph.tap('.pt-kind button:has-text("할 일")'); await ph.fill('.pt-wr input', '우유'); const to = await ph.textContent('.pt-wr [data-ch=folder]'); await shot(ph, '13_폰-넣을-곳'); await ph.fill('.pt-wr input', ''); await ph.keyboard.press('Escape'); await until(async () => !(await ph.$('.shw')))
   check('폰 적기 칸', { put, inbox, s, to, ok: !!put && !inbox && !s.length && /인박스/.test(to) })
 })
 await step('폰 끊긴 채 적기', async () => {
-  await ph.tap('.nt-row'); await ph.waitForSelector('.nts .cm-content'); await wait(500); await ph.context().setOffline(true)
+  await ph.tap('.pt-l:has-text("오늘 노트")'); await ph.waitForSelector('.nts .cm-content'); await wait(500); await ph.context().setOffline(true)
   await ph.tap('.nts .cm-content'); await end(ph); await ph.keyboard.type('끊긴 채 적은 줄'); const held = await until(async () => /이어지면 보내요/.test((await txt(ph, '.nts .nt-st')).join()), 40); await shot(ph, '14_폰-끊긴-채-적기'); const none = !/끊긴 채/.test(md())
   writeFileSync(file(today), md().replace('- 둘째', '- 둘째(맥에서)'))
   await ph.tap('.nts .td-h .rb >> nth=0'); const band = await until(async () => /적어 둔 1개/.test((await txt(ph, '.td-off')).join())); await shot(ph, '15_폰-끊김-띠')
@@ -128,7 +128,7 @@ await step('폰 끊긴 채 적기', async () => {
   const n = md().split('끊긴 채 적은 줄').length - 1, files = readdirSync(join(root, DIR)).filter((x) => x.endsWith('.md')); check('폰 끊긴 채 적기', { held, none, band, sent, n, files, md: md(), ok: !!held && none && !!band && !!sent && n === 1 && files.length === 2 })
 })
 await step('폰 찾기', async () => {
-  await until(async () => !!(await ph.$('.mhome, .col.today'))); if (!(await ph.$('.col.today'))) await ph.tap('.ncell.t-day'); if (await ph.$('.nts')) await wait(100); else await ph.tap('.nt-row')   // PO · 플래너 오른쪽 위는 오케스트레이터 얼굴 — 글 찾기는 노트 화면과 폰 홈에 있다
+  await until(async () => !!(await ph.$('.mhome, .col.today'))); if (!(await ph.$('.col.today'))) await ph.tap('.ncell.t-day'); if (await ph.$('.nts')) await wait(100); else await ph.tap('.pt-l:has-text("오늘 노트")')   // PO · 플래너 오른쪽 위는 오케스트레이터 얼굴 — 글 찾기는 노트 화면과 폰 홈에 있다
   await ph.tap('.nts .td-h [aria-label="글 찾기"]'); await ph.fill('.fdpage .fd-in input', '환불'); await until(async () => (await ph.$$('.fdpage .fd-hit')).length === 2); await ph.tap('.fdpage .fd-arch'); const l = await until(async () => { const x = await txt(ph, '.fdpage .fd-hit .n'); return x.length === 3 ? x : null }); await shot(ph, '16_폰-찾기')
   const s = await small(ph, '.fdpage button, .fdpage .fd-arch'), over = await ph.evaluate(() => document.documentElement.scrollWidth > innerWidth), wh = await ph.$$eval('.fdpage .fd-hit .wh', (l) => l.filter((x) => x.offsetWidth).map((x) => x.textContent))
   await ph.tap('.fdpage .fd-hit:has-text("수강생-안내문")'); const at = await until(async () => { const h = await hit(ph); return h?.in ? h : null }); const kb = await ph.evaluate(() => window.__fbEditor.hasFocus); await shot(ph, '17_폰-그-줄로')

@@ -2,8 +2,10 @@ import { ruleText } from '../core/repeat'
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from './store'
 import { api } from './api'
-import { Icon } from './FolderBot'
+import { FolderBot, Icon } from './FolderBot'
 import { Float, anchorOf, type Anchor } from './Float'
+import { Sheet, useSheet } from './Sheet'
+import { quickDays, threeWeeks } from '../core/phoneTodo'
 import { errText } from './errText'
 import { startFocus } from './Focus'
 import type { Say } from './Sheets'
@@ -31,6 +33,13 @@ export const whenText = (day: string, at: number | undefined, today: string): st
 
 /** 좁은 자리의 날 — «오늘» · «내일» · 이레 안은 요일 · 그 뒤는 «1/8» */
 export const dayShort = (day: string, today: string): string => (day === today ? '오늘' : day === nextDay(today) ? '내일' : day > today && day < addDays(today, 7) ? '일월화수목금토'[new Date(`${day}T12:00`).getDay()] : `${Number(day.slice(5, 7))}/${Number(day.slice(8, 10))}`)
+/** 줄에 적는 날 — «오늘» · «내일» · «어제» · 지난 날은 «12/25» · 앞날은 «1월 8일» */
+export const dayWord = (w: string, today: string): string => (w === today ? '오늘' : w === nextDay(today) ? '내일' : w === addDays(today, -1) ? '어제' : w < today ? `${Number(w.slice(5, 7))}/${Number(w.slice(8))}` : `${w.slice(0, 4) !== today.slice(0, 4) ? `${w.slice(0, 4)}년 ` : ''}${Number(w.slice(5, 7))}월 ${Number(w.slice(8))}일`)
+/** 접고 편 것처럼 작은 상태 — 기기마다 기억한다 */
+export function useKept<T extends string>(k: string, def: T): [T, (v: T) => void] {
+  const [v, set] = useState<T>(() => { try { return (localStorage.getItem(k) as T) || def } catch { return def } })
+  return [v, (x) => { set(x); try { localStorage.setItem(k, x) } catch { /* 꽉 찬 저장소 */ } }]
+}
 /** 줄 번호는 다른 손이 파일을 고치면 밀린다 — 부르기 직전에 폴더와 제목으로 지금 번호를 다시 찾는다(되돌리기는 한참 뒤에 눌린다) */
 export function fixLine(todos: DayTodo[] | undefined, b: Record<string, unknown>): Record<string, unknown> {
   if (typeof b.line !== 'number' || !todos) return b
@@ -100,12 +109,13 @@ export function Sec({ title, n, children }: { title: string; n?: number; childre
 export function useMinute(): number { const [n, set] = useState(() => minOfDay(Date.now())); useEffect(() => { const t = window.setInterval(() => set(minOfDay(Date.now())), 20_000); return () => window.clearInterval(t) }, []); return n }
 
 /** 폴더 고르기 — 이름을 쳐서 거른다. 맨 위는 Inbox */
-export function FolderPop({ at, onClose, onPick, inbox, cands, head, onStart }: { at: Anchor; onClose: () => void; onPick: (id: string, name: string) => void; inbox?: boolean; /** PO · 아직 시작 안 한 폴더도 — 찾는 말이 있을 때만 선다 */ cands?: boolean; head?: string; onStart?: (rel: string, name: string) => void }) {
-  const { s } = useStore(); const [q, setQ] = useState('')
-  const hits = useMemo<Bot[]>(() => (q.trim() ? findFolders(s.bots, q) : s.bots.filter((b) => !b.orchestrator)).slice(0, 8), [s.bots, q]), more = cands && q.trim() ? findCands(s.candidates, q).slice(0, 4) : []
-  return <Float at={at} onClose={onClose} className="menu td-fold" width={240}>
-    {head ? <div className="h">{head}</div> : null}
-    <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="폴더 찾기" aria-label="폴더 찾기" onKeyDown={(e) => { if (e.key !== 'Enter' || e.nativeEvent.isComposing) return; if (hits[0]) onPick(hits[0].id, hits[0].displayName || hits[0].name); else if (more[0]) onStart?.(more[0].rel, more[0].name) }} />
+export function FolderPop({ at, onClose, onPick, inbox, cands, head, onStart, title = '어느 폴더로 옮길까요?', orch }: { /** PT · 폰 창의 제목 */ title?: string; /** PT · 폰에서 맡길 때 — 오케스트레이터가 맨 위에 선다 */ orch?: boolean; at: Anchor; onClose: () => void; onPick: (id: string, name: string) => void; inbox?: boolean; /** PO · 아직 시작 안 한 폴더도 — 찾는 말이 있을 때만 선다 */ cands?: boolean; head?: string; onStart?: (rel: string, name: string) => void }) {
+  const { s } = useStore(), sheet = useSheet(); const [q, setQ] = useState('')
+  const hits = useMemo<Bot[]>(() => (q.trim() ? findFolders(s.bots, q) : s.bots.filter((b) => !b.orchestrator)).slice(0, sheet ? 60 : 8), [s.bots, q, sheet]), boss = sheet && orch && !q.trim() ? s.bots.find((b) => b.orchestrator) : undefined, more = cands && q.trim() ? findCands(s.candidates, q).slice(0, 4) : []
+  return <Float at={at} onClose={onClose} className="menu td-fold" width={240} sheet={title}>
+    {head && !sheet ? <div className="h">{head}</div> : null}
+    <input autoFocus={!sheet} value={q} onChange={(e) => setQ(e.target.value)} placeholder="폴더 찾기" aria-label="폴더 찾기" onKeyDown={(e) => { if (e.key !== 'Enter' || e.nativeEvent.isComposing) return; if (hits[0]) onPick(hits[0].id, hits[0].displayName || hits[0].name); else if (more[0]) onStart?.(more[0].rel, more[0].name) }} />
+    {boss ? <button data-give-orch onClick={() => onPick(boss.id, '오케스트레이터')}><FolderBot color={boss.color} size={20} mood="idle" mono /><span className="el">오케스트레이터</span></button> : null}
     {inbox && !q.trim() ? <button onClick={() => onPick(INBOX_ID, '인박스')}><Icon n="inbox" size={13} />인박스</button> : null}
     {hits.map((b) => <button key={b.id} onClick={() => onPick(b.id, b.displayName || b.name)}><Icon n="folder" size={13} /><span className="el">{b.orchestrator ? '오케스트레이터' : b.displayName || b.name}</span></button>)}
     {more.map((c) => <button key={c.rel} data-rel={c.rel} title={c.rel} onClick={() => onStart?.(c.rel, c.name)}><Icon n="fplus" size={13} /><span className="el">{c.name}</span><span className="k">시작 전</span></button>)}
@@ -114,12 +124,20 @@ export function FolderPop({ at, onClose, onPick, inbox, cands, head, onStart }: 
 }
 
 /** 날짜 고르기 — 자주 쓰는 셋과 달력 */
-export function DayPop({ at, day, cur, onClose, onPick, none = true, someday, past }: { at: Anchor; day: string; /** 지금 정해져 있는 날 */ cur?: string; onClose: () => void; onPick: (day: string | null) => void; none?: boolean | string; someday?: () => void; /** 마감은 지난 날도 적을 수 있다 */ past?: boolean }) {
+export function DayPop({ at, day, cur, onClose, onPick, none = true, someday, past, title = '날짜 고르기' }: { /** PT · 폰 창의 제목 */ title?: string; at: Anchor; day: string; /** 지금 정해져 있는 날 */ cur?: string; onClose: () => void; onPick: (day: string | null) => void; none?: boolean | string; someday?: () => void; /** 마감은 지난 날도 적을 수 있다 */ past?: boolean }) {
+  const own = <input type="date" min={past ? undefined : day} defaultValue={cur ?? ''} onChange={(e) => { if (/^20\d\d-/.test(e.target.value)) onPick(e.target.value) }} aria-label="다른 날 고르기" />
+  // PT · 폰 — 자주 고르는 넷과 세 주 달력이 한 창에. 그보다 먼 날은 맨 아래 «더 먼 날» 로
+  if (useSheet()) return <Sheet title={title} onClose={onClose} className="menu pl-dp">
+    <div className="q">{quickDays(day).map(([t, k]) => <button key={t} className={cur === k ? 'on' : ''} onClick={() => onPick(k)}><span>{t}</span><span className="k">{Number(k.slice(5, 7))}/{Number(k.slice(8))}</span></button>)}</div>
+    <div className="cal" role="group" aria-label="세 주 달력">{[...'월화수목금토일'].map((w) => <small key={w}>{w}</small>)}{threeWeeks(day).map((k, i) => <button key={k} disabled={!past && k < day} className={`${k === (cur ?? day) ? 'on' : ''} ${k < day ? 'past' : ''}`} aria-label={dueText(k)} aria-current={k === day ? 'date' : undefined} onClick={() => onPick(k)}>{i && k.endsWith('-01') ? <em>{Number(k.slice(5, 7))}월</em> : null}{Number(k.slice(8))}</button>)}</div>
+    <label className="dt"><span>{past ? '다른 날' : '더 먼 날'}</span>{own}</label>
+    {someday || none ? <div className="q">{someday ? <button className="c" onClick={someday}>언젠가</button> : null}{none ? <button className="c" onClick={() => onPick(null)}>{typeof none === 'string' ? none : '날짜 없이'}</button> : null}</div> : null}
+  </Sheet>
   return <Float at={at} onClose={onClose} className="menu pl-dp" width={220}>
     {([['오늘', day], ['내일', nextDay(day)], ['다음 주', addDays(day, 7)]] as const).map(([t, k]) => <button key={t} className={cur === k ? 'on' : ''} onClick={() => onPick(k)}><span style={{ flex: 1 }}>{t}</span><span className="k">{dueText(k)}</span></button>)}
     {someday ? <button onClick={someday}>언젠가</button> : null}
     {none ? <button onClick={() => onPick(null)}>{typeof none === 'string' ? none : '날짜 없이'}</button> : null}
-    <label className="dt"><span>다른 날</span><input type="date" min={past ? undefined : day} defaultValue={cur ?? ''} onChange={(e) => { if (/^20\d\d-/.test(e.target.value)) onPick(e.target.value) }} aria-label="다른 날 고르기" /></label>
+    <label className="dt"><span>다른 날</span>{own}</label>
   </Float>
 }
 

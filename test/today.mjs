@@ -180,19 +180,19 @@ await api('/today', { act: 'add', text: '장보기' })
 const ph = await open({ width: 390, height: 844 }, true)
 await step('폰', async () => {
   await ph.waitForSelector('.mhome', { timeout: 15000 }); const home = await until(async () => (await txt(ph, '.ncell .l')).join()); await shot(ph, '10_폰-홈')
-  await ph.tap('.ncell.t-day'); await ph.waitForSelector('.col.today.ph .td-now'); await wait(300); await shot(ph, '11_폰-오늘')
-  const v = await ph.evaluate(() => { const R = (e) => e.getBoundingClientRect(); const vis = [...document.querySelectorAll('.today button, .today .hit, .tabbar.day button')].filter((b) => b.offsetParent && !b.closest('.td-grid')); const pill = R(document.querySelector('.qpill')), tab = R(document.querySelector('.tabbar.day'))
-    return { start: !!document.querySelector('.today .btn.primary'), small: vis.filter((b) => R(b).height < 43.5).map((b) => `${b.className}:${Math.round(R(b).height)}`), blk: [...document.querySelectorAll('.td-grid .blk')].every((b) => R(b).height >= 41), over: document.documentElement.scrollWidth > innerWidth, pillOk: pill.bottom <= tab.top + 0.5, tabs: [...document.querySelectorAll('.tabbar.day .tb span:last-child')].map((x) => x.textContent), hours: document.querySelectorAll('.td-grid .hr').length } })
-  check('폰', { home, ...v, ok: /플래너/.test(home) && !/할 일/.test(home) && !v.start && !v.small.length && v.blk && !v.over && v.pillOk && v.tabs.join() === '세션,알림,플래너,루틴' && v.hours === 4 })
+  await ph.tap('.ncell.t-day'); await ph.waitForSelector('.col.today.ph .pt-now'); await wait(300); await shot(ph, '11_폰-오늘')
+  const v = await ph.evaluate(() => { const R = (e) => e.getBoundingClientRect(); const vis = [...document.querySelectorAll('.today button, .today .hit, .tabbar.day button')].filter((b) => b.offsetParent && !b.closest('.td-grid')); const pill = R(document.querySelector('.pt-add')), tab = R(document.querySelector('.tabbar.day'))
+    return { start: /집중/.test(document.querySelector('.today').textContent), small: vis.filter((b) => R(b).height < 43.5).map((b) => `${b.className}:${Math.round(R(b).height)}`), over: document.documentElement.scrollWidth > innerWidth, pillOk: pill.bottom <= tab.top + 0.5, tabs: [...document.querySelectorAll('.tabbar.day .tb span:last-child')].map((x) => x.textContent), hours: document.querySelectorAll('.pt-day .hrs > *').length } })
+  check('폰', { home, ...v, ok: /플래너/.test(home) && !/할 일/.test(home) && !v.start && !v.small.length && !v.over && v.pillOk && v.tabs.join() === '세션,알림,플래너,루틴' && v.hours >= 4 })
 })
 await step('폰 시트', async () => {
-  await ph.locator('.pl-row', { hasText: '장보기' }).locator('.b').tap(); await ph.waitForSelector('.tkd.ph .cm-content'); await wait(300)
-  await ph.tap('.tkd-c[data-k=time]'); await ph.waitForSelector('.td-slots'); await wait(200); await shot(ph, '12_폰-고른-일'); const v = await ph.evaluate(() => { const r = document.querySelector('.menu.td-pop').getBoundingClientRect(); return { bottom: Math.round(innerHeight - r.bottom), over: document.documentElement.scrollWidth > innerWidth } }); await ph.tap('.tkd.ph .nm'); await until(async () => !(await ph.$('.td-slots')))
-  await ph.tap('.tkd-c[data-k=day]'); await ph.tap('.pl-dp button:has-text("내일")'); const moved = await until(() => md('').includes(`장보기 ⏳ ${tom}`)); await ph.tap('.tkd.ph .tk-back'); const shut = await until(async () => !(await ph.$('.tkd')))
+  await ph.locator(':is(.pl-row .b, .pt-now .t)', { hasText: '장보기' }).first().tap(); await ph.waitForSelector('.tkd.ph .cm-content'); await wait(300)
+  await ph.tap('.pt-mo'); await ph.tap('.tkd-c[data-k=time]'); await ph.waitForSelector('.td-slots'); await wait(300); await shot(ph, '12_폰-고른-일'); const v = await ph.evaluate(() => { const r = document.querySelector('.menu.td-pop').getBoundingClientRect(); return { bottom: Math.round(innerHeight - r.bottom), over: document.documentElement.scrollWidth > innerWidth } }); await ph.keyboard.press('Escape'); await until(async () => !(await ph.$('.td-slots')))
+  await ph.tap('.pt-ce[data-k=day]'); await ph.tap('.pl-dp button:has-text("내일")'); const moved = await until(() => md('').includes(`장보기 ⏳ ${tom}`)); await ph.tap('.tkd.ph .tk-back'); const shut = await until(async () => !(await ph.$('.tkd')))
   check('폰 시트', { ...v, moved, shut, ok: v.bottom >= 0 && !v.over && !!moved && !!shut })
 })
 await step('폰 시간 칸', async () => {
-  await api('/today', { act: 'add', text: `전화하기 ${p2(Math.min(23, T.getHours()))}:${p2(Math.floor(T.getMinutes() / 15) * 15)}` }); await until(() => evs().some((e) => e.summary === '전화하기'), 40)
+  await api('/today', { act: 'add', text: `전화하기 ${p2(Math.min(23, T.getHours()))}:${p2(Math.floor(T.getMinutes() / 15) * 15)}` }); await until(() => evs().some((e) => e.summary === '전화하기'), 40); await ph.tap('.pl-v button:has-text("캘린더")'); await ph.waitForSelector('.tk-time .td-grid');
   await until(async () => (await ph.locator('.blk[data-kind=t]', { hasText: '전화하기' }).getAttribute('data-cal')) === 'ok', 40); await ph.locator('.blk[data-kind=t]', { hasText: '전화하기' }).locator('.bb').tap(); await ph.waitForSelector('.tkd.ph .cm-content'); await wait(300); const cover = await ph.evaluate(() => { const t = document.querySelector('.toast')?.getBoundingClientRect(); if (!t) return []; return [...document.querySelectorAll('.tkd button')].filter((b) => { const r = b.getBoundingClientRect(); return r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top }).map((b) => b.textContent || b.title) }); await shot(ph, '14_폰-칸-시트')
   await ph.tap('.tkd-c[data-k=time]'); await ph.waitForSelector('.td-slots .btn.pl-off'); const word = (await txt(ph, '.td-slots .btn.pl-off')).join(); await shot(ph, '14b_폰-시각')
   const v = await ph.evaluate(() => ({ small: [...document.querySelectorAll('.tkd.ph button, .tkd.ph a, .td-slots button')].filter((b) => b.offsetParent && b.getBoundingClientRect().height < 43.5).map((b) => b.textContent || b.title), over: document.documentElement.scrollWidth > innerWidth }))
@@ -211,20 +211,20 @@ await step('참석자 있는 일정', async () => {
   const pb = ph.locator('.blk[data-kind=t]', { hasText: '함께 회의' }); if (await pb.count()) await pb.tap(); else { await ph.locator('.blk.more').first().tap(); await ph.locator('.menu button', { hasText: '함께 회의' }).last().tap() }   // 11시대에 돌리면 옮긴 자리가 점심 약속과 겹쳐 «+N» 으로 접힌다
   await ph.waitForSelector('.tkd.ph .tkd-cal .why'); await wait(300); await shot(ph, '16_폰-구글과-다름')
   const v = await ph.evaluate(() => { const R = (x) => x.getBoundingClientRect(), s = document.querySelector('.tkd.ph'), y = s.querySelector('.why'); return { small: [...s.querySelectorAll('button, a')].filter((b) => b.offsetParent && R(b).height < 43.5).map((b) => b.textContent), over: document.documentElement.scrollWidth > innerWidth, cut: y.scrollWidth > y.clientWidth + 1 || R(y).right > R(s).right } })
-  await ph.tap('.tkd-c[data-k=time]'); const pkeep = (await txt(ph, '.td-slots .btn.pl-off')).join(); await ph.tap('.td-slots .btn.pl-off'); const off = await until(() => !/함께 회의.*at:/.test(md(''))); await wait(1500); const stay = evs()[+i].status !== 'cancelled' && evs()[+i].start.dateTime === iso(m0)
+  await ph.tap('.tkd-c[data-k=time]'); const pkeep = (await txt(ph, '.td-slots .btn.pl-off')).join(); await ph.tap('.td-slots .btn.pl-off'); const off = await until(() => !/함께 회의.*at:/.test(md(''))); await wait(1500); const stay = evs()[+i].status !== 'cancelled' && evs()[+i].start.dateTime === iso(m0); await ph.tap('.tkd.ph .tk-back'); await until(async () => !(await ph.$('.tkd')))
   check('참석자 있는 일정', { keep, pkeep, why, both, ...v, off, stay, ok: !!keep && /구글 일정은 남아요/.test(pkeep) && !!why && both && !v.small.length && !v.over && !v.cut && !!off && stay })
 })
 await step('다른 맥이 맞출 때', async () => {
   // 루틴 주인이 다른 맥이면 여기서는 구글에 아무것도 안 넣고, 어느 맥이 맞추는지 적는다
   mkdirSync(join(root, '.claude'), { recursive: true }); const f = join(root, '.claude/ops.yml'), was = existsSync(f) ? readFileSync(f, 'utf8') : null; writeFileSync(f, 'host: other-mac\n'); const n = calls().filter((x) => x[1] === 'create').length
   const m0 = Math.min(Math.floor(nowM / 15) * 15, 22 * 60); await api('/today', { act: 'add', text: `다른 맥 일 ${p2(Math.floor(m0 / 60))}:${p2(m0 % 60)}` }); await api('/today', { act: 'cal-refresh' })
-  const say = await until(async () => (await txt(mac, '.td-cal')).join().match(/시간 칸은 other-mac 에서 맞춰요/)?.[0], 60); await wait(1500); await shot(mac, '30_맥-다른-맥이-맞춤'); await ph.locator('.td-cal').scrollIntoViewIfNeeded().catch(() => {}); await shot(ph, '17_폰-다른-맥이-맞춤')
+  const say = await until(async () => (await txt(mac, '.td-cal')).join().match(/시간 칸은 other-mac 에서 맞춰요/)?.[0], 60); await wait(1500); await shot(mac, '30_맥-다른-맥이-맞춤'); await ph.tap('.pl-v button:has-text("오늘")'); const psay = /other-mac/.test((await txt(ph, '.td-cal')).join()); await shot(ph, '17_폰-다른-맥이-맞춤')
   const add = calls().filter((x) => x[1] === 'create').length - n, over = await ph.evaluate(() => document.documentElement.scrollWidth > innerWidth), chip = await mac.locator('.blk[data-kind=t]', { hasText: '다른 맥 일' }).getAttribute('data-cal')
   if (was === null) writeFileSync(f, ''); else writeFileSync(f, was)
-  check('다른 맥이 맞출 때', { say, add, over, chip, ok: !!say && add === 0 && !over && !chip })
+  check('다른 맥이 맞출 때', { say, psay, add, over, chip, ok: !!say && psay && add === 0 && !over && !chip })
 })
 await step('폰 끊김', async () => {
-  await ph.context().setOffline(true); await ph.fill('.td-qa input', '끊긴 채 적은 일'); await ph.press('.td-qa input', 'Enter')
+  await ph.tap('.pl-v button:has-text("오늘")'); await ph.context().setOffline(true); await ph.tap('.pt-add'); await ph.fill('.pt-wr input', '끊긴 채 적은 일'); await ph.press('.pt-wr input', 'Enter'); await ph.keyboard.press('Escape')
   const held = await until(async () => /적어 둔 1개/.test((await txt(ph, '.td-off')).join())); await shot(ph, '13_폰-끊김'); const none = !md('').includes('끊긴 채')
   await ph.context().setOffline(false); const sent = await until(() => md('').includes('끊긴 채 적은 일'), 60); await wait(600)
   check('폰 끊김', { held, none, sent, n: md('').split('끊긴 채 적은 일').length - 1, gone: !(await ph.$('.td-off')), ok: !!held && none && !!sent && md('').split('끊긴 채 적은 일').length === 2 })
