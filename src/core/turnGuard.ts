@@ -7,6 +7,7 @@
  * ⚠ 세션이 아니라 **턴** 단위다 — 같은 세션에서 사람이 「해」 라고 치면 그 턴은 사람 것이라 돌아간다.
  * ⚠ MCP 에서 막아도 Bash `mv` 는 못 막는다. 진짜 울타리는 권한 모드다(루틴은 승인 수준, 편지는 trust).
  */
+import { peelDocRef } from './docRef'
 export type TurnFrom = 'human' | 'bot' | 'routine' | 'peer'
 
 export const HUMAN_ONLY_TOOLS: readonly string[] = ['folder_move', 'folder_create', 'bot_retire']
@@ -32,7 +33,8 @@ export function daveSaidOf(items: readonly { kind: string; text?: string; t: num
     if (it.kind !== 'user') continue
     // 마지막 user 항목만 본다 — 그게 기기에서 온 말이 아니면(봇·API 가 넣은 말) 앞의 옛 말을 끌어오지 않는다
     const from = it.from && typeof it.from === 'object' ? (it.from as { device?: unknown }) : null
-    return from && it.text?.trim() ? { text: it.text.trim(), t: it.t, device: typeof from.device === 'string' && from.device ? from.device : '기기 모름' } : null
+    const text = peelDocRef(it.text ?? '').text.trim()   // VD · 문서에서 고른 글은 Dave 의 말이 아니다
+    return from && text ? { text, t: it.t, device: typeof from.device === 'string' && from.device ? from.device : '기기 모름' } : null
   }
   return null
 }

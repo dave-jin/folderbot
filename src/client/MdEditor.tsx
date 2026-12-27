@@ -1025,7 +1025,23 @@ export interface MdEditorProps {
   pos?: { l: number; c?: number }
   /** DW · 읽던 자리가 바뀌면 — 스크롤이 멈춘 뒤와 떠날 때 부른다 */
   onPos?: (p: { l: number; c: number }) => void
+  /** VD · 지금 보이는 줄(`at` = 위에서 30% 자리)과 고른 글 — 고른 것이 바뀌었을 때만 `sel` 이 온다(풀리면 null) */
+  onView?: (v: SeenLines) => void
 }
+/**
+ * VD · 입력칸을 누르면 브라우저가 문서의 선택 색을 지운다 — 무엇을 골라 두었는지 문서에도 남긴다(`::highlight(fb-picked)` · 칩이 서 있는 동안만 보인다).
+ * ⚠ 글자에 표시를 끼우지 않는다 — 포커스가 오가는 순간 줄의 DOM 이 바뀌면 끌어 고르던 것이 끊긴다. 못 쓰는 브라우저에서는 색만 안 남는다.
+ */
+const PICKED = 'fb-picked'
+type Marks = { set: (k: string, h: unknown) => void; delete: (k: string) => void }
+const marks = (): Marks | undefined => (typeof CSS === 'undefined' ? undefined : (CSS as unknown as { highlights?: Marks }).highlights)
+function paintPicked(v: EditorView): void {
+  const m = marks(), H = (window as unknown as { Highlight?: new (r: globalThis.Range) => unknown }).Highlight; if (!m || !H) return
+  const s = v.state.selection.main, a = Math.max(s.from, v.viewport.from), b = Math.min(s.to, v.viewport.to)
+  if (v.hasFocus || a >= b) { m.delete(PICKED); return }
+  try { const r = document.createRange(), x = v.domAtPos(a), y = v.domAtPos(b); r.setStart(x.node, x.offset); r.setEnd(y.node, y.offset); m.set(PICKED, new H(r)) } catch { m.delete(PICKED) }
+}
+export interface SeenLines { from: number; at: number; to: number; sel?: { text: string; from: number; to: number } | null }
 
 /**
  * DW · **지금 맨 위에 보이는 글의 자리** — 줄 번호 + 그 줄 안 글자.
@@ -1055,7 +1071,7 @@ function scrollToPos(v: EditorView, p: { l: number; c?: number }): void {
  */
 function eolOf(s: string): '\r\n' | '\n' { return /\r\n/.test(s) && !/(^|[^\r])\n/.test(s) ? '\r\n' : '\n' }
 
-export default function MdEditor({ value, onCommit, onChange, readOnly, onOpen, look, cite, hint, todo, onTodo, rawUrl, files, onPasteImage, onFiles, onReady, pos, onPos, bar }: MdEditorProps) {
+export default function MdEditor({ value, onCommit, onChange, readOnly, onOpen, look, cite, hint, todo, onTodo, rawUrl, files, onPasteImage, onFiles, onReady, pos, onPos, onView, bar }: MdEditorProps) {
   const onTodoRef = useRef(onTodo); onTodoRef.current = onTodo
   const [typing, setTyping] = useState(false); const barRef = useRef(bar); barRef.current = bar; const pic = useRef<HTMLInputElement>(null)
   const env = useRef<MdEnv>({}); Object.assign(env.current, { onOpen, look, rawUrl, cite, files, paste: onPasteImage, grab: onFiles })
@@ -1066,6 +1082,7 @@ export default function MdEditor({ value, onCommit, onChange, readOnly, onOpen, 
   const commitRef = useRef(onCommit); commitRef.current = onCommit
   const changeRef = useRef(onChange); changeRef.current = onChange
   const posRef = useRef(onPos); posRef.current = onPos
+  const seenRef = useRef(onView); seenRef.current = onView
   const pos0 = useRef(pos)
   /** DW · 기억한 자리로 옮기기를 끝냈나 — 끝나기 전의 «맨 위» 를 자리로 남기면 기억이 지워진다 */
   const placed = useRef(false)
@@ -1088,6 +1105,20 @@ export default function MdEditor({ value, onCommit, onChange, readOnly, onOpen, 
     /** UN · 새로 친 할 일에 번호를 단다. 한글을 조합하는 중에는 글을 안 건드리고 다음 저장으로 미룬다 */
     const stampNew = () => { const v = viewRef.current; if (!v || v.composing) return; const t = number(v.state); if (t) v.dispatch(t) }
     const flush = () => { if (!pending) return; stampNew(); emit() }
+    /** VD · 보이는 줄과 고른 글을 문서 칸에 알린다 — 프레임에 한 번. 처음 뜰 때의 빈 선택은 알리지 않는다(폰에서 고른 글로 넘어갔다 돌아온 문서가 스스로 풀리지 않게) */
+    let seeRaf = 0; let picked = false
+    const seen = (v: EditorView, sel = false) => {
+      picked ||= sel
+      if (seeRaf || !seenRef.current) return
+      seeRaf = requestAnimationFrame(() => {
+        seeRaf = 0; const sc = v.scrollDOM, h = sc.clientHeight
+        if (!v.dom.isConnected || h < 10) return
+        const y0 = sc.getBoundingClientRect().top - v.documentTop, d = v.state.doc, n = (y: number) => d.lineAt(v.lineBlockAtHeight(Math.max(0, y)).from).number
+        const s = v.state.selection.main, was = picked; picked = false
+        paintPicked(v)
+        seenRef.current?.({ from: n(y0 + 1), at: n(y0 + h * 0.3), to: n(y0 + h - 1), ...(was ? { sel: s.empty ? null : { text: d.sliceString(s.from, s.to), from: d.lineAt(s.from).number, to: d.lineAt(Math.max(s.from, s.to - 1)).number } } : {}) })
+      })
+    }
     const ext: Extension[] = [
       mdEnv.of(env.current),
       /**
@@ -1125,6 +1156,7 @@ export default function MdEditor({ value, onCommit, onChange, readOnly, onOpen, 
       hitField, EditorView.scrollMargins.of(() => (barRef.current ? { bottom: 64 } : null)),   // 글 도구에 안 가리게
       EditorView.updateListener.of((u) => {
         if (u.focusChanged) setTyping(u.view.hasFocus)
+        if (u.selectionSet || u.docChanged || u.geometryChanged || u.viewportChanged || u.focusChanged) seen(u.view, u.selectionSet || u.docChanged)
         if (!u.docChanged) return
         if (!u.transactions.some((tr) => tr.docChanged && tr.annotation(Transaction.userEvent) !== undefined)) return
         const text = u.state.doc.toString()
@@ -1193,6 +1225,7 @@ export default function MdEditor({ value, onCommit, onChange, readOnly, onOpen, 
       raf = requestAnimationFrame(() => { raf = 0; if (!view.dom.isConnected) return; last = topOf(view); window.clearTimeout(posT); posT = window.setTimeout(send, 250) })
     }
     view.scrollDOM.addEventListener('scroll', onScroll, { passive: true })
+    const onSeen = () => seen(view); view.scrollDOM.addEventListener('scroll', onSeen, { passive: true }); seen(view)
     const place = () => {
       if (placed.current || view.scrollDOM.clientHeight < 10) return
       placed.current = true
@@ -1218,7 +1251,7 @@ export default function MdEditor({ value, onCommit, onChange, readOnly, onOpen, 
       window.clearTimeout(timer)
       const text = view.state.doc.toString()
       if (pending) commitRef.current(eol.current === '\r\n' ? text.replace(/\n/g, '\r\n') : text)
-      cancelAnimationFrame(raf); ro?.disconnect(); view.scrollDOM.removeEventListener('scroll', onScroll); send()
+      marks()?.delete(PICKED); cancelAnimationFrame(raf); cancelAnimationFrame(seeRaf); ro?.disconnect(); view.scrollDOM.removeEventListener('scroll', onScroll); view.scrollDOM.removeEventListener('scroll', onSeen); send()
       view.destroy(); viewRef.current = null
     }
   }, [readOnly])

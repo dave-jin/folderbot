@@ -1,6 +1,7 @@
 import { ymd } from './due'
 import { codeLines } from './fence'
 import { okRule, rollOf } from './repeat'
+import { peelDocRef } from './docRef'
 import type { ChatItem, TodoItem } from './types'
 
 const LINE = /^(\s*)- \[( |x|X)\] (.*)$/
@@ -87,7 +88,7 @@ export function splitMeta(body: string): { text: string; meta: LineMeta } {
  */
 export const asksTodo = (text: string): boolean => /(할\s?일|todo(?:\.md)?|투두|체크\s?리스트|태스크|task)[^\n.?!]{0,14}?(적|넣|추가|등록|남기|남겨|써|쓰|만들|올려|옮겨|정리|고쳐|바꿔|지워|빼|완료|체크)/i.test(text)
 /** 그 세션에서 사람이 마지막으로 한 말 — 다른 봇·루틴이 넣은 말(`from` 없는 사람 줄도 사람 말이다)은 턴 주인(`turnFrom`)으로 거른다 */
-export const lastHumanText = (items: readonly ChatItem[]): string => { for (let i = items.length - 1; i >= 0; i--) { const it = items[i]; if (it.kind === 'user') return it.text } return '' }
+export const lastHumanText = (items: readonly ChatItem[]): string => { for (let i = items.length - 1; i >= 0; i--) { const it = items[i]; if (it.kind === 'user') return peelDocRef(it.text).text } return '' }   // VD · 고른 문서 글은 사람 말이 아니다
 /** CK-3 · 7일 지난 제안 — 제안 칸이 또 하나의 받은편지함이 되지 않게 접는다(기획안 §12). 날짜 없는 옛 제안은 접지 않는다 */
 export const PROPOSAL_STALE_DAYS = 7
 export function staleProposal(t: { proposed?: boolean; proposedAt?: string }, today = new Date()): boolean {

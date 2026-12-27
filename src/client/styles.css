@@ -2471,6 +2471,17 @@ code.code-path.root { text-decoration:underline dashed color-mix(in srgb, var(--
 .composer .oref { display:flex; align-items:center; gap:6px; min-width:0; min-height:26px; padding:2px 4px 2px 8px; border:1px solid var(--wait); border-radius:6px; font-size:12px; color:var(--t2) }
 .composer .oref b { flex:none; color:var(--w); font-weight:600; white-space:nowrap } .composer .oref span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .composer .oref .x { flex:none; width:22px; height:22px; display:inline-flex; align-items:center; justify-content:center; border-radius:4px; color:var(--t3) } .composer .oref .x:hover { color:var(--w); background:var(--sel) }
+/* ═══ VD · 보고 있는 문서 (2026-12-27 카드 «저절로 따라온다») ═══ 입력칸 위 한 줄. 문서는 테두리 없이 조용히, 고른 글은 바탕을 깔아 «이 글이 간다» 가 보이게 */
+.composer .cref { display:flex; align-items:center; gap:6px; min-width:0; min-height:26px; padding:0 2px 0 4px; border-radius:6px; font-size:12px; color:var(--t2) } .composer .cref.sel { background:var(--sel); padding-left:8px }
+.composer .cref .ico { flex:none } .composer .cref b { flex:0 1 auto; min-width:60px; color:var(--w); font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap } .composer .cref span { flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.composer .cref .x { flex:none; width:22px; height:22px; display:inline-flex; align-items:center; justify-content:center; border-radius:4px; color:var(--t3) } .composer .cref .x:hover { color:var(--w); background:var(--hover) }
+.col.doc.picked *::highlight(fb-picked) { background-color:color-mix(in srgb, var(--wait) 26%, transparent) }
+.cited { display:flex; flex-direction:column; align-items:flex-end; gap:4px; max-width:100%; min-width:0; font-size:12px; color:var(--t3) }
+.cited blockquote { margin:0; padding-left:10px; border-left:2px solid var(--line2); max-width:100%; color:var(--t2); white-space:pre-line; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden }
+.cited button { display:inline-flex; align-items:center; gap:6px; max-width:100%; min-width:0; color:var(--t3) } .cited button:hover { color:var(--w) } .cited button .ico { flex:none } .cited button span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.app.phone .cited, .app.phone .cited button { font-size:14px } .app.phone .cited button { min-height:32px }
+.app.phone .composer.ph:has(.cref) { grid-template-areas:"ref ref ref" "chips chips chips" "left text right" } .app.phone .composer.ph.multi:has(.cref) { grid-template-areas:"ref ref ref" "chips chips chips" "text text text" "left gap right" }
+.app.phone .composer.ph .cref { grid-area:ref; min-height:34px; font-size:14px } .app.phone .composer.ph .cref .x { width:34px; height:34px }
 /* 폰 — 덩이는 늘 한 줄기 · 단추는 손가락 크기 */
 .app.phone .dbody.ovp { padding:14px 14px 24px } .app.phone .ovp-t { font-size:17px } .app.phone .ovp-goal { font-size:14px } .app.phone .ovp-made { font-size:12px } .app.phone .ovp-made .btn.sm { height:32px; font-size:14px; padding:0 12px }
 .app.phone .ovp-grid { grid-template-columns:1fr } .app.phone .ovc { padding:12px 14px } .app.phone .ovc-h b { font-size:14px } .app.phone .ovc-h small { font-size:12px } .app.phone .ovc-h .ovc-ask { height:32px; font-size:14px; padding:0 14px }

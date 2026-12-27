@@ -10,6 +10,10 @@ import { copyImageWhy } from './clip'
 /** ⚠ 지연 로드 — CodeMirror 와 마크다운 파서는 문서를 열 때만 받는다 (번들 계약) */
 import { takeJump, useJump, type EditorApi } from './jump'
 import { askExists } from './existsCache'
+import { sectionAt } from '../core/docRef'
+import { absKey } from './Cite'
+import { leaveView, pickText, pickedText, seeLines, showView, talkAbout, touchDoc, usePicked, viewKey, type DocSel } from './docView'
+import type { SeenLines } from './MdEditor'
 import type { CiteApi, CiteItem } from './mdFormat'
 import { DocTitle } from './DocTitle'
 import { WhenMenu } from './DocTodos'
@@ -106,7 +110,7 @@ type DocId = { botId: string; rel: string }
 const keyOf = (id: DocId) => `${id.botId}\u0000${id.rel}`
 
 /** 문서 열 — 헤더(탭) · 툴바(폴더/파일 · 위치 · ⋯) · 본문. 편집은 자동 저장, 봇이 고치면 한 줄 배너 */
-export function DocPane({ fresh, onFresh, onNew, bot, docs, filesTick, onHide, wide, onWide, onAttach, say, phone, onBack, ov }: { /** UN · 방금 만든 문서 — 위에 제목 칸이 선다(제목 = 파일 이름) */ fresh?: string | null; onFresh?: (rel: string | null) => void; /** 새 문서 (⌘E) */ onNew?: () => void; bot: Bot; docs: DocsApi; filesTick?: number; /** 폴더 개요 한 장(가짜 경로 `OVERVIEW_REL`)이 쓰는 길 — 없으면 한 장을 못 연다 */ ov?: { tick: string; askOn: string; onAsk: (r: AskRef) => void; onSay: (t: string) => void; go: (b: string, sid?: string) => void }; onHide: () => void; wide: boolean; onWide: () => void; onAttach: (rel: string) => void; say: (m: string) => void; phone?: boolean; onBack?: () => void }) {
+export function DocPane({ fresh, onFresh, onNew, bot, docs, filesTick, onHide, wide, onWide, onAttach, onTalk, say, phone, onBack, ov }: { /** VD · 폰 «이 문서로 말하기» — 채팅으로 */ onTalk?: () => void; /** UN · 방금 만든 문서 — 위에 제목 칸이 선다(제목 = 파일 이름) */ fresh?: string | null; onFresh?: (rel: string | null) => void; /** 새 문서 (⌘E) */ onNew?: () => void; bot: Bot; docs: DocsApi; filesTick?: number; /** 폴더 개요 한 장(가짜 경로 `OVERVIEW_REL`)이 쓰는 길 — 없으면 한 장을 못 연다 */ ov?: { tick: string; askOn: string; onAsk: (r: AskRef) => void; onSay: (t: string) => void; go: (b: string, sid?: string) => void }; onHide: () => void; wide: boolean; onWide: () => void; onAttach: (rel: string) => void; say: (m: string) => void; phone?: boolean; onBack?: () => void }) {
   const { s: { device, hostName, root }, refresh } = useStore(); const main = device.main   // 원격이면 «이 기기에서» 연다(localOpen.openOnThisDevice) — E
   const [lcfg] = useLocalSettings()
   /**
@@ -405,6 +409,39 @@ export function DocPane({ fresh, onFresh, onNew, bot, docs, filesTick, onHide, w
   const editKey = `${bot.id}\u0000${rel ?? ''}`
   const ro = (outside && !rootOut) || (rootOut && !rootEdit[editKey])
   const vaultRel = rel ? vaultRelOf(bot.rel, rel) : ''
+  /**
+   * VD · **보고 있는 문서를 입력칸에 알린다** (`docView.ts`). 마크다운은 편집기가 보이는 줄과 고른 글을 주고, 원문·읽기 전용 글은 브라우저의 선택을 읽는다.
+   * ⚠ 열지 않는 파일(`locked`)과 못 연 파일은 알리지 않는다. PDF·html 은 격리된 틀이라 이름만 간다.
+   */
+  const docAbs = !rel ? '' : rootAbs ?? (outside ? `${root}/${vaultRel}` : `${bot.abs}/${rel}`)
+  const vkey = rel && !ovw && !err && doc?.kind !== 'locked' ? viewKey(bot.id, rel) : ''
+  useEffect(() => { if (!vkey) return; showView({ key: vkey, botId: bot.id, rel: rel!, abs: docAbs, name }); return () => leaveView(vkey) }, [vkey, docAbs])   // eslint-disable-line react-hooks/exhaustive-deps
+  const touched = () => { if (vkey) touchDoc(vkey) }
+  const lastSeen = useRef<{ key: string; v: SeenLines } | null>(null)
+  const onSeen = (v: SeenLines) => {
+    lastSeen.current = { key: vkey, v }
+    seeLines(vkey, { from: v.from, to: v.to, sec: sectionAt(heads, v.at) })
+    if (v.sel !== undefined) pickText(vkey, v.sel && { ...v.sel, sec: sectionAt(heads, v.sel.from) })
+  }
+  useEffect(() => { const l = lastSeen.current; if (l && l.key === vkey) onSeen({ ...l.v, sel: undefined }) }, [heads, vkey])   // eslint-disable-line react-hooks/exhaustive-deps
+  const colRef = useRef<HTMLDivElement | null>(null)
+  const plain = doc?.kind === 'text' && (!isMd || !!doc.truncated || ro)
+  useEffect(() => {
+    if (!vkey || !plain) return
+    const nth = (t: string, i: number) => t.slice(0, i).split('\n').length
+    const on = () => {
+      const box = colRef.current?.querySelector('.dbody'); if (!box) return
+      const a = document.activeElement
+      if (a instanceof HTMLTextAreaElement && box.contains(a)) { const { selectionStart: b, selectionEnd: e, value: t } = a; pickText(vkey, b === e ? null : { text: t.slice(b, e), from: nth(t, b), to: nth(t, e - 1) }); return }
+      const s = document.getSelection(); if (!s?.anchorNode || !s.rangeCount || !box.contains(s.anchorNode)) return   // 문서 밖(입력칸)을 누른 것 — 고른 글을 풀지 않는다
+      const r = s.getRangeAt(0), raw1 = r.startContainer === r.endContainer && r.startContainer.parentElement?.matches('pre.raw') ? r.startContainer.textContent ?? '' : ''
+      pickText(vkey, s.isCollapsed ? null : { text: s.toString(), ...(raw1 ? { from: nth(raw1, r.startOffset), to: nth(raw1, r.endOffset - 1) } : {}) })
+    }
+    document.addEventListener('selectionchange', on)
+    return () => document.removeEventListener('selectionchange', on)
+  }, [vkey, plain])
+  const hasPick = usePicked(vkey), grabbed = useRef<DocSel | undefined>(undefined)
+  useJump(docAbs ? absKey(docAbs) : '', edApi)
   const dir = rootAbs ? tildePath(rootAbs.slice(0, rootAbs.lastIndexOf('/')) || '/', home) : dir0
   const copyRootPath = () => { if (rootAbs) void copyText(rootAbs).then((ok) => say(ok ? '경로를 복사했어요' : '복사를 못 했어요')) }
   /**
@@ -452,7 +489,7 @@ export function DocPane({ fresh, onFresh, onNew, bot, docs, filesTick, onHide, w
     void copyFiles(bot, [rel], { main, hostName, phone: !!phone, say })
   }
   const copyTitle = doc?.kind === 'text' ? '내용 복사' : doc?.kind === 'image' ? '그림 복사' : phone ? '공유…' : '파일 복사 — 카톡·Finder 에 ⌘V'
-  return <div className="col doc" style={{ flex: wide ? 3 : 1.15 }}>
+  return <div className={`col doc${hasPick ? ' picked' : ''}`} ref={colRef} style={{ flex: wide ? 3 : 1.15 }} onWheelCapture={touched} onPointerDownCapture={touched} onKeyDownCapture={touched}>
     {when ? <WhenMenu at={when.at} meta={when.meta} onClose={() => setWhen(null)} onSet={(m) => { setWhen((w) => (w ? { ...w, meta: { ...w.meta, ...m } } : w)); edApi.current?.setLine(when.line, (t) => setMetaLine(t, 0, m)) }} onDrop={todoOf === 'doc' ? () => edApi.current?.setLine(when.line, unmark) : undefined} /> : null}
     <div className="hdr" style={phone ? undefined : { paddingLeft: 10 }}>
       {/* AG · **좌상단은 네 화면이 같다** (2026-09-24 Dave: «왼쪽 위 폴더봇으로 가는 버튼이 문서와 다르다 · 통일») */}
@@ -530,7 +567,7 @@ export function DocPane({ fresh, onFresh, onNew, bot, docs, filesTick, onHide, w
                   (되돌리기 기록이 문서를 넘나드는 것도 함께 막는다). BF · 종전 `key={rel}` 은 봇만 바꾸면(같은 state.md)
                   편집기가 그대로 남아 옛 봇의 글을 새 봇의 파일에 냈다. 저장 주소도 화면이 아니라 이 문서(`doc`)에서 온다. */}
               <MdEditor key={keyOf(doc)} value={doc.text ?? ''} onChange={(v) => { setDraft(v); dirtyRef.current = true }} onCommit={(t) => void saveTo({ botId: doc.botId, rel: doc.rel }, t)} onOpen={(target) => void openCite(target)} look={lookCite} cite={citeApi} hint="바로 쓰세요. [] 는 할 일, @ 는 다른 문서예요" todo={todoOf} onTodo={(line, meta, el) => setWhen({ line, meta, at: anchorOf(el, { gap: 4, right: true }) })} rawUrl={(p) => (/^(https?:|data:)/.test(p) ? p : `${raw(p.replace(/^\.\//, ''))}&from=${encodeURIComponent(doc.rel)}`)} bar={phone}
-                files={wikiFiles} onPasteImage={pasteImage} onReady={(a) => { edApi.current = a; takeJump(keyOf(doc), a); if (bodyFocus && bodyFocus === doc.rel) { setBodyFocus(''); requestAnimationFrame(() => a.goToLine(1)) } }} pos={linePos} onPos={(p) => writePos(keyOf(doc), p)} />
+                files={wikiFiles} onPasteImage={pasteImage} onReady={(a) => { edApi.current = a; takeJump(keyOf(doc), a); takeJump(absKey(docAbs), a); if (bodyFocus && bodyFocus === doc.rel) { setBodyFocus(''); requestAnimationFrame(() => a.goToLine(1)) } }} pos={linePos} onPos={(p) => writePos(keyOf(doc), p)} onView={onSeen} />
             </Suspense>
           </div>
         : doc.truncated || ro
@@ -555,6 +592,6 @@ export function DocPane({ fresh, onFresh, onNew, bot, docs, filesTick, onHide, w
       : doc.kind === 'video' ? <div className="dbody mediabody"><video key={raw(rel)} className="dvideo" src={raw(rel)} controls playsInline preload="metadata" /></div>
       : doc.kind === 'audio' ? <div className="dbody mediabody"><div className="daudio"><span className="nm">{name}</span><audio key={raw(rel)} src={raw(rel)} controls preload="metadata" /></div></div>
       : <div className="empty nopv">미리보기 없음 · {name} · {doc.size} bytes<button className="btn primary" onClick={openHere}>외부에서 열기 ↗</button><a href={raw(rel)} target="_blank" rel="noreferrer" className="btn">새 창에서 열기</a></div>}
-    {phone && rel && !ovw ? <div className="dfoot">{sibs.length > 1 ? <><button className="rb" title="이전 문서" onClick={() => docs.replace(sibs[(idx - 1 + sibs.length) % sibs.length])}><Icon n="up" size={18} /></button><span className="pos">{idx + 1} / {sibs.length}</span><button className="rb" title="다음 문서" onClick={() => docs.replace(sibs[(idx + 1) % sibs.length])}><Icon n="chevd" size={18} /></button></> : null}<button className="talk" onClick={() => onAttach(rel)}>봇에게 이 문서로 말하기</button></div> : null}
+    {phone && rel && !ovw ? <div className="dfoot">{sibs.length > 1 ? <><button className="rb" title="이전 문서" onClick={() => docs.replace(sibs[(idx - 1 + sibs.length) % sibs.length])}><Icon n="up" size={18} /></button><span className="pos">{idx + 1} / {sibs.length}</span><button className="rb" title="다음 문서" onClick={() => docs.replace(sibs[(idx + 1) % sibs.length])}><Icon n="chevd" size={18} /></button></> : null}<button className="talk" onPointerDown={() => { grabbed.current = pickedText(vkey) }} onClick={() => { if (!onTalk || doc?.kind === 'image') { onAttach(rel); return } talkAbout(vkey, pickedText(vkey) ?? grabbed.current); onTalk() }}>{hasPick ? '고른 글로 말하기' : '이 문서로 말하기'}</button></div> : null}
   </div>
 }
