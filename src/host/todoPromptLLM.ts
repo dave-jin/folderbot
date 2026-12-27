@@ -8,6 +8,6 @@ import { oneShot } from './oneShot'
 const TIMEOUT = 30_000
 export async function llmTodoPrompt(t: Parameters<typeof todoPromptAsk>[0], bin?: string): Promise<string | null> {
   if (process.env.FOLDERBOT_TODO_PROMPT_LLM === '0') return null
-  const r = await oneShot(todoPromptAsk(t), { model: 'haiku', system: 'You turn a to-do item into a short Korean instruction for a coding/office agent. Reply with the instruction only.', timeoutMs: TIMEOUT, bin, dir: 'folderbot-todo-prompt' })
+  const r = await oneShot(todoPromptAsk(t), { model: 'haiku', system: 'You turn a to-do item into a short Korean instruction for a coding/office agent. Reply only with the instruction inside <지시문></지시문>.', timeoutMs: TIMEOUT, bin, dir: 'folderbot-todo-prompt' })
   return r.ok ? cleanTodoPrompt(r.out) || null : null
 }

@@ -10,27 +10,26 @@ import type { SessionInfo } from './types'
  * - 상태는 저장하지 않는다. 세션 상태에서 그때그때 셈하므로 두 값이 어긋날 일이 없다.
  * - 세션이 끝나도 할 일은 저절로 끝나지 않는다 — 봇이 한 차례 답했다는 것과 일이 끝났다는 것은 다르다.
  */
-export type TaskState = 'wait' | 'run' | 'err' | 'done' | 'idle'
-export const STATE_LABEL: Record<TaskState, string> = { wait: '내 답 기다림', run: '일하는 중', err: '문제 있어요', done: '끝났어요', idle: '쉼' }
+export type TaskState = 'wait' | 'run' | 'draft' | 'err' | 'done' | 'idle'
+export const STATE_LABEL: Record<TaskState, string> = { wait: '내 답 기다림', run: '일하는 중', draft: '보내기 전', err: '문제 있어요', done: '끝났어요', idle: '쉼' }
 /** 급한 차례 — 할 일 하나에 세션이 여럿이면 앞의 것이 줄에 선다 */
-const RANK: Record<TaskState, number> = { wait: 0, run: 1, err: 2, done: 3, idle: 4 }
-type S = Pick<SessionInfo, 'state' | 'pending' | 'bg' | 'stopped' | 'lastReplyAt' | 'readAt' | 'createdAt' | 'task' | 'cliSessionId' | 'queue' | 'held'>
-/** 넘긴 뒤 시킬 말을 만드는 동안 — 세션은 있는데 아직 한 마디도 안 갔다. 그 틈에 «쉼» 이라고 하지 않는다 */
-const STARTING_MS = 60_000
+const RANK: Record<TaskState, number> = { wait: 0, run: 1, draft: 2, err: 3, done: 4, idle: 5 }
+type S = Pick<SessionInfo, 'state' | 'pending' | 'bg' | 'stopped' | 'lastReplyAt' | 'readAt' | 'queue' | 'held' | 'unsent'>
 
-export function stateOf(s: S, now = Date.now()): TaskState {
+export function stateOf(s: S): TaskState {
   if (s.state === 'awaiting_input' || s.pending?.length) return 'wait'
   if (s.state === 'running' || (s.bg ?? 0) > 0 || (s.queue?.length && !s.held)) return 'run'
   if (s.state === 'error' || s.stopped) return 'err'
+  if (s.unsent) return 'draft'   // GD · 넘긴 뒤 사람이 보내기 전 — 봇은 아직 시작하지 않았다
   if (sessionUnread(s.lastReplyAt, s.readAt)) return 'done'
-  if (s.task && !s.lastReplyAt && !s.cliSessionId && now - s.createdAt < STARTING_MS) return 'run'
   return 'idle'
 }
 /** 상태 옆의 한 줄 — 지금 무엇을 하나 */
-export function nowLine(s: SessionInfo, now = Date.now()): string {
-  switch (stateOf(s, now)) {
+export function nowLine(s: SessionInfo): string {
+  switch (stateOf(s)) {
     case 'wait': { const p = s.pending?.[0]; return !p ? '답을 기다려요' : p.ask ? askText(p.input) || '물어볼 것이 있어요' : `허락해 주세요 · ${p.displayName || p.toolName}` }
     case 'run': return s.activity || (s.state === 'running' ? '생각하는 중' : (s.bg ?? 0) > 0 ? '뒤에서 도는 일을 기다려요' : '시작하는 중')
+    case 'draft': return s.unsent === 'fill' ? '시킬 말을 쓰는 중' : '읽고 보내면 시작해요'
     case 'err': return s.state === 'error' ? (s.lastError ?? '오류로 멈췄어요').split('\n').pop()!.slice(0, 120) : '사람이 멈췄어요'
     case 'done': return s.replySum?.lines[0] ?? '답이 왔어요'
     default: return ''
@@ -39,31 +38,32 @@ export function nowLine(s: SessionInfo, now = Date.now()): string {
 function askText(input: Record<string, unknown>): string {
   const q = (input.questions as { question?: unknown }[] | undefined)?.[0]?.question; return typeof q === 'string' ? q.replace(/\s+/g, ' ').trim().slice(0, 120) : ''
 }
-const byRank = (now: number) => (a: SessionInfo, b: SessionInfo) => RANK[stateOf(a, now)] - RANK[stateOf(b, now)] || b.lastActivity - a.lastActivity
+const byRank = (a: SessionInfo, b: SessionInfo) => RANK[stateOf(a)] - RANK[stateOf(b)] || b.lastActivity - a.lastActivity
 /** 할 일 번호 → 그 세션들. 급한 것이 앞이다 */
-export function taskSessions(all: Iterable<SessionInfo>, now = Date.now()): Map<string, SessionInfo[]> {
+export function taskSessions(all: Iterable<SessionInfo>): Map<string, SessionInfo[]> {
   const m = new Map<string, SessionInfo[]>(); for (const s of all) if (s.task) m.set(s.task, [...(m.get(s.task) ?? []), s])
-  for (const l of m.values()) l.sort(byRank(now)); return m
+  for (const l of m.values()) l.sort(byRank); return m
 }
-/** 새로 또 넘기지 않고 이미 도는 것을 돌려줄까 */
-export const live = (s: S, now = Date.now()): boolean => { const v = stateOf(s, now); return v === 'wait' || v === 'run' }
+/** 지금 도는 것인가 — 보내기 전 세션은 아니다 */
+export const live = (s: S): boolean => { const v = stateOf(s); return v === 'wait' || v === 'run' }
 
 /**
- * 세션 보기의 묶음 — 내 답 기다림 · 일하는 중 · 끝나서 확인할 것 · 쉬는 중(이레 안) · 더 오래된 것 · 자동으로 도는 것.
+ * 세션 보기의 묶음 — 내 답 기다림 · 일하는 중 · 보내기 전 · 끝나서 확인할 것 · 쉬는 중(이레 안) · 더 오래된 것 · 자동으로 도는 것.
  * 루틴과 봇끼리의 말은 «자동» 한 줄로 접지만, 답을 기다리는 것은 무엇이든 맨 위에 선다. 오케스트레이터와 나눈 대화는
  * 옆 칸이 그 자리라 여기 안 선다 — 기다리거나 할 일에 이어진 것만 선다.
  */
-export interface SessGroups { wait: SessionInfo[]; run: SessionInfo[]; check: SessionInfo[]; rest: SessionInfo[]; old: SessionInfo[]; auto: SessionInfo[] }
+export interface SessGroups { wait: SessionInfo[]; run: SessionInfo[]; draft: SessionInfo[]; check: SessionInfo[]; rest: SessionInfo[]; old: SessionInfo[]; auto: SessionInfo[] }
 export const REST_MS = 7 * 24 * 3600_000
 export function sessGroups(all: Iterable<SessionInfo>, orchId: string, now = Date.now(), hit: (s: SessionInfo) => boolean = () => true): SessGroups {
-  const g: SessGroups = { wait: [], run: [], check: [], rest: [], old: [], auto: [] }
+  const g: SessGroups = { wait: [], run: [], draft: [], check: [], rest: [], old: [], auto: [] }
   for (const s of [...all].sort((a, b) => b.lastActivity - a.lastActivity)) {
     if (!hit(s)) continue
-    const v = stateOf(s, now)
+    const v = stateOf(s)
     if (v === 'wait') g.wait.push(s)
     else if (sessArea(s) === 'auto') g.auto.push(s)
     else if (s.botId === orchId && !s.task) continue
     else if (v === 'run') g.run.push(s)
+    else if (v === 'draft') g.draft.push(s)
     else if (v === 'done' || (v === 'err' && now - s.lastActivity < REST_MS)) g.check.push(s)
     else if (now - s.lastActivity < REST_MS) g.rest.push(s)
     else g.old.push(s)

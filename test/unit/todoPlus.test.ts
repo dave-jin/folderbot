@@ -75,6 +75,16 @@ describe('Haiku 프롬프트', () => {
     const q = todoPromptAsk({ title: '견적서 보내기', desc: '모레까지', folder: '사업' })
     expect(q).toContain(TODO_PROMPT_TAG); expect(q).toContain('견적서 보내기')
   })
+  it('GD · 첫 행동 · 마감 · 링크 · 첨부를 재료로 주고, 어림 시간은 뺀다', () => {
+    const q = todoPromptAsk({ title: '저장처', desc: '받은자료 칸에 저장한다 — 약 90분 · 첫 행동: 경로 보기', first: '경로 보기', due: '2026-12-30', links: [{ url: 'https://a.kr/x', title: '참고' }], files: ['표.xlsx'] })
+    expect(q).not.toContain('90분'); for (const x of ['받은자료 칸에 저장한다', '[첫 행동] 경로 보기', '[마감] 2026-12-30', '참고 https://a.kr/x', '표.xlsx']) expect(q).toContain(x)
+    expect(todoPromptAsk({ title: 'x', desc: '약 30분 거리의 회의실 찾기' })).toContain('약 30분 거리의')
+  })
+  it('GD · 태그 밖의 군말은 버린다 — 실제 Haiku 가 이렇게 답했다', () => {
+    expect(cleanTodoPrompt('지시문만 씁니다. 할 일의 뜻은 …이므로 그대로 살립니다.\n\n<지시문>\n자료를 먼저 읽어 줘.\n</지시문>\n끝.')).toBe('자료를 먼저 읽어 줘.')
+    expect(cleanTodoPrompt('<지시문>자료를 읽어 줘.')).toBe('자료를 읽어 줘.'); expect(cleanTodoPrompt('<지시문></지시문>')).toBe('')
+    expect(cleanTodoPrompt('«강의안»을 읽어 줘. 끝나면 «표»')).toBe('«강의안»을 읽어 줘. 끝나면 «표»'); expect(cleanTodoPrompt('“읽어 줘.”')).toBe('읽어 줘.')
+  })
   it('머리말·따옴표·코드블록을 걷는다', () => {
     expect(cleanTodoPrompt('지시문: 견적서를 써 줘.')).toBe('견적서를 써 줘.')
     expect(cleanTodoPrompt('```\n프롬프트:\n「견적서를 써 줘」\n```')).toBe('견적서를 써 줘')

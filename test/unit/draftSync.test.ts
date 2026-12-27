@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { cleanDraft, draftSid, isEmptyDraft, pickStart, sameDraft, shouldAdopt } from '../../src/core/draft'
+import { cleanDraft, draftSid, fitDraft, isEmptyDraft, pickStart, sameDraft, shouldAdopt } from '../../src/core/draft'
 import { dropboxWebUrl, isExternalLink, safariUrl } from '../../src/core/openLink'
+
+describe('GD · 초안을 그 기기의 입력칸 모양으로', () => {
+  const a = [{ rel: 'todo.md', name: '☐ 강의안 다듬기' }, { rel: '자료/표 1.png' }]
+  it('맥 — 글에 없는 첨부는 칩으로 맨 앞에 세운다. 이미 있으면 그대로', () => {
+    expect(fitDraft('읽어 줘.', a, false)).toBe('@☐ 강의안 다듬기 @표 1.png \n\n읽어 줘.')
+    expect(fitDraft('@표 1.png 를 보고', a, false)).toBe('@☐ 강의안 다듬기 \n\n@표 1.png 를 보고'); const once = fitDraft('읽어 줘.', a, false); expect(fitDraft(once, a, false)).toBe(once); expect(fitDraft('읽어 줘.', [], false)).toBe('읽어 줘.')
+  })
+  it('폰 — 칩만 있는 첫 줄은 걷고, 글 사이의 칩은 둔다', () => {
+    expect(fitDraft(fitDraft('읽어 줘.\n끝', a, false), a, true)).toBe('읽어 줘.\n끝'); expect(fitDraft('@표 1.png 를 보고', a, true)).toBe('@표 1.png 를 보고'); expect(fitDraft('@표 1.png ', a, true)).toBe(''); expect(fitDraft('읽어 줘.', a, true)).toBe('읽어 줘.')
+  })
+})
 
 describe('DR 초안 — 기기를 건너 이어 쓰기', () => {
   it('세션 열쇠 — 없거나 이상하면 new', () => {

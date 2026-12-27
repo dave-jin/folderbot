@@ -9,22 +9,23 @@ const ask = { requestId: 'r', toolName: 'AskUserQuestion', displayName: '질문'
 
 describe('PO · 할 일에 이어진 세션의 상태', () => {
   it('다섯 가지로 가른다', () => {
-    expect(stateOf(s('a', { state: 'awaiting_input' }), NOW)).toBe('wait'); expect(stateOf(s('a', { state: 'running', pending: [ask] }), NOW)).toBe('wait')
-    expect(stateOf(s('a', { state: 'running' }), NOW)).toBe('run'); expect(stateOf(s('a', { bg: 1, lastReplyAt: 5 }), NOW)).toBe('run')
-    expect(stateOf(s('a', { state: 'error' }), NOW)).toBe('err'); expect(stateOf(s('a', { stopped: { at: 1 } }), NOW)).toBe('err')
-    expect(stateOf(s('a', { lastReplyAt: 5, readAt: 4 }), NOW)).toBe('done'); expect(stateOf(s('a', { lastReplyAt: 5, readAt: 5 }), NOW)).toBe('idle')
+    expect(stateOf(s('a', { state: 'awaiting_input' }))).toBe('wait'); expect(stateOf(s('a', { state: 'running', pending: [ask] }))).toBe('wait')
+    expect(stateOf(s('a', { state: 'running' }))).toBe('run'); expect(stateOf(s('a', { bg: 1, lastReplyAt: 5 }))).toBe('run')
+    expect(stateOf(s('a', { state: 'error' }))).toBe('err'); expect(stateOf(s('a', { stopped: { at: 1 } }))).toBe('err')
+    expect(stateOf(s('a', { lastReplyAt: 5, readAt: 4 }))).toBe('done'); expect(stateOf(s('a', { lastReplyAt: 5, readAt: 5 }))).toBe('idle')
   })
-  it('막 넘긴 세션은 첫 말이 가기 전에도 일하는 중이다 — 1분까지만', () => {
-    const f = { task: 'abcd1234', cliSessionId: null }
-    expect(stateOf(s('a', { ...f, createdAt: NOW - 5000 }), NOW)).toBe('run'); expect(stateOf(s('a', { ...f, createdAt: NOW - 61_000 }), NOW)).toBe('idle'); expect(stateOf(s('a', { cliSessionId: null, createdAt: NOW - 5000 }), NOW)).toBe('idle')
+  it('GD · 넘겼지만 안 보낸 세션은 보내기 전이다 — 도는 것으로 치지 않는다', () => {
+    expect(stateOf(s('a', { unsent: 'fill' }))).toBe('draft'); expect(stateOf(s('a', { unsent: 'ready' }))).toBe('draft'); expect(live(s('a', { unsent: 'ready' }))).toBe(false); expect(stateOf(s('a', { unsent: 'ready', state: 'running' }))).toBe('run')
+    expect(nowLine(s('a', { unsent: 'fill' }))).toBe('시킬 말을 쓰는 중'); expect(nowLine(s('a', { unsent: 'ready' }))).toBe('읽고 보내면 시작해요')
+    const g = sessGroups([s('d', { unsent: 'ready', task: 't1' })], 'orch', NOW); expect(g.draft.map((v) => v.id)).toEqual(['d']); expect(g.rest).toEqual([])
   })
   it('지금 하는 일 한 줄', () => {
-    expect(nowLine(s('a', { state: 'awaiting_input', pending: [ask] }), NOW)).toBe('어느 안으로 갈까요?'); expect(nowLine(s('a', { state: 'running', activity: 'Read · 초안.md' }), NOW)).toBe('Read · 초안.md')
-    expect(nowLine(s('a', { state: 'error', lastError: '긴 줄\n한도를 다 썼어요' }), NOW)).toBe('한도를 다 썼어요'); expect(nowLine(s('a'), NOW)).toBe('')
+    expect(nowLine(s('a', { state: 'awaiting_input', pending: [ask] }))).toBe('어느 안으로 갈까요?'); expect(nowLine(s('a', { state: 'running', activity: 'Read · 초안.md' }))).toBe('Read · 초안.md')
+    expect(nowLine(s('a', { state: 'error', lastError: '긴 줄\n한도를 다 썼어요' }))).toBe('한도를 다 썼어요'); expect(nowLine(s('a'))).toBe('')
   })
   it('세션이 여럿이면 급한 것이 앞이고, 도는 것만 살아 있다고 친다', () => {
-    const m = taskSessions([s('old', { task: 't1', lastReplyAt: 5 }), s('w', { task: 't1', state: 'awaiting_input' }), s('r', { task: 't1', state: 'running' }), s('x')], NOW)
-    expect(m.get('t1')!.map((v) => v.id)).toEqual(['w', 'r', 'old']); expect(m.size).toBe(1); expect(m.get('t1')!.filter((v) => live(v, NOW))).toHaveLength(2)
+    const m = taskSessions([s('old', { task: 't1', lastReplyAt: 5 }), s('w', { task: 't1', state: 'awaiting_input' }), s('r', { task: 't1', state: 'running' }), s('x')])
+    expect(m.get('t1')!.map((v) => v.id)).toEqual(['w', 'r', 'old']); expect(m.size).toBe(1); expect(m.get('t1')!.filter((v) => live(v))).toHaveLength(2)
   })
   it('할 일을 맡은 세션은 오케스트레이터가 열었어도 자동 정리에 안 걸린다', () => { expect(sessArea({ delegated: true })).toBe('auto'); expect(sessArea({ delegated: true, task: 't1' })).toBe('chat') })
 })

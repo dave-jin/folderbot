@@ -3007,11 +3007,11 @@ body:has(.mdtools) .tabbar { display:none } body:has(.mdtools) .app.phone { --ta
 .app.phone .pl-bar { position:static; translate:none; max-width:none; margin:0 0 var(--tablift); padding:10px 16px; gap:8px; border:0; border-top:1px solid var(--line); border-radius:0; box-shadow:none; background:var(--bg) } .app.phone .pl-bar .c { display:none } .app.phone .pl-bar .btn { flex:1; justify-content:center; padding:0; min-height:44px } .app.phone .pl-bar .btn.primary { flex:1.5 } .app.phone .pl-all:has(.pl-bar) .pl-sc { padding-bottom:24px } .app.phone:has(.pl-bar) .toast { bottom:calc(max(var(--tablift), var(--sab)) + 76px) }
 @media (max-width: 767px) { .td-qa .qpill:not(:has(.seg)) { padding-left:18px } .pl-dp button, .pl-dp .dt { min-height:44px } .pl-dp .dt input { min-height:44px; font-size:16px } }
 /* ── PO · 할 일과 세션 · 플래너 안의 오케스트레이터 (2026-12-26 · 승인 시안 `03_디자인/2026-12-26_플래너-오케스트레이터-시안`) ──
-   상태 색은 한 자리에서: 내 답 기다림 주황 · 일하는 중 파랑 고리 · 끝났어요 초록 · 문제 빨강 · 쉼 회색 */
+   상태 색은 한 자리에서: 내 답 기다림 주황 · 일하는 중 파랑 고리 · 보내기 전 회색 빈 고리 · 끝났어요 초록 · 문제 빨강 · 쉼 회색 */
 :root { --st-run:#7fb7f0; --st-wait:#e08850; --st-done:#7cc48b } :root[data-theme="light"] { --st-run:#2a6fb8; --st-wait:#b85a22; --st-done:#2f7d43 }
-.k-wait { --st:var(--st-wait) } .k-run { --st:var(--st-run) } .k-done { --st:var(--st-done) } .k-err { --st:var(--err) } .k-idle { --st:var(--t3) }
+.k-wait { --st:var(--st-wait) } .k-run { --st:var(--st-run) } .k-done { --st:var(--st-done) } .k-err { --st:var(--err) } .k-idle { --st:var(--t3) } .k-draft { --st:var(--t2) }
 .sdot { flex:none; display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--st) } .sdot.k-run { width:10px; height:10px; background:none; border:1.6px solid var(--st); border-top-color:transparent; animation:spin 1s linear infinite }
-@media (prefers-reduced-motion: reduce) { .sdot.k-run { animation:none } }
+@media (prefers-reduced-motion: reduce) { .sdot.k-run { animation:none } } .sdot.k-draft { background:none; border:1.6px solid var(--st) }
 /* 할 일 아래의 상태 줄 */
 .pl-row.two { flex-wrap:wrap; row-gap:0; padding-bottom:6px } .pl-row.two .pl-q { top:4px }
 .sl { flex:1 0 100%; min-width:0; min-height:24px; padding-left:24px; display:flex; align-items:center; gap:6px; font-size:12px; color:var(--t2); text-align:left } .sl b { flex:none; font-weight:600; color:var(--st) } .sl .el { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap } .sl .c { flex:none; color:var(--t3) } .sl:hover { color:var(--w) } .sl.k-idle b { font-weight:400 }
@@ -3021,7 +3021,7 @@ body:has(.mdtools) .tabbar { display:none } body:has(.mdtools) .app.phone { --ta
 .tkd-ses .sr { width:calc(100% + 16px) } .tkd-ses .btn { flex:none }
 /* 큰 단추 + 다른 길 */
 .split { flex:none; display:inline-flex; gap:1px } .split > .btn:first-child { border-radius:6px 0 0 6px } .split > .btn.way { padding:0 8px; border-radius:0 6px 6px 0 }
-/* 떠 있는 창(메뉴 층) 위에서 묻는 창 — `Modal.tsx` `TopLayer`. `#root` 밖이라 글꼴 성질을 여기서 다시 준다 */ .topw, .ev-askw { color:var(--t); font-family:var(--ui); font-size:13px; line-height:1.65; -webkit-font-smoothing:antialiased; -webkit-text-size-adjust:100% } .topw > * { -webkit-app-region:no-drag } .topw > .modal.modal { z-index:calc(var(--z-menu) + 3) } .topw > .backdrop:has(+ .modal.modal) { z-index:calc(var(--z-menu) + 2) } .ts-say textarea { display:block; width:100%; padding:10px 12px; resize:vertical; border:1px solid var(--line2); border-radius:8px; background:var(--bg); font:inherit; font-size:13px; line-height:1.6; color:var(--w); outline:0 } .ts-say textarea:focus { border-color:var(--t3) } .ts-say textarea::placeholder { color:var(--t3) } .ts-say p { margin:8px 0 0; font-size:12px; color:var(--t3) }
+/* 떠 있는 창(메뉴 층) 위에서 묻는 창 — `Modal.tsx` `TopLayer`. `#root` 밖이라 글꼴 성질을 여기서 다시 준다 */ .topw, .ev-askw { color:var(--t); font-family:var(--ui); font-size:13px; line-height:1.65; -webkit-font-smoothing:antialiased; -webkit-text-size-adjust:100% } .topw > * { -webkit-app-region:no-drag } .topw > .modal.modal { z-index:calc(var(--z-menu) + 3) } .topw > .backdrop:has(+ .modal.modal) { z-index:calc(var(--z-menu) + 2) }
 /* 세션 보기 */
 .pl-t small { font-size:12px; color:var(--t3) } .pl-find { flex:none; margin:0 16px 8px; height:32px } .pl-find .ib { width:24px; height:24px }
 .sg h3, .sg-h { display:flex; align-items:center; gap:8px; width:100%; min-height:36px; margin:0; border-bottom:1px solid var(--line); font-size:13px; font-weight:600; line-height:20px; color:var(--w); text-align:left } .sg + .sg, .sg-more + .sg { margin-top:16px } .sg .n { font-variant-numeric:tabular-nums } .sg :is(h3, .sg-h) .n, .sg-h small { font-size:12px; font-weight:400; color:var(--t3) } .sg-h svg { color:var(--t3) } .sg-h small { margin-left:auto }

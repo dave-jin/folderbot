@@ -6634,7 +6634,7 @@ try {
             for (let i = errs.length - 1; i >= errT; i--) if (/status of 409 .*\/api\/todo\/detail\?/.test(errs[i])) errs.splice(i, 1)   // 따라간 것을 본 뒤에만 뺀다
           }
           const t0 = Date.now(); const p2 = await api(`/bots/${b3.id}/todo/prompt`, { line: it5.line, title: it5.title })
-          if (!p2.generated || !/^스모크 지시문/.test(p2.prompt) || !p2.prompt.includes('TP3 프롬프트 없는 할 일')) fail('🔴 TP-3: Haiku 로 프롬프트를 못 지었다 ' + JSON.stringify(p2))
+          if (!p2.generated || !/^«TP3 프롬프트 없는 할 일»에 필요한 자료를/.test(p2.prompt) || !p2.prompt.includes('TP3 프롬프트 없는 할 일')) fail('🔴 TP-3: Haiku 로 프롬프트를 못 지었다 ' + JSON.stringify(p2))
           const p3 = await api(`/bots/${b3.id}/todo/prompt`, { line: it5.line, title: it5.title })
           if (p3.generated || p3.prompt !== p2.prompt) fail('🔴 TP-3: 지은 프롬프트가 저장 안 돼 또 지었다 ' + JSON.stringify(p3))
           // 🔴 TP-5 · 맥 — 입력칸 `#` 고르개 → 고르면 «☐ 제목» 칩 + 프롬프트가 입력칸에(# 글자는 빠진다) · 펼친 줄 «봇에게 맡기기 ›» 도 같은 길
@@ -6650,12 +6650,14 @@ try {
             if (!h5.chips.includes('☐ TP3 프롬프트 없는 할 일') || !h5.t.includes(p2.prompt.slice(0, 24)) || h5.t.includes('#TP3')) fail('🔴 TP-5: # 로 고른 할 일이 칩·프롬프트로 안 들어왔다 ' + JSON.stringify(h5))
             await pg.screenshot({ path: 'test/tmp/tp5-hash-loaded.png' })
             await clear()
-            await pg.click('.todo:has-text("' + tTitle + '")', { clickCount: 2 }); await pg.waitForSelector('.tkd .pl-give'); const sB = new Set((await api(`/bots/${b3.id}/sessions`)).map((x) => x.id)); await pg.click('.tkd .pl-give [data-give]')
-            // PO · «폴더로 넘기기» 는 보던 세션의 입력칸을 건드리지 않고 새 세션을 만들어 바로 시킨다
+            await pg.click('.todo:has-text("' + tTitle + '")', { clickCount: 2 }); await pg.waitForSelector('.tkd .pl-give'); const sB = new Set((await api(`/bots/${b3.id}/sessions`)).map((x) => x.id)), hash5 = await pg.evaluate(() => location.hash); await pg.click('.tkd .pl-give [data-give]')
+            // GD · «폴더로 넘기기» 는 새 세션으로 가서 입력칸에 채우기만 한다 — 보내기 전에는 아무 말도 안 간다
             let made5 = null; for (let i = 0; i < 40 && !made5; i++) { await wait(200); made5 = (await api(`/bots/${b3.id}/sessions`)).find((x) => !sB.has(x.id)) ?? null }
-            const c5 = made5 ? (await api(`/sessions/${made5.id}/chat`)).items ?? [] : [], s5 = await cinV()
-            if (!made5?.task || !c5.some((x) => x.kind === 'user' && x.text.includes('TP3 데스크톱 프롬프트')) || s5.t.includes('TP3 데스크톱')) fail('🔴 PO: 상세 창 «폴더로 넘기기» 가 새 세션에서 안 시작한다 ' + JSON.stringify({ made5, c5: c5.slice(0, 2), s5 }))
-            for (let i = 0; i < 40 && ['working', 'starting'].includes((await api(`/sessions/${made5.id}/chat`)).info.state); i++) await wait(200)
+            let s5 = { t: '' }; for (let i = 0; i < 40 && !s5.t.includes('TP3 데스크톱 프롬프트'); i++) { await wait(200); s5 = await cinV().catch(() => s5) }
+            const c5 = made5 ? (await api(`/sessions/${made5.id}/chat`)).items ?? [] : []
+            if (!made5?.task || c5.some((x) => x.kind === 'user') || !s5.t.includes('TP3 데스크톱 프롬프트')) fail('🔴 GD: 상세 창 «폴더로 넘기기» 가 새 세션의 입력칸에 채우고 기다리지 않는다 ' + JSON.stringify({ made5, c5: c5.slice(0, 2), s5 }))
+            // ⚠ 넘기면 화면이 새 세션으로 옮겨 간다 — 보던 자리로 돌아온 뒤 지운다(안 그러면 주소에 지운 세션이 남아 뒤 단계가 거기로 보낸다)
+            await pg.evaluate((h) => { location.hash = h }, hash5); await wait(500)
             await fetch(base + `/api/sessions/${made5.id}`, { method: 'DELETE' }); await pg.waitForSelector('.tkd', { state: 'detached', timeout: 4000 }).catch(() => {})
             await clear()
           }
@@ -6688,7 +6690,7 @@ try {
             await pg.evaluate(() => { delete window.folderbotDesktop; delete window.__clip })
             ok('TP-6 맥 — 클립보드 흐린 칩: 켤 때 있던 복사 안 띄움 · 새 글·그림만 · 비밀 복사 숨김 · 누르면 붙고 다시 안 뜸')
           }
-          ok(`TP-5 맥 — # 고르개 · «☐ 제목» 칩 + 프롬프트가 입력칸에 · 상세 창 «폴더로 넘기기» → 새 세션에서 바로 시작`)
+          ok(`TP-5 맥 — # 고르개 · «☐ 제목» 칩 + 프롬프트가 입력칸에 · 상세 창 «폴더로 넘기기» → 새 세션 입력칸에 채우고 기다림`)
           ok(`TP-3 할 일 세부 — 펼친 줄 사진·프롬프트 · todo.assets/notes 세부 파일 · 사진 저장·빼기 · 어긋난 줄 409 · Haiku 프롬프트 ${Date.now() - t0}ms 짓고 저장`)
         }
         // 편집 — 한 칸에 «제목: 설명»

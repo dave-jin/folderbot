@@ -155,6 +155,8 @@ export interface SessionInfo {
   replySum?: ReplySum
   /** PO · 이 세션이 맡은 할 일의 번호(todo.md 줄의 `t:`) — 상태는 `core/taskSess` 가 셈한다 */
   task?: string
+  /** GD · 할 일을 넘겨 열었지만 아직 안 보낸 세션 — `fill` 시킬 말을 짓는 중 · `ready` 입력칸에 채워 뒀다(사람이 고쳐서 보낸다) */
+  unsent?: 'fill' | 'ready'
   /** BQ-4 · 연결(Bridge) 채널 세션이면 상대 id */
   channel?: string
   /** DB · `folderbot ask` 로 온 편지 표시 — 묻는 중·답함이면 화면이 맨 위로 올린다(`core/askMark`) */

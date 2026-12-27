@@ -52,11 +52,11 @@ if (at('--output-format') === 'text') {
       setTimeout(() => { process.stdout.write('요약:\n- 검사 셋 모두 통과\n- 남은 일 없음 · 배포는 Dave 결정\n'); process.exit(0) }, 1500)
       return
     }
-    // TP-5 · 할 일 프롬프트(`todoPromptLLM.ts`) — 0.8초 뒤 «지시문:» 머리를 단 한 줄(화면이 «만드는 중» 을 보이는지 · 호스트가 머리를 걷는지)
+    // TP-5 · 할 일 프롬프트(`todoPromptLLM.ts`) — 0.8초 뒤 군말 한 줄과 <지시문> 태그(화면이 «만드는 중» 을 보이는지 · 호스트가 군말을 걷는지 — 실제 Haiku 가 이렇게 답했다)
     if (inp.startsWith('[[folderbot:todo-prompt]]')) {
       const t = /\[할 일\] (.*)/.exec(inp)?.[1] ?? ''
       if (/프롬프트실패/.test(inp)) { process.stderr.write('boom\n'); process.exit(1) }
-      setTimeout(() => { process.stdout.write(`지시문: 스모크 지시문 — «${t}» 를 해 줘.\n`); process.exit(0) }, 800)
+      setTimeout(() => { process.stdout.write(`지시문만 씁니다.\n<지시문>«${t}»에 필요한 자료를 이 폴더에서 먼저 찾아 읽어 줘. 빠진 것이 있으면 알려 주고, 정리가 끝나면 바뀐 점을 짧게 보여 줘.</지시문>\n`); process.exit(0) }, 800)
       return
     }
     const q =(/\[질문\] (.*)/.exec(inp)?.[1] ?? '').slice(0, 8)

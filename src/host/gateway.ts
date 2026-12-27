@@ -603,10 +603,10 @@ export class Gateway {
         return json(200, h.day.detail(who, line, s('title')))
       } catch (e) { if (e instanceof DayError) return json(e.status, { error: e.message }); throw e }
     }
-    /** PO · 폴더로 넘기기 — 그 폴더의 새 세션에서 바로 시작한다. 세션을 만들자마자 답하고, 시킬 말은 뒤에서 짓는다 */
+    /** PO · 폴더로 넘기기 — 그 폴더의 새 세션 입력칸에 시킬 말을 채운다(보내는 것은 사람). 세션을 만들자마자 답하고, 시킬 말은 뒤에서 짓는다 */
     if (p === '/api/tasks/give' && m === 'POST') {
       const b = await body(), s = (k: string) => (typeof b[k] === 'string' ? (b[k] as string) : '')
-      try { return json(200, h.give({ who: s('rel') ? `${s('botId')}|${s('rel')}` : s('botId'), line: Number(b.line), title: s('title'), ...(s('to') ? { to: s('to') } : {}), ...(s('prompt') ? { prompt: s('prompt') } : {}), again: b.again === true }, clientOf(who, b.client))) }
+      try { return json(200, h.give({ who: s('rel') ? `${s('botId')}|${s('rel')}` : s('botId'), line: Number(b.line), title: s('title'), ...(s('to') ? { to: s('to') } : {}), ...(s('prompt') ? { prompt: s('prompt') } : {}), again: b.again === true })) }
       catch (e) { if (e instanceof DayError) return json(e.status, { error: e.message }); throw e }
     }
     if (p === '/api/today' && m === 'POST') {
@@ -1023,7 +1023,7 @@ export class Gateway {
           const n = noteRead(bot.abs, it.note, it.title)
           const images = n.images.map((f) => ({ file: f, rel: `${ASSET_DIR}/${f}`, abs: join(bot.abs, ASSET_DIR, f) }))
           if (n.prompt.trim()) return json(200, { id: it.note ?? null, prompt: n.prompt, generated: false, images })
-          const made = await llmTodoPrompt({ title: it.title, desc: it.desc, due: it.due, folder: bot.name, history: n.history, images: n.images.length })
+          const made = await llmTodoPrompt({ title: it.title, desc: it.desc, due: it.due, folder: bot.name, history: n.history, images: n.images.length, links: n.links, files: n.files.map((f) => f.split('/').pop() ?? f) })
           const prompt = made ?? fallbackTodoPrompt({ title: it.title, desc: it.desc, images: n.images.length })
           // 고르는 사이 줄이 밀렸을 수 있다 — 다시 찾아 맞을 때만 남긴다
           const again = lineOf({ line: it.line, title: it.title })

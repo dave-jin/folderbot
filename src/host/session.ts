@@ -420,6 +420,8 @@ export interface SessionRec {
   routine?: string
   /** PO · 맡은 할 일의 번호 */
   task?: string
+  /** GD · 할 일을 넘겨 열었지만 아직 안 보냈다(`SessionInfo.unsent`) — 첫 말이 가면 지운다 */
+  unsent?: 'fill' | 'ready'
   permissionMode?: PermissionMode
   /**
    * EB · 이 세션의 모드를 **누가 골랐다**(입력창에서 사람이 · 만들 때 값을 줘서 · 자동을 못 켜 수동으로 내려서) — `default`(수동)도 인자로 넘긴다.
@@ -545,6 +547,7 @@ export class SessionManager extends EventEmitter {
         // 🔴 CI-2 · 끝을 못 본 턴을 닫는다 — 종전에는 상태만 «쉬는 중» 으로 돌려 «시작하는 중» 글씨와 턴 시각이 그대로 남았다(10/16 오사카 소통 세션)
         const cut = cutTurnAtLoad(r, Date.now())
         if (r.state === 'running' || r.state === 'awaiting_input') r.state = 'idle' // 호스트가 다시 뜨면 워커는 없다
+        if (r.unsent === 'fill') r.unsent = 'ready' // GD · 짓던 중에 꺼졌다 — 빈 입력칸으로 풀린다(다시 넘기면 채운다)
         let dirty = closeOpenItems(r.items, 'restore').length > 0   // 스피너로 남은 항목도 함께 마감
         // EA · 워커가 없으면 그 작업도 없다 — «도는 중» 으로 남은 맡긴 일을 닫는다(안 닫으면 다시 켠 뒤 영영 도는 중이다)
         if (r.tasks?.length) { const c = closeRunningTasks(r.tasks, Date.now(), '메인이 다시 떠서 중단됨'); if (c.changed.length) { r.tasks = c.tasks; dirty = true } }
@@ -570,7 +573,7 @@ export class SessionManager extends EventEmitter {
   }
   info(r: SessionRec): SessionInfo {
     const w = this.workers.get(r.id)
-    return { id: r.id, botId: r.botId, name: r.name, vendor: r.vendor, state: r.state, cliSessionId: r.cliSessionId, createdAt: r.createdAt, lastActivity: r.lastActivity, inflight: r.inflight, lastReplyAt: r.lastReplyAt, readAt: r.readAt, alive: !!w?.alive, hibernated: !w && !!r.cliSessionId, bg: bgRunCount(r.tasks, r.items), pending: w ? [...w.pending.values()] : [], lastError: r.lastError, routine: r.routine, ...(r.comm ? { comm: true } : {}), ...(r.task ? { task: r.task } : {}), ...(r.channel ? { channel: r.channel } : {}), ...(r.delegatedFrom && !r.comm ? { delegated: true } : {}), ...(r.delegatedFrom ? { delegatedFrom: r.delegatedFrom } : {}), ...(r.adopted ? { adopted: true } : {}), ...(r.exChannel ? { exChannel: true } : {}), ...(r.exComm ? { exComm: true } : {}), ...(r.queue?.length ? { queue: r.queue } : {}), ...(r.held ? { held: true } : {}), ...(r.stopped ? { stopped: r.stopped } : {}), activity: r.activity, turnStartedAt: r.turnStartedAt, ...(r.docReq ? { docReq: r.docReq } : {}), model: r.model, effort: r.effort, permissionMode: r.permissionMode, ...(this.liveModeOf(r, w) ? { liveMode: this.liveModeOf(r, w) } : {}), ...(r.modeApplied ? { modeApplied: r.modeApplied } : {}), ctx: r.ctx, restartPending: r.restartPending, ...(r.slash?.length ? { slashN: r.slash.length } : {}), ...(r.asks?.length ? { asks: r.asks } : {}), ...(r.replySum ? { replySum: r.replySum } : {}) }
+    return { id: r.id, botId: r.botId, name: r.name, vendor: r.vendor, state: r.state, cliSessionId: r.cliSessionId, createdAt: r.createdAt, lastActivity: r.lastActivity, inflight: r.inflight, lastReplyAt: r.lastReplyAt, readAt: r.readAt, alive: !!w?.alive, hibernated: !w && !!r.cliSessionId, bg: bgRunCount(r.tasks, r.items), pending: w ? [...w.pending.values()] : [], lastError: r.lastError, routine: r.routine, ...(r.comm ? { comm: true } : {}), ...(r.task ? { task: r.task } : {}), ...(r.unsent ? { unsent: r.unsent } : {}), ...(r.channel ? { channel: r.channel } : {}), ...(r.delegatedFrom && !r.comm ? { delegated: true } : {}), ...(r.delegatedFrom ? { delegatedFrom: r.delegatedFrom } : {}), ...(r.adopted ? { adopted: true } : {}), ...(r.exChannel ? { exChannel: true } : {}), ...(r.exComm ? { exComm: true } : {}), ...(r.queue?.length ? { queue: r.queue } : {}), ...(r.held ? { held: true } : {}), ...(r.stopped ? { stopped: r.stopped } : {}), activity: r.activity, turnStartedAt: r.turnStartedAt, ...(r.docReq ? { docReq: r.docReq } : {}), model: r.model, effort: r.effort, permissionMode: r.permissionMode, ...(this.liveModeOf(r, w) ? { liveMode: this.liveModeOf(r, w) } : {}), ...(r.modeApplied ? { modeApplied: r.modeApplied } : {}), ctx: r.ctx, restartPending: r.restartPending, ...(r.slash?.length ? { slashN: r.slash.length } : {}), ...(r.asks?.length ? { asks: r.asks } : {}), ...(r.replySum ? { replySum: r.replySum } : {}) }
   }
   /**
    * EB · 이 세션이 **실제로** 도는(돌) 모드 — 살아 있는 워커가 말한 값이 정본이다. 워커가 없거나 아직 말해 주지 않았으면,
@@ -618,9 +621,9 @@ export class SessionManager extends EventEmitter {
    * BO · `id` 는 화면이 미리 정한 새 세션 id 다 — 화면이 호스트 답을 기다리지 않고 그 세션으로 먼저 간다(2026-10-08).
    * ⚠ 형식이 틀리거나 이미 쓰인 id(지운 기록 파일 포함)는 받지 않는다 — 부르는 쪽(`gateway`)이 먼저 거른다(`acceptId`).
    */
-  create(bot: Bot, name: string, opts: { permissionMode?: PermissionMode; model?: string; effort?: string; routine?: string; vendor?: 'claude' | 'codex'; delegatedFrom?: string; comm?: boolean; id?: string; channel?: string; trust?: Trust; task?: string } = {}): SessionRec {
+  create(bot: Bot, name: string, opts: { permissionMode?: PermissionMode; model?: string; effort?: string; routine?: string; vendor?: 'claude' | 'codex'; delegatedFrom?: string; comm?: boolean; id?: string; channel?: string; trust?: Trust; task?: string; unsent?: 'fill' } = {}): SessionRec {
     const id = opts.id ?? `s_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
-    const r: SessionRec = { id, botId: bot.id, name, cwd: bot.repo ?? bot.abs, cliSessionId: null, state: 'idle', createdAt: Date.now(), lastActivity: Date.now(), items: [], routine: opts.routine, ...(opts.task ? { task: opts.task, named: true } : {}), ...(opts.delegatedFrom ? { delegatedFrom: opts.delegatedFrom } : {}), ...(opts.comm ? { comm: true } : {}), ...(opts.channel ? { channel: opts.channel, trust: opts.trust ?? 'propose', named: true } : {}), permissionMode: (opts.vendor ?? bot.vendor) === 'codex' ? undefined : opts.permissionMode ?? this.defaultPermissionMode, ...(opts.permissionMode && (opts.vendor ?? bot.vendor) !== 'codex' ? { modeExplicit: true } : {}), vendor: opts.vendor ?? bot.vendor, model: opts.model ?? this.defaults[opts.vendor ?? bot.vendor].model, effort: opts.effort ?? this.defaults[opts.vendor ?? bot.vendor].effort }
+    const r: SessionRec = { id, botId: bot.id, name, cwd: bot.repo ?? bot.abs, cliSessionId: null, state: 'idle', createdAt: Date.now(), lastActivity: Date.now(), items: [], routine: opts.routine, ...(opts.task ? { task: opts.task, named: true } : {}), ...(opts.unsent ? { unsent: opts.unsent } : {}), ...(opts.delegatedFrom ? { delegatedFrom: opts.delegatedFrom } : {}), ...(opts.comm ? { comm: true } : {}), ...(opts.channel ? { channel: opts.channel, trust: opts.trust ?? 'propose', named: true } : {}), permissionMode: (opts.vendor ?? bot.vendor) === 'codex' ? undefined : opts.permissionMode ?? this.defaultPermissionMode, ...(opts.permissionMode && (opts.vendor ?? bot.vendor) !== 'codex' ? { modeExplicit: true } : {}), vendor: opts.vendor ?? bot.vendor, model: opts.model ?? this.defaults[opts.vendor ?? bot.vendor].model, effort: opts.effort ?? this.defaults[opts.vendor ?? bot.vendor].effort }
     this.recs.set(id, r)
     this.persist(r)
     this.emit('sessions', bot.id)
@@ -777,7 +780,9 @@ export class SessionManager extends EventEmitter {
   ofTask(task: string): SessionInfo[] { return [...this.recs.values()].filter((r) => r.task === task).map((r) => this.info(r)) }
   setTask(id: string, task: string): void { const r = this.recs.get(id); if (!r || r.task === task) return; r.task = task; this.persist(r); this.emit('sessions', r.botId) }
   /** 시작도 못 한 세션 — 까닭을 대화에 남기고 «문제 있어요» 로 둔다 */
-  failStart(id: string, why: string): void { const r = this.recs.get(id); if (!r) return; r.state = 'error'; r.lastError = why; this.push(r, { id: itemId('s'), t: Date.now(), kind: 'system', text: `시작하지 못했어요 — ${why}` }); this.persist(r); this.emit('sessions', r.botId) }
+  /** GD · 안 보낸 세션의 표시 — 짓는 중 · 채웠음 · 보냈음(undefined) */
+  setUnsent(id: string, v: 'fill' | 'ready' | undefined): void { const r = this.recs.get(id); if (!r || r.unsent === v) return; r.unsent = v; this.persist(r); this.emit('sessions', r.botId) }
+  failStart(id: string, why: string): void { const r = this.recs.get(id); if (!r) return; r.unsent = undefined; r.state = 'error'; r.lastError = why; this.push(r, { id: itemId('s'), t: Date.now(), kind: 'system', text: `시작하지 못했어요 — ${why}` }); this.persist(r); this.emit('sessions', r.botId) }
   rename(id: string, name: string): void { const r = this.recs.get(id); if (!r) return; r.name = name; r.named = true; this.persist(r); this.emit('sessions', r.botId) }
   /**
    * 🔴 **첫 말이 제목이 된다** (2026-09-15 Dave: «첫 채팅이 진행되면 그에 맞는 채팅 제목을 자동으로»).
@@ -1613,6 +1618,7 @@ export class SessionManager extends EventEmitter {
   /** `resend` — 같은 말을 새 워커에 다시 보낸다(EB · 자동 모드를 못 켜 수동으로 다시 띄울 때). 대화에 사람 말을 한 번 더 세우지 않는다 */
   send(r: SessionRec, bot: Bot, text: string, client?: ClientCtx, origin: TurnFrom = 'human', grant?: string[], resend = false): void {
     r.turnFrom = origin
+    r.unsent = undefined   // GD · 첫 말이 갔다
     r.turnBy = undefined   // OS · 봇 말이면 부른 쪽(sendFromBot · afterTurn)이 바로 뒤에 채운다
     r.turnGrant = (origin === 'peer' || origin === 'bot') && grant?.length ? grant : undefined   // CS · 봇의 턴은 Dave 원문이 붙은 orch_ask 만 grant 를 싣는다
     // CL-1 · 사람이 새 말을 보내면 멈춤이 풀린다 — 붙잡아 둔 대기 말은 이 턴 뒤에 차례로 나간다

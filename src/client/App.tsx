@@ -6,7 +6,7 @@ import type { Bot, ChatItem, NotifyEvent, PermissionMode, PermissionRequest, Rou
 import { api, setToken, token, uploadFile } from './api'
 import { FILL_BLOCK, cleanAsk, joinFill } from '../core/deepAsk'
 import { ClipGhost } from './ClipGhost'
-import { cleanDraft, draftSid, isEmptyDraft, pickStart, sameDraft, shouldAdopt, type Draft, type DraftAtt } from '../core/draft'
+import { cleanDraft, draftSid, fitDraft, isEmptyDraft, pickStart, sameDraft, shouldAdopt, type Draft, type DraftAtt } from '../core/draft'
 import { FolderBot, Icon, Mid, moodOf } from './FolderBot'
 import { holdHeader, holdLine, holderOf, type Holder } from '../core/waiting'
 import { cliNeedsUpdate, cliVersionShort, cliUpdateLine } from '../core/cliUpdate'
@@ -993,8 +993,7 @@ function Main() {
   const ghost = chatLoading && shownRef.current && shownRef.current.sid !== sessionId && shownRef.current.items.length ? shownRef.current : null
   const phase = useChatPhase(chatLoading ? sessionId! : '', !!ghost)
   // PO · 할 일을 새 세션으로 넘기는 길 — 할 일 줄 · 상세 창 · 폴더의 할 일 칸이 함께 쓴다
-  const [lcfgG] = useLocalSettings(), touchG = useMedia('(pointer: coarse)')
-  const giving = useGiving({ say, phone, see, cont: giveTodo, client: () => ({ tier: phone ? 'phone' : localBridge() ? 'desktop' : 'browser', touch: touchG, canOpenOnDevice: !!localBridge() && !phone, openMode: localBridge() ? (lcfgG?.openMode ?? '') : '' }) })
+  const giving = useGiving({ say, see, cont: giveTodo, open: (x) => { setWide(false); see(x) } })
   /** 폴더마다 지금 상태 하나 — 왼쪽 줄의 점. 내 답을 기다리는 것이 일하는 것보다 앞이다 */
   const { waitN, botK } = useMemo(() => { const known = new Set(s.bots.map((b) => b.id)), m = new Map<string, 'wait' | 'run'>(); let n = 0; for (const x of allSessions) { if (!known.has(x.botId)) continue; const k = stateOf(x); if (k === 'wait') { n++; m.set(x.botId, 'wait') } else if (k === 'run' && !m.has(x.botId)) m.set(x.botId, 'run') } return { waitN: n, botK: m } }, [allSessions, s.bots, minute])
   if (!bot || !railBot) return <div className="app"><div className="empty">봇이 없어요</div></div>
@@ -1873,7 +1872,7 @@ function Chat({ bot, go, oref, onOref, sessions, cur, items, loaded, phase = 're
   const sidKey = draftSid(cur?.id)
   const typedAt = useRef(0); const localAt = useRef(0); const appliedRef = useRef<{ text: string; attach: DraftAtt[] } | null>(null)
   const applyDraft = (d: { text?: string; attach?: DraftAtt[] } | null, at: number) => {
-    const t = d?.text ?? ''; const a = (d?.attach ?? []).map((x) => ({ uploaded: true, ...x }) as Att)
+    const a = (d?.attach ?? []).map((x) => ({ uploaded: true, ...x }) as Att), t = fitDraft(d?.text ?? '', a, !!phone)   // GD · 맥은 글에 없는 첨부를 버린다 — 칩을 세워 들인다
     appliedRef.current = { text: t, attach: cleanDraft({ attach: a }).attach }; localAt.current = at; setText(t); setAttach(a)
   }
   /** 호스트 것을 받아 더 새것이면 들인다 · 호스트에 없고 이 기기에만 있으면 올린다(옛 판의 기기 초안을 넘기는 길) */
@@ -2345,7 +2344,10 @@ function Chat({ bot, go, oref, onOref, sessions, cur, items, loaded, phase = 're
   })
   // 토큰을 끝에 붙였으면 캐럿도 끝으로 — 안 옮기면 옛 캐럿 자리에서 «@…» 를 읽어 @ 목록이 엉뚱하게 뜬다(실측 스크린샷)
   useEffect(() => { if (!caretEnd.current) return; caretEnd.current = false; setCaret(text.length); if (document.activeElement === taRef.current?.el()) taRef.current?.setSelection(text.length) }, [text])
+  /* 🔴 GD(2026-12-27) · 처음 설 때는 거르지 않는다 — 그 순간의 글은 아직 빈 글인데 위 효과가 초안의 첨부를 막 넣었다. 빈 글로 거르면 다른 화면에 갔다 온 것만으로 첨부가 다 빠졌다(planner-sess 로 찾음) */
+  const chipsOn = useRef(false)
   useEffect(() => {
+    if (!chipsOn.current) { chipsOn.current = true; return }
     if (phone) return   // 폰은 토큰이 없다 — 칩의 ✕ 가 목록을 뺀다 (N-1)
     // CB · 글에 남은 칩만 첨부로 둔다 — 이름은 첨부 목록과 맞춰 찾는다(공백이 든 이름이 여기서 조용히 빠졌다)
     setAttach((l) => { const names = new Set(findChips(text, l.map(attName)).map((h) => h.name)); return l.every((a) => names.has(attName(a))) ? l : l.filter((a) => names.has(attName(a))) })
@@ -2466,6 +2468,9 @@ function Chat({ bot, go, oref, onOref, sessions, cur, items, loaded, phase = 're
       taRef.current?.focus()
     } catch (e) { say(`할 일을 못 불러왔어요 — ${(e as Error).message}`) } finally { setTodoBusy(null) }
   }
+  /** GD · 넘긴 할 일의 시킬 말을 호스트가 짓는 중 — 그동안 친 글과 섞이지 않게 입력칸을 잠근다. 다 채우면 맥에서는 바로 고치게 초점을 준다(폰은 자판이 글을 가린다) */
+  const filling = cur?.unsent === 'fill'
+  useEffect(() => { if (cur?.unsent === 'ready' && !phone) taRef.current?.focus() }, [cur?.id, cur?.unsent]) // eslint-disable-line react-hooks/exhaustive-deps
   const pickHash = (t: TodoItem) => { const start = caret - (hashQ?.length ?? 0) - 1; const next = `${text.slice(0, start)}${text.slice(caret)}`; setText(next); setCaret(start); setDismissed(''); requestAnimationFrame(() => taRef.current?.setSelection(start)); void loadTodoIn(t) }
   useEffect(() => { if (todoReq && todoReq.botId === bot.id) { onTodoReq?.(); void loadTodoIn(todoReq.item) } }, [todoReq?.n]) // eslint-disable-line react-hooks/exhaustive-deps
   // 맥 메뉴의 «보내기» — 단축키(⌘⏎)와 **같은 길**로 들어온다
@@ -2802,12 +2807,12 @@ function Chat({ bot, go, oref, onOref, sessions, cur, items, loaded, phase = 're
        */}
       <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { void upload(Array.from(e.target.files ?? [])); e.target.value = '' }} />
       {phone ? <div className="cchips">{modeBtn}{modelBtn}{effortBtn}</div> : null}
-      <div className={`composer glassb ${text.includes('\n') || text.length > (phone ? 24 : 40) ? 'multi' : ''} ${phone ? 'ph' : ''}`}
+      <div inert={filling} className={`composer glassb ${text.includes('\n') || text.length > (phone ? 24 : 40) ? 'multi' : ''} ${phone ? 'ph' : ''}`}
         onPaste={(e) => { const fromItems = Array.from(e.clipboardData.items).filter((i) => i.type.startsWith('image/')).map((i) => i.getAsFile()).filter((f): f is File => !!f); const imgs = fromItems.length ? fromItems : Array.from(e.clipboardData.files ?? []).filter((f) => f.type.startsWith('image/'));   /* N-4 · 폰 클립보드는 files 로 온다 */ if (imgs.length) { e.preventDefault(); const d = new Date(); void upload(imgs.map((f, i) => new File([f], `스크린샷_${d.getHours()}${String(d.getMinutes()).padStart(2, '0')}${i ? `-${i + 1}` : ''}.${(f.type.split('/')[1] ?? 'png').replace('jpeg', 'jpg')}`, { type: f.type }))) } }}>
         {popEl}
         {/* 폴더 개요 한 장의 [이 부분 묻기] — 붙은 덩이. 보내면 이 덩이의 줄이 내 말 아래 인용으로 간다(`core/overviewPage.withAskRef`) */}
         {oref ? <div className="oref" role="status"><Icon n="chev" size={9} /><b>{oref.title}</b><span>{oref.lines[0] ?? '비어 있는 덩이'}</span><button className="x" aria-label="붙인 덩이 떼기" title="떼기" onClick={() => onOref(null)}><Icon n="x" size={11} /></button></div> : null}
-        {todoBusy ? <div className="tload" role="status"><span className="tck">☐</span><b>{todoBusy}</b><span>✨ 프롬프트 만드는 중…</span></div> : null}
+        {todoBusy || filling ? <div className="tload" role="status"><span className="tck">☐</span><b>{todoBusy || cur?.name}</b><span>✨ 프롬프트 만드는 중…</span></div> : null}
         {phone && attach.length ? <div className="achips">{attach.map((a) => <span key={a.rel} className={`achip ${a.uploading ? 'up' : ''}`} title={a.abs || a.name}>{a.thumb ? <img src={a.thumb} alt="" /> : <span className="ai"><Icon n={a.dir ? 'folder' : 'doc'} size={14} /></span>}{a.uploading ? <span className="ring"><Ring pct={a.pct ?? 0} size={16} stroke={2} /></span> : null}<span className="nm">{attName(a)}</span><button className="x" onClick={() => { if (a.thumb) URL.revokeObjectURL(a.thumb); setAttach((l) => l.filter((x) => x.rel !== a.rel)) }} title="빼기"><Icon n="x" size={11} /></button></span>)}</div> : null}
         {/* Q-1 (2026-09-19 Dave: «+ 하나만 있는 UX가 더 좋아 · 2스텝 안에 카메라/이미지첨부») — 📷 단추는 뺐다. 카메라·사진은 + 메뉴 첫 두 줄 */}
         {phone ? <div className="cleft">{plusBtn}</div> : null}

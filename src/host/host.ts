@@ -17,6 +17,7 @@ import { FolderWatch } from './watch'
 import { NameIndex } from './nameIndex'
 import { Notifier } from './notify'
 import { type HostConfig, absRoot, atomicWrite, dataDir, saveConfig } from './paths'
+import { isEmptyDraft } from '../core/draft'
 import { DraftStore } from './drafts'
 import { FocusStore } from './focusStore'
 import { Alarms } from './alarms'
@@ -362,13 +363,15 @@ export class Host {
     return { how: this.sessions.steer(t, bot, text, client), sessionId: t.id }
   }
 
-  /** PO · 할 일을 폴더의 새 세션으로 넘긴다(`host/give`) */
-  give(x: GiveIn, client?: ClientCtx): GiveOut {
+  /** PO · GD · 할 일을 폴더의 새 세션 입력칸에 채운다 — 보내는 것은 사람이다(`host/give`) */
+  give(x: GiveIn): GiveOut {
     return giveTask({
-      day: this.day, orchId: ORCH_ID, bot: (id) => this.registry.bot(id), sessions: (t) => this.sessions.ofTask(t), room: (id) => this.noRoom(id),
-      open: (id, name, task) => this.sessions.create(this.registry.bot(id)!, name, { task }).id,
-      send: (id, sid, text) => { this.sendToBot(this.registry.bot(id)!, text, sid, undefined, undefined, { client }) },
-      fail: (sid, why) => { this.log(`넘긴 할 일을 시작하지 못했어요 · ${sid} · ${why}`); this.sessions.failStart(sid, why) },
+      day: this.day, orchId: ORCH_ID, bot: (id) => this.registry.bot(id), sessions: (t) => this.sessions.ofTask(t),
+      open: (id, name, task) => this.sessions.create(this.registry.bot(id)!, name, { task, unsent: 'fill' }).id,
+      blank: (id, sid) => isEmptyDraft(this.drafts.get(id, sid)), refill: (sid) => this.sessions.setUnsent(sid, 'fill'),
+      // ⚠ 초안을 먼저 알리고 표시를 바꾼다 — 화면은 `ready` 를 보고 입력칸을 풀고 초점을 준다
+      fill: (id, sid, v) => { if (!this.sessions.get(sid)?.unsent) return; const draft = this.drafts.set(id, sid, { ...v, at: Date.now() }, 'give'); this.broadcast({ ev: 'draft', botId: id, sid, draft, by: 'give' }); this.sessions.setUnsent(sid, 'ready') },
+      fail: (sid, why) => { this.log(`넘긴 할 일의 시킬 말을 못 채웠어요 · ${sid} · ${why}`); this.sessions.failStart(sid, why) },
       write: (t) => llmTodoPrompt(t)
     }, x)
   }
@@ -413,6 +416,7 @@ export class Host {
     // CC · 사람이 자동화 세션에 보낸 말 — 루틴·봇끼리는 그 세션을 채팅으로 옮기고, 소통·채널은 새 채팅을 갈라 연다
     if (!from) r = this.sessions.takeOver(r, bot)
     if (this.auth.verdict === 'unreadable' || this.auth.verdict === 'loggedout') {
+      this.sessions.setUnsent(r.id, undefined)
       this.queued.push({ botId: bot.id, sessionId: r.id, text, origin: from ? 'bot' : 'human' })
       this.sessions.get(r.id)!.items.push({ id: `q${Date.now()}`, t: Date.now(), kind: 'system', text: '메인의 Claude 로그인이 필요해 대기열에 뒀어요. 복구되면 이어서 보내요.' })
       this.broadcast({ ev: 'chat', sessionId: r.id, item: r.items[r.items.length - 1] })

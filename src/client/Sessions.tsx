@@ -20,7 +20,7 @@ import type { Say } from './Sheets'
  * - 대화 칸은 `App` 이 그려서 넘긴다(`chat`). 이 파일이 대화를 알면 서로 부르게 된다.
  */
 type See = (x: Pick<SessionInfo, 'id' | 'botId'>) => void
-const REST_N = 12, WHAT: [keyof ReturnType<typeof sessGroups>, string, TaskState][] = [['wait', '내 답 기다림', 'wait'], ['run', '일하는 중', 'run'], ['check', '끝나서 확인할 것', 'done'], ['rest', '쉬는 중', 'idle']]
+const REST_N = 12, WHAT: [keyof ReturnType<typeof sessGroups>, string, TaskState][] = [['wait', '내 답 기다림', 'wait'], ['run', '일하는 중', 'run'], ['draft', '보내기 전', 'draft'], ['check', '끝나서 확인할 것', 'done'], ['rest', '쉬는 중', 'idle']]
 
 export function SessPane({ sel, see, phone, find = false, todos }: { /** 폰 — 찾기 칸은 머리줄의 돋보기로 연다 */ find?: boolean; /** 가운데 칸에 선 세션 */ sel?: string; see: See; phone?: boolean; todos: TaskRow[] }) {
   const { s } = useStore(), [q, setQ] = useState(''), [more, setMore] = useState(false), [auto, setAuto] = useState(false)

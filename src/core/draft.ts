@@ -1,3 +1,5 @@
+import { findChips } from './chipFind'
+
 /**
  * 입력창 초안 — 기기를 건너 같은 세션에서 이어 쓰기 (DR · 2026-11-04 Dave: «채팅창은 자동 저장되어서 모바일이나 다른 곳에서도
  * 동일한 세션에 동일한 채팅이 보이면 좋겠어 (첨부 포함)» → 카드 답 «보내지 않은 초안»).
@@ -63,4 +65,21 @@ export function pickStart(local: Draft | null, host: Draft | null): Draft | null
   if (!local) return host
   if (!host) return local
   return local.at > host.at ? local : host
+}
+
+export const attLabel = (a: Pick<DraftAtt, 'rel' | 'name'>): string => a.name ?? (a.rel.replace(/\/+$/, '').split('/').pop() || a.rel)
+/**
+ * 초안을 그 기기의 입력칸 모양으로 (GD · 2026-12-27). 맥은 첨부가 글 속 `@이름` 칩이고 **글에 없는 첨부는 목록에서 빠진다.** 폰은 칩이 글 위의 줄에 따로 선다.
+ * 🔴 그래서 폰이나 호스트가 만든 초안(글에 `@이름` 이 없다)을 맥이 그대로 들이면 첨부가 말없이 사라졌다. 맥은 빠진 칩을 맨 앞 줄에 세우고, 폰은 칩만 있는 맨 앞 줄을 걷는다.
+ */
+export function fitDraft<T extends Pick<DraftAtt, 'rel' | 'name'>>(text: string, attach: T[], phone: boolean): string {
+  if (!attach.length) return text
+  const names = attach.map(attLabel), brk = text.indexOf('\n'), head = brk < 0 ? text : text.slice(0, brk)
+  if (phone) {
+    const hits = findChips(head, names); if (!hits.length) return text
+    let rest = head; for (const h of [...hits].reverse()) rest = rest.slice(0, h.index) + rest.slice(h.end)
+    return rest.trim() ? text : brk < 0 ? '' : text.slice(brk).replace(/^\n+/, '')
+  }
+  const on = new Set(findChips(text, names).map((h) => h.name)), miss = [...new Set(names)].filter((n) => !on.has(n))
+  return miss.length ? `${miss.map((n) => `@${n}`).join(' ')} ${text ? `\n\n${text}` : ''}` : text
 }
