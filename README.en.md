@@ -122,6 +122,6 @@ Tests use a stand-in instead of the real `claude` (`FOLDERBOT_CLI_BIN=test/fixtu
 
 ## License
 
-[MIT](LICENSE). Use it, change it, share it.
+[MIT](LICENSE). Use it, change it, share it. The sounds in [`sounds/`](sounds/README.md) were made with ElevenLabs and are not covered by MIT.
 
 Made by [Dave Jin](https://github.com/dave-jin) with Claude Code. Music in the film: [Digital Lemonade](https://incompetech.com) by Kevin MacLeod ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).

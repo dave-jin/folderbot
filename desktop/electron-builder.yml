@@ -28,6 +28,7 @@ files:
   - loginCatch.js
   - nav.js
   - notes.js
+  - sound.js
   - localfs.js
   - clip-core.js
   - tray-preload.js
@@ -42,6 +43,9 @@ extraResources:
   # DA · `folderbot ask` CLI — ~/.local/bin/folderbot 이 이것을 가리킨다(전환일에 링크)
   - from: folderbot-cli.sh
     to: folderbot
+  # SO · 알림음 — `scripts/sounds.mjs open` 이 푼다. 없으면 건너뛰고 맥 기본음으로 운다(`desktop/sound.js`)
+  - from: ../sounds/open/FolderBot.aiff
+    to: FolderBot.aiff
 asar: true
 # ⚠ identity: null 은 서명 생략이다 — 알림 센터 등록에 필요한 ad-hoc 서명은 afterPack 이 한다
 afterPack: ./afterPack.js

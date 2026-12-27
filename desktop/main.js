@@ -30,6 +30,7 @@ const LOCAL = macsLib.LOCAL_ID
 app.commandLine.appendSwitch('disable-features', 'OverscrollHistoryNavigation')
 const { navHash, withHash, deepLinkHash } = require('./nav')
 const { createNoteKeeper } = require('./notes')
+const { alertSound } = require('./sound')
 const notes = createNoteKeeper()   // 띄운 알림을 눌리거나 닫힐 때까지 붙잡는다 — GC 가 클릭 처리기를 가져가던 버그(notes.js 머리말)
 if (process.env.FOLDERBOT_QA) global.__fbNotes = notes   // QA 손잡이 — 검사가 «붙잡혔나» 를 직접 본다
 const clipCore = require('./clip-core')
@@ -721,13 +722,13 @@ ipcMain.on('fb:tray-size', (_e, h) => {
 })
 ipcMain.on('fb:tray-act', (_e, id) => {
   const hide = () => { try { panel?.hide() } catch {} }
-  const copyPair = (p) => { if (!p) return; clipboard.writeText(p.code); new Notification({ title: 'Folder Bot 페어링 코드', body: `${p.code} · 2분 안에 폰·맥북에서 입력` }).show() }
+  const copyPair = (p) => { if (!p) return; clipboard.writeText(p.code); new Notification({ title: 'Folder Bot 페어링 코드', body: `${p.code} · 2분 안에 폰·맥북에서 입력`, ...alertSound() }).show() }
   if (id === 'open') { hide(); showWin(); return }
   // ⚠ 알림 센터는 **명령**으로 연다 — 해시를 갈아 열면 보던 폴더를 잃는다(화면이 되돌리긴 하지만, 두 번 흔들린다)
   if (id === 'notify') { hide(); showWin(); try { win.webContents.send('fb:cmd', 'notify') } catch { navigate('#notify=1') } return }
   if (id === 'pairing') { copyPair(pairing && Date.now() < pairing.expiresAt ? pairing : newPairing()); hide(); return }
   if (id === 'pairing-new') { copyPair(newPairing()); hide(); return }
-  if (id === 'copy-addr') { const urls = hostRun ? hostRun.urls.filter((u) => !u.includes('127.0.0.1')) : []; clipboard.writeText(urls[0] || macUrl(activeMac())); new Notification({ title: 'Folder Bot', body: urls[0] ? `${urls[0]} 복사됨 (같은 Tailscale)` : 'Tailscale 주소가 아직 없어요 — Tailscale 을 켜세요' }).show(); hide(); return }
+  if (id === 'copy-addr') { const urls = hostRun ? hostRun.urls.filter((u) => !u.includes('127.0.0.1')) : []; clipboard.writeText(urls[0] || macUrl(activeMac())); new Notification({ title: 'Folder Bot', body: urls[0] ? `${urls[0]} 복사됨 (같은 Tailscale)` : 'Tailscale 주소가 아직 없어요 — Tailscale 을 켜세요', ...alertSound() }).show(); hide(); return }
   if (id === 'change-root') { hide(); void chooseRootAndStart(); return }
   if (id === 'change-host' || id === 'mac-add') { hide(); showWin(); openConnect(); return }
   if (typeof id === 'string' && id.startsWith('mac:')) { hide(); switchTo(id.slice(4)); return }
@@ -746,9 +747,9 @@ function trayMenu() {
     { type: 'separator' },
     ...(settings.mode === 'host' ? [
       { label: `이 맥이 메인 · ${settings.root}`, enabled: false },
-      { label: pairing && Date.now() < pairing.expiresAt ? `페어링 코드 ${pairing.code} (클릭해 복사)` : '페어링 코드 만들기', click: () => { const p = pairing && Date.now() < pairing.expiresAt ? pairing : newPairing(); if (p) { clipboard.writeText(p.code); new Notification({ title: 'Folder Bot 페어링 코드', body: `${p.code} · 2분 안에 폰·맥북에서 입력` }).show() } } },
-      ...(pairing && Date.now() < pairing.expiresAt ? [{ label: '새 페어링 코드', click: () => { const p = newPairing(); if (p) { clipboard.writeText(p.code); new Notification({ title: 'Folder Bot 페어링 코드', body: `${p.code} · 복사됨` }).show() } } }] : []),
-      { label: '폰에서 열 주소 복사', click: () => { const urls = hostRun ? hostRun.urls.filter((u) => !u.includes('127.0.0.1')) : []; clipboard.writeText(urls[0] || macUrl(activeMac())); new Notification({ title: 'Folder Bot', body: urls[0] ? `${urls[0]} 복사됨 (같은 Tailscale)` : 'Tailscale 주소가 아직 없어요 — Tailscale 을 켜세요' }).show() } },
+      { label: pairing && Date.now() < pairing.expiresAt ? `페어링 코드 ${pairing.code} (클릭해 복사)` : '페어링 코드 만들기', click: () => { const p = pairing && Date.now() < pairing.expiresAt ? pairing : newPairing(); if (p) { clipboard.writeText(p.code); new Notification({ title: 'Folder Bot 페어링 코드', body: `${p.code} · 2분 안에 폰·맥북에서 입력`, ...alertSound() }).show() } } },
+      ...(pairing && Date.now() < pairing.expiresAt ? [{ label: '새 페어링 코드', click: () => { const p = newPairing(); if (p) { clipboard.writeText(p.code); new Notification({ title: 'Folder Bot 페어링 코드', body: `${p.code} · 복사됨`, ...alertSound() }).show() } } }] : []),
+      { label: '폰에서 열 주소 복사', click: () => { const urls = hostRun ? hostRun.urls.filter((u) => !u.includes('127.0.0.1')) : []; clipboard.writeText(urls[0] || macUrl(activeMac())); new Notification({ title: 'Folder Bot', body: urls[0] ? `${urls[0]} 복사됨 (같은 Tailscale)` : 'Tailscale 주소가 아직 없어요 — Tailscale 을 켜세요', ...alertSound() }).show() } },
       { label: '루트 폴더 바꾸기…', click: () => { void chooseRootAndStart() } }
     ] : [
       { label: activeMac() ? `메인 · ${macUrl(activeMac()).replace(/^https?:\/\//, '')}` : '메인 없음', enabled: false },
@@ -853,12 +854,12 @@ function checkOffline() {
   const now = Date.now()
   for (const [id, o] of Object.entries(offline)) {
     const m = macList().find((x) => x.id === id); if (!m) { delete offline[id]; continue }
-    if (macsLib.offlineDue(o.since, o.alerted, now)) { o.alerted = true; if (Notification.isSupported()) new Notification({ title: 'Folder Bot', body: `${macsLib.displayName(macList(), m)}에 닿지 않아요` }).show() }
+    if (macsLib.offlineDue(o.since, o.alerted, now)) { o.alerted = true; if (Notification.isSupported()) new Notification({ title: 'Folder Bot', body: `${macsLib.displayName(macList(), m)}에 닿지 않아요`, ...alertSound() }).show() }
   }
 }
 function notify(n, macId) {
   if (!Notification.isSupported() || n.mac === false) return   // 맥으로는 안 받는 종류거나 조용한 시간 — 목록에는 있다
-  const no = new Notification({ title: n.title, body: n.body, silent: false })
+  const no = new Notification({ title: n.title, body: n.body, silent: false, ...alertSound() })
   // 여러 맥 — 다른 맥의 알림이면 그 맥으로 바꾸고 그 세션을 연다
   no.on('click', () => { notes.release(no); const h = navHash(n); if (macId && macId !== settings.activeMac) { switchTo(macId, h); return } if (h) navigate(`#${h}`); else showWin() })
   /* ⚠ 'close' 에서 놓지 않는다 — macOS 는 배너가 화면에서 걷혀 **알림 센터로 들어갈 때도** close 를 쏜다(실측). 그 배너는

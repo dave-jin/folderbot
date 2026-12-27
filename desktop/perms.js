@@ -9,6 +9,7 @@ const { closeSync, openSync, readFileSync, readdirSync, writeFileSync, mkdirSync
 const { homedir } = require('node:os')
 const { join } = require('node:path')
 const { fdaVerdict, permsSatisfied } = require('./perm-core')
+const { alertSound } = require('./sound')
 
 // 어느 맥에나 있고, 전체 디스크 접근으로만 열리는 자리. 내용은 읽지도 보관하지도 않는다 — 목록만 훑고 닫는다.
 const FDA_PROBES = [
@@ -31,7 +32,7 @@ function resetAcks() { try { writeFileSync(ackFile(), '{}') } catch {} }
 // Electron 은 알림 권한 상태를 알려 주지 않는다 — 한 발 쏘고 «보였나요?» 를 묻는다. 그 대답만 기억한다.
 function sendTest() {
   if (!Notification.isSupported()) return { ok: false }
-  try { new Notification({ title: 'Folder Bot', body: '알림이 켜져 있어요 — 봇이 확인을 기다리거나 일을 끝내면 이렇게 알려 드릴게요.', silent: false }).show(); return { ok: true } } catch { return { ok: false } }
+  try { new Notification({ title: 'Folder Bot', body: '알림이 켜져 있어요 — 봇이 확인을 기다리거나 일을 끝내면 이렇게 알려 드릴게요.', silent: false, ...alertSound() }).show(); return { ok: true } } catch { return { ok: false } }
 }
 
 // 알림 설정 URL 은 macOS 13 에서 바뀌었다 — 새 것부터, 안 열리면 옛 것

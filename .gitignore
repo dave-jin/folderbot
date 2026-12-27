@@ -149,3 +149,5 @@ release/
 .folderbot-data/
 test/tmp/
 desktop/host/
+# 풀린 소리 묶음 — 공개 저장소에 올리지 않는다 (scripts/sounds.mjs)
+sounds/open/

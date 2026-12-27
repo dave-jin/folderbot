@@ -122,6 +122,6 @@ npm run build && node bin/folderbot.mjs init <폴더들이 모인 곳> && node b
 
 ## 라이선스
 
-[MIT](LICENSE). 자유롭게 쓰고 고치고 나누세요.
+[MIT](LICENSE). 자유롭게 쓰고 고치고 나누세요. 단, [`sounds/`](sounds/README.md)의 소리는 ElevenLabs로 만든 것이라 MIT에 들어가지 않습니다.
 
 [Dave(진대연)](https://github.com/dave-jin)가 Claude Code와 함께 만듭니다. 영상 음악은 Kevin MacLeod의 [Digital Lemonade](https://incompetech.com)([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/))입니다.
