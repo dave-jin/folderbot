@@ -61,12 +61,12 @@ export function giveTask(d: GiveDeps, x: GiveIn): GiveOut {
  * 입력칸에 설 것 — 사람이 채팅에서 할 일을 불러올 때(`#`)와 같은 모양이다: «☐ 할 일» 칩 · 사진과 첨부 칩 · 지시문.
  * 내용 · 링크 · 지난 경위는 칩이 가리키는 세부 파일에 있으므로 글로 다시 쏟지 않는다.
  */
-export async function giveDraft(d: Pick<GiveDeps, 'day' | 'write'>, id: string, to: { name: string; abs: string }, own?: string): Promise<GiveDraft> {
+export async function giveDraft(d: Pick<GiveDeps, 'day' | 'write' | 'orchId'>, id: string, to: { id: string; name: string; abs: string }, own?: string): Promise<GiveDraft> {
   const v = d.day.byTask(id); if (!v) throw new Error('할 일을 다시 찾지 못했어요')
   const { t, note } = v, on = note.files.filter((f) => !f.gone), pics = on.filter((f) => f.image).length, desc = [note.body, t.desc].find((s) => s.trim()) ?? ''
   let text = own || note.prompt.trim()
   if (!text) {
-    const made = await d.write({ title: t.title, desc, first: note.first, due: t.due, folder: to.name, history: note.past.map((p) => `${p.when} ${p.text}`).join(' / '), images: pics, links: note.links, files: on.filter((f) => !f.image).map((f) => basename(f.rel)) })
+    const made = await d.write({ title: t.title, desc, first: note.first, due: t.due, folder: to.name, ...(to.id === d.orchId && v.botId === INBOX_ID ? { orch: true } : {}), history: note.past.map((p) => `${p.when} ${p.text}`).join(' / '), images: pics, links: note.links, files: on.filter((f) => !f.image).map((f) => basename(f.rel)) })
     if (made) d.day.setPrompt(id, made)
     text = made || fallbackTodoPrompt({ title: t.title, desc: desc.length > 400 ? '' : desc, images: pics })
   }

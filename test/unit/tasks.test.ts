@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { INBOX_ID } from '../../src/core/day'
-import { bucketOf, bySection, dayGroups, dayOf, findTasks, idsOf, isLate, planGroups, spanTitle, todayLeft, todayParts, weekOf, type TaskRow, type TasksData } from '../../src/core/tasks'
+import { bucketOf, bySection, dayGroups, dayOf, findTasks, idsOf, isLate, planGroups, somedayGroups, spanTitle, todayLeft, todayParts, weekOf, type TaskRow, type TasksData } from '../../src/core/tasks'
 import type { TodayData } from '../../src/core/day'
 import { parseTodo, setMetaLine, splitMeta } from '../../src/core/todo'
 import type { TodoItem } from '../../src/core/types'
@@ -24,12 +24,18 @@ describe('TS · 목록 가르기', () => {
   })
 })
 describe('TS · 묶음', () => {
-  it('계획 — 인박스 · 밀린 일 · 날짜를 정한 일 · 폴더마다 · 언젠가 · 완료한 일 차례, 오늘 할 일은 여기 안 선다', () => {
+  it('계획 — 인박스 · 밀린 일 · 날짜를 정한 일 · 폴더마다 · 완료한 일 차례, 오늘 할 일과 언젠가는 여기 안 선다', () => {
     const l = [row({ title: '폴더 나', botId: 'b', folder: 'B' }), row({ title: '폴더 가' }), row({ title: '인', botId: INBOX_ID }), row({ title: '늦음', due: '2026-12-01' }), row({ title: '오늘', sched: D }), row({ title: '모레', sched: '2026-12-23' }), row({ title: '언젠가', someday: true, due: '2026-12-01' }), row({ title: '끝', done: true, doneAt: D }), row({ title: '모르는 폴더', botId: 'z', folder: 'Z' }), row({ title: '인박스 모레', botId: INBOX_ID, sched: '2026-12-22' })]
-    const g = planGroups(l, D, ['a', 'b']); expect(g.map((x) => [x.key, x.rows.map((r) => r.title).join()])).toEqual([['inbox', '인'], ['late', '늦음'], ['dated', '인박스 모레,모레'], ['f:a', '폴더 가'], ['f:b', '폴더 나'], ['f:z', '모르는 폴더'], ['someday', '언젠가'], ['done', '끝']])
+    const g = planGroups(l, D, ['a', 'b']); expect(g.map((x) => [x.key, x.rows.map((r) => r.title).join()])).toEqual([['inbox', '인'], ['late', '늦음'], ['dated', '인박스 모레,모레'], ['f:a', '폴더 가'], ['f:b', '폴더 나'], ['f:z', '모르는 폴더'], ['done', '끝']])
     expect(planGroups(l, D, ['b', 'a']).filter((x) => x.kind === 'folder').map((x) => x.botId)).toEqual(['b', 'a', 'z'])
     // 어느 줄도 빠지거나 두 번 서지 않는다 — 찾을 때는 오늘 것까지 모두 보인다
     expect(planGroups(l, D, [], true).flatMap((x) => x.rows).sort((a, b) => a.line - b.line)).toEqual(l); expect(planGroups([], D, [])).toEqual([])
+  })
+  it('SD · 언젠가 — 미룬 것만, 인박스 먼저 그다음 왼쪽 목록 차례의 폴더. 끝낸 것과 안 미룬 것은 안 선다', () => {
+    const l = [row({ title: '나', botId: 'b', folder: 'B', someday: true }), row({ title: '가', someday: true, due: '2026-12-01' }), row({ title: '인', botId: INBOX_ID, someday: true }), row({ title: '그냥' }), row({ title: '끝', someday: true, done: true })]
+    expect(somedayGroups(l, D, ['b', 'a']).map((x) => [x.key, x.kind, x.rows.map((r) => r.title).join()])).toEqual([['s:inbox', 'inbox', '인'], ['s:b', 'folder', '나'], ['s:a', 'folder', '가']]); expect(somedayGroups([row({})], D, [])).toEqual([])
+    // 두 탭을 합치면 한 줄도 빠지거나 겹치지 않는다
+    expect([...planGroups(l, D, []), ...somedayGroups(l, D, [])].flatMap((x) => x.rows).sort((a, b) => a.line - b.line)).toEqual(l)
   })
   it('오늘 — 밀린 일은 따로, 시각을 안 정한 일과 정한 일. 수와 시간은 남은 것만 센다', () => {
     const l = [row({ title: '밀림', sched: '2026-12-20', at: 600, min: 90 }), row({ title: '오후', sched: D, at: 900, min: 60 }), row({ title: '오전', sched: D, at: 600, min: 30 }), row({ title: '그냥', sched: D, min: 10 }), row({ title: '마감만', due: D, at: 700, min: 5 }), row({ title: '오늘 끝', sched: D, done: true, doneAt: D, min: 45 }), row({ title: '어제 끝', sched: D, done: true, doneAt: '2026-12-20' }), row({ title: '토', sched: '2026-12-26' }), row({ title: '날짜 없이 끝', done: true, doneAt: D })]

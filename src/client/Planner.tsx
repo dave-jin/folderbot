@@ -24,7 +24,7 @@ import { INBOX_ID, addDays, hasMin, hm, nextDay, readTask } from '../core/day'
 import { dueText } from '../core/due'
 import { ruleText } from '../core/repeat'
 import { findFolders } from '../core/home'
-import { baseSection, bySection, findTasks, idsOf, isLate, namedSections, planGroups, todayParts, whenOf, type PlanGroup, type TaskRow, type TasksData } from '../core/tasks'
+import { baseSection, bySection, findTasks, idsOf, isLate, namedSections, planGroups, somedayGroups, todayParts, whenOf, type PlanGroup, type TaskRow, type TasksData } from '../core/tasks'
 
 /**
  * 플래너 (PL · 2026-12-26 Dave «할일 섹션을 완전히 없애고 … 전체 할일을 한곳에서 정리하고 매니징 하는 1개의 화면 … 오늘 할일만 포커스»)
@@ -32,7 +32,7 @@ import { baseSection, bySection, findTasks, idsOf, isLate, namedSections, planGr
  *
  * 한 화면에 보기가 넷이다. 다른 화면으로 넘어가는 것이 아니라 칸 하나가 열리고 닫힌다.
  * - **오늘** — 오늘 | 시간표 | 오늘 노트. 오늘 할 일만 본다.
- * - **계획** — 모든 할 일 | 오늘 | 시간표. 골라서 오늘이나 시간표로 옮긴다: 끌기 · 줄의 [오늘로] · ⌘ 눌러 여러 개 골라 한 번에.
+ * - **계획** — 할 일 · 언젠가(탭 둘, SD) | 오늘 | 시간표. 골라서 오늘이나 시간표로 옮긴다: 끌기 · 줄의 [오늘로] · ⌘ 눌러 여러 개 골라 한 번에.
  * - **세션** — 볼트 전체 세션 | 고른 대화 | 오케스트레이터 (PO).
  * - **습관** — 습관 표 | 고른 습관의 달성률과 설정 (HB · `Habits.tsx`). 폰은 «오늘» 의 «습관 ›» 으로 들어간다.
  * 오케스트레이터는 모든 보기에 있다: 오늘 = 오른쪽 칸(노트와 번갈아) · 계획 = 시간표 자리 · 세션 = 늘 오른쪽. 자리가 모자라면 오른쪽에서 덮으며 열린다.
@@ -43,7 +43,7 @@ type View = 'today' | 'plan' | 'sess' | 'hab'
 export interface PlannerP {
   c: TodoCtl; t: TodayCtl; n: NoteCtl; go: Go; say: Say; phone?: boolean
   view: View
-  /** 계획에서 바로 펼칠 묶음 — 폴더 id 나 옛 목록 이름(inbox · soon · someday · done) */
+  /** 계획에서 바로 펼칠 묶음 — 폴더 id 나 옛 목록 이름(inbox · soon · done). `someday` 는 «언젠가» 탭이다 */
   focus: string
   /** 폰 — 하루 시간표 한 장 */
   whole: boolean
@@ -129,7 +129,7 @@ function Body({ p, d, now, w, note }: { p: PlannerP; d: TasksData; now: number; 
   const [edit, setEdit] = useState<Edit | null>(null), [choose, setChoose] = useState(false), [picked, setPicked] = useState<string[]>([])
   const ids = useMemo(() => idsOf(d.todos), [d])
   const chosen = useMemo(() => d.todos.filter((t) => picked.includes(ids.get(t)!)), [d, picked, ids])
-  useEffect(() => { setChoose(false); setPicked([]); setEdit(null) }, [p.view])
+  useEffect(() => { setChoose(false); setPicked([]); setEdit(null) }, [p.view, p.focus === 'someday'])   // eslint-disable-line react-hooks/exhaustive-deps
   useEsc(() => { setPicked([]); setChoose(false) }, choose || picked.length > 1)
   // 여러 개를 옮기면(끌기 · 막대) 고른 표시도 푼다
   const x: Ctx = { ...x0, many: async (l, to) => { const r = await x0.many(l, to); if (r) setPicked([]); return r } }
@@ -178,12 +178,14 @@ interface RowP {
   folder: boolean
   /** 줄에 뜨는 단추 — 오늘로 · 시간 잡기 */
   quick?: 'today' | 'slot'
+  /** SD · 언젠가로 미루기 · 할 일로 꺼내기 — 계획의 왼쪽 칸에서만 */
+  shelf?: boolean
   choose?: boolean; chosen?: boolean
   onPick: (e: React.MouseEvent) => void
   onEdit: (el: HTMLElement) => void
   many?: () => TaskRow[] | null
 }
-function Row({ x, t, id, on, folder, quick, choose, chosen, onPick, onEdit, many }: RowP) {
+function Row({ x, t, id, on, folder, quick, shelf, choose, chosen, onPick, onEdit, many }: RowP) {
   const { d, phone } = x, el = useRef<HTMLDivElement>(null), [pop, setPop] = useState<Anchor | null>(null), ss = useSessOf(t), line = !t.done && !choose ? ss[0] : undefined
   const w = t.done ? t.doneAt : whenOf(t), late = isLate(t, d.day), timed = t.sched === d.day && t.at !== undefined, onlyDue = !t.done && !t.sched && !!t.due
   const right = timed && !t.done ? hm(t.at!) : w && !onlyDue && !(t.sched === d.day && !t.done) ? `${dayWord(w, d.day)}${!t.done && !late && t.at !== undefined && t.sched ? ` ${hm(t.at)}` : ''}` : ''
@@ -201,23 +203,26 @@ function Row({ x, t, id, on, folder, quick, choose, chosen, onPick, onEdit, many
     {t.due && !t.done ? <Due due={t.due} /> : null}
     {right ? <span className={`dy ${late ? 'late' : ''}`}>{right}</span> : null}
     {t.done || choose ? null : phone ? quick === 'today' ? <button className="sun" onClick={() => void x.toDay(t, d.day)} aria-label={`«${t.title}» 오늘로`}><Icon n="sun" size={18} /></button> : null
-      : <span className="pl-q">{quick === 'today' ? <button className="btn sm" onClick={() => void x.toDay(t, d.day)}>오늘로</button> : quick ? <button className="btn sm" onClick={(e) => setPop(anchorOf(e.currentTarget, { right: true }))}>{timed ? '시간 바꾸기' : '시간 잡기'}</button> : null}<GiveBtn t={t} onDone={() => void x.done(t)} /></span>}
+      : <span className="pl-q">{shelf && t.someday ? <button className="btn sm" onClick={() => void x.toDay(t, null)}>할 일로</button> : null}{quick === 'today' ? <button className="btn sm" onClick={() => void x.toDay(t, d.day)}>오늘로</button> : quick ? <button className="btn sm" onClick={(e) => setPop(anchorOf(e.currentTarget, { right: true }))}>{timed ? '시간 바꾸기' : '시간 잡기'}</button> : null}{shelf && !t.someday ? <button className="btn sm pl-sm" onClick={() => void x.someday(t)}>언젠가</button> : null}{t.someday ? null : <GiveBtn t={t} onDone={() => void x.done(t)} />}</span>}
     {line ? <SessLine x={line} n={ss.length} /> : null}
     {pop ? <Float at={pop} onClose={() => setPop(null)} className="menu td-pop" width={268}><Slots a={x.acts(d.day)} t={t} after={() => setPop(null)} /></Float> : null}
   </div>
 }
 
-// ───────── 모든 할 일 ─────────
+// ───────── 할 일 · 언젠가 ─────────
 const FOLD = 'fb:plan-fold'
 const readFold = (): Record<string, boolean> => { try { const r = JSON.parse(localStorage.getItem(FOLD) ?? '{}'); return r && typeof r === 'object' && !Array.isArray(r) ? r : {} } catch { return {} } }
-/** 처음에는 언젠가와 완료한 일만 접혀 있다 — 그 뒤로는 이 기기에서 접고 편 대로 */
-const opened = (f: Record<string, boolean>, g: PlanGroup) => f[g.key] ?? !(g.kind === 'someday' || g.kind === 'done')
-const focusKey = (f: string): string => (f === 'soon' ? 'dated' : ['inbox', 'late', 'dated', 'someday', 'done'].includes(f) ? f : ['', 'all', 'any', 'lists', 'today', 'sess'].includes(f) ? '' : `f:${f}`)
+/** 처음에는 완료한 일만 접혀 있다 — 그 뒤로는 이 기기에서 접고 편 대로 */
+const opened = (f: Record<string, boolean>, g: PlanGroup) => f[g.key] ?? g.kind !== 'done'
+const focusKey = (f: string): string => (f === 'soon' ? 'dated' : ['inbox', 'late', 'dated', 'done'].includes(f) ? f : ['', 'all', 'any', 'lists', 'today', 'sess', 'someday'].includes(f) ? '' : `f:${f}`)
 interface AllP { x: Ctx; p: PlannerP; ids: Map<TaskRow, string>; choose: boolean; picked: string[]; setPicked: (l: string[]) => void; chosen: TaskRow[]; openEdit: (key: string, el?: HTMLElement | null) => void; bulk: (to: Bulk) => Promise<void> }
 function AllPane({ x, p, ids, choose, picked, setPicked, chosen, openEdit, bulk }: AllP) {
   const { s } = useStore(); const { c, d, phone } = x, [q, setQ] = useState(''), find = q.trim(), [fold, setFoldS] = useState(readFold), [re, setRe] = useState<string[] | null>(null), [adding, setAdding] = useState(''), sc = useRef<HTMLDivElement>(null), from = useRef('')
   const setFold = (v: Record<string, boolean>) => { setFoldS(v); try { localStorage.setItem(FOLD, JSON.stringify(v)) } catch { /* 꽉 찬 저장소 */ } }
-  const groups = useMemo(() => planGroups(find ? findTasks(d.todos, find) : d.todos, d.day, p.order.split('|'), !!find), [d, find, p.order]), total = useMemo(() => d.todos.filter((t) => !t.done).length, [d])
+  // SD · 탭 둘 — 주소가 정한다(`#todo=someday`). 찾을 때는 어느 탭에서든 모든 할 일에서 찾는다
+  const some = p.focus === 'someday', shelf = some && !find
+  const groups = useMemo(() => { const o = p.order.split('|'); return find ? planGroups(findTasks(d.todos, find), d.day, o, true) : some ? somedayGroups(d.todos, d.day, o) : planGroups(d.todos, d.day, o) }, [d, find, p.order, some])
+  const [total, laid] = useMemo(() => { const l = d.todos.filter((t) => !t.done), n = l.filter((t) => t.someday).length; return [l.length - n, n] }, [d])
   const folders = groups.filter((g) => g.kind === 'folder'), shut = folders.length > 0 && folders.every((g) => !opened(fold, g))
   // 폴더 화면의 «전체» 나 옛 주소로 들어오면 그 묶음을 펴고 거기로
   const key = focusKey(p.focus)
@@ -229,25 +234,26 @@ function AllPane({ x, p, ids, choose, picked, setPicked, chosen, openEdit, bulk 
     from.current = id
     setPicked(e.metaKey || e.ctrlKey ? (picked.includes(id) ? picked.filter((v) => v !== id) : [...picked, id]) : [id])
   }
-  // 오늘이나 시간표의 것을 여기 놓으면 날짜를 뺀다
-  const dr = useDrop((t) => { const l = drag.many as TaskRow[] | null; if (l && l.length > 1) void x.many(l, { k: 'day', day: null }); else void x.toDay(t as TaskRow, null) }, (t) => !!t.sched || !!(t as TaskRow).someday)
-  const rows = (l: TaskRow[], kind: PlanGroup['kind']) => l.map((t) => { const id = ids.get(t)!, on = picked.includes(id); return <Row key={id} x={x} t={t} id={id} on={choose ? false : on} choose={choose && !t.done} chosen={on} folder={kind !== 'folder' && kind !== 'inbox'} quick={t.sched === d.day ? undefined : 'today'} onPick={(e) => pick(t, id, e)} onEdit={(el) => { setPicked([id]); openEdit(keyOf(t), el) }} many={() => (on && chosen.length > 1 ? chosen : null)} /> })
+  // 오늘이나 시간표의 것을 여기 놓으면 날짜를 뺀다. 언젠가 탭에 놓으면 언젠가로 — 탭 이름에 놓아도 같다
+  const out = (t: unknown) => { const l = drag.many as TaskRow[] | null; if (l && l.length > 1) void x.many(l, { k: 'day', day: null }); else void x.toDay(t as TaskRow, null) }, lay = (t: unknown) => { const l = drag.many as TaskRow[] | null; if (l && l.length > 1) void x.many(l, { k: 'someday' }); else void x.someday(t as TaskRow) }
+  const dr = useDrop(shelf ? lay : out, (t) => (shelf ? !(t as TaskRow).someday : !!t.sched || !!(t as TaskRow).someday)), d1 = useDrop(out, (t) => !!t.sched || !!(t as TaskRow).someday), d2 = useDrop(lay, (t) => !(t as TaskRow).someday)
+  const rows = (l: TaskRow[], kind: PlanGroup['kind']) => l.map((t) => { const id = ids.get(t)!, on = picked.includes(id); return <Row key={id} x={x} t={t} id={id} on={choose ? false : on} choose={choose && !t.done} chosen={on} folder={kind !== 'folder' && kind !== 'inbox'} quick={t.sched === d.day ? undefined : 'today'} shelf onPick={(e) => pick(t, id, e)} onEdit={(el) => { setPicked([id]); openEdit(keyOf(t), el) }} many={() => (on && chosen.length > 1 ? chosen : null)} /> })
   let labeled = false
   return <div className={`pl-pane pl-all ${dr.over ? 'drop' : ''}`} {...dr.props}>
-    {phone ? null : <div className="pl-t"><h2>모든 할 일</h2><span className="dd">{total}</span><span className="sp" /></div>}
+    {choose ? null : <div className="pl-t pl-two" role="tablist" aria-label="할 일과 언젠가">{([['all', '할 일', total, !some, d1], ['someday', '언젠가', laid, some, d2]] as const).map(([k, name, n, on, v]) => <button key={k} role="tab" aria-selected={on} data-tab={k} className={v.over ? 'over' : ''} onClick={() => { if (!on) p.open(k) }} {...v.props}><h2>{name}</h2><span className="dd">{n}</span></button>)}</div>}
     {choose ? null : <div className="tk-find"><Icon n="search" size={phone ? 16 : 13} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="할 일이나 폴더 이름으로 찾기" aria-label="할 일이나 폴더 이름으로 찾기" onKeyDown={(e) => { if (e.key === 'Escape' && q) { e.preventDefault(); e.stopPropagation(); setQ('') } }} />{q ? <button className="ib" onClick={() => setQ('')} aria-label="찾는 말 지우기"><Icon n="x" size={12} /></button> : null}</div>}
     <div className="pl-sc" ref={sc}>
       {groups.map((g) => {
-        const on = !!find || opened(fold, g), label = g.kind === 'folder' && !labeled; if (label) labeled = true
+        const on = !!find || opened(fold, g), label = g.kind === 'folder' && !labeled && !shelf; if (label) labeled = true
         return <section key={g.key} data-g={g.key}>
           {label ? <div className="pl-lb"><span>날짜를 안 정한 일</span><span className="sp" />{find || folders.length < 2 ? null : <button className="btn ghost sm" onClick={() => setFold({ ...fold, ...Object.fromEntries(folders.map((f) => [f.key, shut])) })}>{shut ? '모두 펴기' : '모두 접기'}</button>}</div> : null}
-          <GroupHead g={g} on={on} fixed={!!find} toggle={() => setFold({ ...fold, [g.key]: !on })} x={x} bot={g.botId ? s.bots.find((b) => b.id === g.botId) : undefined} go={() => p.go(g.botId!)} onSec={(g.kind === 'folder' || g.kind === 'inbox') && !find && !choose ? () => { if (!on) setFold({ ...fold, [g.key]: true }); setAdding(g.key) } : undefined} onLate={g.kind === 'late' && !choose ? () => setRe(g.rows.map(keyOf)) : undefined} />
-          {!on ? null : (g.kind === 'folder' || g.kind === 'inbox') && !find ? <Secs x={x} g={g} rows={rows} adding={adding === g.key} done={() => setAdding('')} /> : rows(g.rows, g.kind)}
+          <GroupHead g={g} on={on} fixed={!!find} shelf={shelf} toggle={() => setFold({ ...fold, [g.key]: !on })} x={x} bot={g.botId ? s.bots.find((b) => b.id === g.botId) : undefined} go={() => p.go(g.botId!)} onSec={(g.kind === 'folder' || g.kind === 'inbox') && !find && !choose && !shelf ? () => { if (!on) setFold({ ...fold, [g.key]: true }); setAdding(g.key) } : undefined} onLate={g.kind === 'late' && !choose ? () => setRe(g.rows.map(keyOf)) : undefined} />
+          {!on ? null : (g.kind === 'folder' || g.kind === 'inbox') && !find && !shelf ? <Secs x={x} g={g} rows={rows} adding={adding === g.key} done={() => setAdding('')} /> : rows(g.rows, g.kind)}
         </section>
       })}
-      {groups.length ? null : <div className="td-none tk-none">{find ? `«${find}» 이 든 할 일이나 폴더가 없어요.` : '모든 할 일을 정리했어요.'}</div>}
+      {groups.length ? null : <div className="td-none tk-none">{find ? `«${find}» 이 든 할 일이나 폴더가 없어요.` : some ? '미뤄 둔 일이 없어요. 지금 안 할 일은 언젠가로 옮겨 두세요.' : '모든 할 일을 정리했어요.'}</div>}
     </div>
-    {choose || chosen.length > 1 ? <BulkBar n={chosen.length} d={d} bulk={bulk} clear={choose ? undefined : () => setPicked([])} /> : phone ? <Add x={x} phone def={{ day: null }} /> : null}
+    {choose || chosen.length > 1 ? <BulkBar n={chosen.length} d={d} back={chosen.length ? chosen.every((t) => t.someday) : shelf} bulk={bulk} clear={choose ? undefined : () => setPicked([])} /> : phone ? <Add x={x} phone def={{ day: null, some }} /> : null}
     {re ? <Later x={x} keys={re} close={() => setRe(null)} /> : null}
   </div>
 }
@@ -262,22 +268,22 @@ function SecDrop({ x, bot, name, to, children }: { x: Ctx; bot: string; name: st
   const dr = useDrop((t) => { const v = t as TaskRow; void (v.botId === bot ? x.toSection(v, to) : x.assign(v, bot, to)) }, (t) => !t.rel && !t.done && !(drag.many && drag.many.length > 1) && !t.sched && !(t as TaskRow).someday && (t.botId !== bot || ((t as TaskRow).section ?? '') !== to))
   return <div className={`pl-sg ${dr.over ? 'over' : ''}`} data-sg={name} {...dr.props}>{children}</div>
 }
-function GroupHead({ g, on, fixed, toggle, x, bot, go, onLate, onSec }: { g: PlanGroup; on: boolean; fixed: boolean; toggle: () => void; x: Ctx; bot?: Parameters<typeof botDueChip>[0] & { color: string; orchestrator?: boolean }; go: () => void; onLate?: () => void; onSec?: () => void }) {
-  const dr = useDrop((t) => { const l = (drag.many ?? [t]) as TaskRow[]; if (g.kind === 'someday') void (l.length > 1 ? x.many(l, { k: 'someday' }) : x.someday(l[0])); else void (l.length > 1 ? x.many(l.filter((v) => v.botId !== g.botId), { k: 'folder', id: g.botId!, name: g.title }) : x.assign(l[0], g.botId!)) }, (t) => (g.kind === 'folder' ? t.botId !== g.botId && !t.rel : g.kind === 'someday' ? !(t as TaskRow).someday : false))
+function GroupHead({ g, on, fixed, shelf, toggle, x, bot, go, onLate, onSec }: { g: PlanGroup; on: boolean; fixed: boolean; /** 언젠가 탭 — 미룬 것끼리만 폴더를 옮긴다. 밖에서 온 것은 칸이 받아 언젠가로 */ shelf: boolean; toggle: () => void; x: Ctx; bot?: Parameters<typeof botDueChip>[0] & { color: string; orchestrator?: boolean }; go: () => void; onLate?: () => void; onSec?: () => void }) {
+  const dr = useDrop((t) => { const l = (drag.many ?? [t]) as TaskRow[]; if (g.kind === 'someday') void (l.length > 1 ? x.many(l, { k: 'someday' }) : x.someday(l[0])); else void (l.length > 1 ? x.many(l.filter((v) => v.botId !== g.botId), { k: 'folder', id: g.botId!, name: g.title }) : x.assign(l[0], g.botId!)) }, (t) => (g.kind === 'folder' ? t.botId !== g.botId && !t.rel && (!shelf || !!(t as TaskRow).someday) : g.kind === 'someday' ? !(t as TaskRow).someday : false))
   const due = bot ? botDueChip(bot) : null
   return <div className={`pl-gh ${dr.over ? 'over' : ''}`} {...dr.props}>
-    <button className="t" onClick={toggle} disabled={fixed} aria-expanded={on}><Icon n={on ? 'chevd' : 'chev'} size={10} />{g.kind === 'folder' ? <FolderBot color={bot?.color ?? '#8a8a8a'} size={x.phone ? 20 : 16} mood="idle" mono /> : null}<b className="el">{g.title}</b><span>{g.rows.length}</span></button>
+    <button className="t" onClick={toggle} disabled={fixed} aria-expanded={on}><Icon n={on ? 'chevd' : 'chev'} size={10} />{g.kind === 'folder' ? <FolderBot color={bot?.color ?? '#8a8a8a'} size={x.phone ? 20 : 16} mood="idle" mono /> : g.kind === 'inbox' ? <Icon n="inbox" size={x.phone ? 18 : 14} /> : null}<b className="el">{g.title}</b><span>{g.rows.length}</span></button>
     {onLate ? <button className="btn ghost sm" onClick={onLate}>다시 정하기</button> : null}
     {onSec ? <button className="ib pl-op" onClick={onSec} title="섹션 추가" aria-label={`«${g.title}» 에 섹션 추가`}><Icon n="plus" size={x.phone ? 18 : 13} /></button> : null}
     {g.kind === 'folder' ? <button className="btn ghost sm pl-op" onClick={go}>폴더 열기</button> : null}
     {due ? <span className={`due ${due.tone}`} title={due.line ? '할 일 마감' : '폴더 마감'}>{due.text}</span> : null}
   </div>
 }
-function BulkBar({ n, d, bulk, clear }: { n: number; d: TasksData; bulk: (to: Bulk) => Promise<void>; clear?: () => void }) {
+function BulkBar({ n, d, back, bulk, clear }: { n: number; d: TasksData; /** 고른 것이 모두 언젠가 — 할 일로 꺼낸다 */ back: boolean; bulk: (to: Bulk) => Promise<void>; clear?: () => void }) {
   const [day, setDay] = useState<Anchor | null>(null), [fold, setFold] = useState<Anchor | null>(null), [busy, setBusy] = useState(false)
   const run = (to: Bulk) => { setDay(null); setFold(null); setBusy(true); void bulk(to).finally(() => setBusy(false)) }, no = !n || busy
   return <div className="pl-bar" role="toolbar" aria-label="고른 할 일"><span className="c">{n}개 고름</span>
-    <button className="btn primary" disabled={no} onClick={() => run({ k: 'day', day: d.day })}>오늘로</button><button className="btn" disabled={no} onClick={(e) => setDay(anchorOf(e.currentTarget))}>날짜</button><button className="btn" disabled={no} onClick={(e) => setFold(anchorOf(e.currentTarget))}>폴더</button><button className="btn" disabled={no} onClick={() => run({ k: 'someday' })}>언젠가</button>
+    <button className="btn primary" disabled={no} onClick={() => run({ k: 'day', day: d.day })}>오늘로</button><button className="btn" disabled={no} onClick={(e) => setDay(anchorOf(e.currentTarget))}>날짜</button><button className="btn" disabled={no} onClick={(e) => setFold(anchorOf(e.currentTarget))}>폴더</button><button className="btn" disabled={no} onClick={() => run(back ? { k: 'day', day: null } : { k: 'someday' })}>{back ? '할 일로' : '언젠가'}</button>
     {clear ? <button className="ib" onClick={clear} title="고르기 풀기 (Esc)" aria-label="고르기 풀기"><Icon n="x" size={12} /></button> : null}
     {day ? <DayPop at={day} day={d.day} onClose={() => setDay(null)} onPick={(k) => run({ k: 'day', day: k })} /> : null}
     {fold ? <FolderPop at={fold} inbox onClose={() => setFold(null)} onPick={(id, name) => run({ k: 'folder', id, name })} /> : null}</div>
@@ -307,15 +313,16 @@ function TodayPane({ x, p, plan, now, openEdit, stack, onNote }: { x: Ctx; p: Pl
 
 // ───────── 적기 ─────────
 /** 글에 적힌 날 · 시각 · 걸리는 시간 · #폴더가 이긴다. 안 적으면 칩이 가리키는 날과 폴더로 간다. 이미 있는 일이면 새로 적지 않고 «오늘로» 올릴 수 있다 */
-function Add({ x, def, phone, note: canNote }: { x: Ctx; def: { day: string | null }; phone?: boolean; note?: boolean }) {
-  const { s } = useStore(); const { c, d } = x, [v, setV] = useState(''), [note, setNote] = useState(false), [to, setTo] = useState<{ id: string; name: string } | null>(null), [on, setOn] = useState<string | null>(def.day), [pop, setPop] = useState<Anchor | null>(null), [dp, setDp] = useState<Anchor | null>(null)
-  useEffect(() => setOn(def.day), [def.day])
+function Add({ x, def, phone, note: canNote }: { x: Ctx; def: { day: string | null; /** SD · 언젠가 탭에서 적으면 언젠가로 */ some?: boolean }; phone?: boolean; note?: boolean }) {
+  const { s } = useStore(); const { c, d } = x, [v, setV] = useState(''), [note, setNote] = useState(false), [to, setTo] = useState<{ id: string; name: string } | null>(null), [on, setOn] = useState<string | null>(def.day), [some, setSome] = useState(!!def.some), [pop, setPop] = useState<Anchor | null>(null), [dp, setDp] = useState<Anchor | null>(null)
+  const reset = () => { setOn(def.day); setSome(!!def.some) }
+  useEffect(reset, [def.day, def.some])   // eslint-disable-line react-hooks/exhaustive-deps
   const r = readTask(v), tag = r.tag ? findFolders(s.bots, r.tag, 1)[0] : undefined, id = to?.id ?? INBOX_ID, day = r.day ? (r.day < d.day ? d.day : r.day) : on ?? (r.at !== undefined ? d.day : null), text = v.trim()
   const w = text.normalize('NFC').toLowerCase(), hits = note || w.length < 2 ? [] : d.todos.filter((t) => !t.done && t.sched !== d.day && t.title.normalize('NFC').toLowerCase().includes(w)).slice(0, 3)
-  const submit = (e: React.FormEvent) => { e.preventDefault(); if (!text) return; setV(''); setTo(null); setOn(def.day); if (note) void c.add(text, INBOX_ID, d.day); else void c.add(text, id, undefined, { day: on }) }
+  const submit = (e: React.FormEvent) => { e.preventDefault(); if (!text) return; setV(''); setTo(null); reset(); if (note) void c.add(text, INBOX_ID, d.day); else void c.add(text, id, undefined, some ? { day: null, someday: true } : { day: on }) }
   const found = hits.length ? <div className="td-hits"><div className="lab">이미 있는 일</div>{hits.map((t) => <div key={`${t.botId}:${t.line}:${t.rel ?? ''}`} className="td-near"><span className="el">{plainTitle(t.title)}</span><span className="f el">{t.folder}</span><button type="button" className="btn sm" onClick={() => { setV(''); void x.toDay(t, d.day) }}>오늘로</button></div>)}</div> : null
-  const chips = !note && text ? <div className="tk-chips"><button type="button" onClick={(e) => setDp(anchorOf(e.currentTarget))} title="할 날"><Icon n="cal" size={12} />{day ? dayWord(day, d.day) : '날짜 없음'}</button>{r.at !== undefined || r.min ? <span><Icon n="clock" size={12} />{[r.at !== undefined ? hm(r.at) : '', r.min ? minText(r.min) : ''].filter(Boolean).join(' · ')}</span> : null}{r.rep ? <span><Icon n="loop" size={12} />{ruleText(r.rep, true)}</span> : null}{r.due ? <span>{dueText(r.due)} 마감</span> : null}<button type="button" onClick={(e) => setPop(anchorOf(e.currentTarget))} title="넣을 폴더"><Icon n="folder" size={12} />{tag ? tag.displayName || tag.name : to?.name ?? '인박스'}</button></div> : null
-  const pops = <>{pop ? <FolderPop at={pop} inbox onClose={() => setPop(null)} onPick={(k, name) => { setTo({ id: k, name }); setPop(null) }} /> : null}{dp ? <DayPop at={dp} day={d.day} onClose={() => setDp(null)} onPick={(k) => { setOn(k); setDp(null) }} /> : null}</>
+  const chips = !note && text ? <div className="tk-chips"><button type="button" onClick={(e) => setDp(anchorOf(e.currentTarget))} title="할 날"><Icon n="cal" size={12} />{day ? dayWord(day, d.day) : some ? '언젠가' : '날짜 없음'}</button>{r.at !== undefined || r.min ? <span><Icon n="clock" size={12} />{[r.at !== undefined ? hm(r.at) : '', r.min ? minText(r.min) : ''].filter(Boolean).join(' · ')}</span> : null}{r.rep ? <span><Icon n="loop" size={12} />{ruleText(r.rep, true)}</span> : null}{r.due ? <span>{dueText(r.due)} 마감</span> : null}<button type="button" onClick={(e) => setPop(anchorOf(e.currentTarget))} title="넣을 폴더"><Icon n="folder" size={12} />{tag ? tag.displayName || tag.name : to?.name ?? '인박스'}</button></div> : null
+  const pops = <>{pop ? <FolderPop at={pop} inbox onClose={() => setPop(null)} onPick={(k, name) => { setTo({ id: k, name }); setPop(null) }} /> : null}{dp ? <DayPop at={dp} day={d.day} someday={() => { setOn(null); setSome(true); setDp(null) }} onClose={() => setDp(null)} onPick={(k) => { setOn(k); setSome(false); setDp(null) }} /> : null}</>
   // 단추를 눌러도 글자 칸이 초점을 잃지 않는다 — 자판이 내려가며 줄이 밀리면 누른 단추가 손가락 밑에서 달아나 눌리지 않는다
   if (phone) return <form className="td-qa" onSubmit={submit} onMouseDown={(e) => { if (!(e.target as HTMLElement).closest('input, .menu')) e.preventDefault() }}>{found}{chips}<div className="qpill">{canNote ? <span className="seg" role="group" aria-label="무엇으로 적을지">{([[false, '할 일'], [true, '노트']] as const).map(([k, t]) => <button key={t} type="button" className={note === k ? 'on' : ''} aria-pressed={note === k} onClick={() => setNote(k)}>{t}</button>)}</span> : null}<input value={v} onChange={(e) => setV(e.target.value)} placeholder={note ? '떠오른 생각 적기' : '할 일 적기'} aria-label={note ? '오늘 노트에 적기' : '할 일 적기'} enterKeyHint="done" /><button className="snd" disabled={!text} aria-label="적기"><Icon n="up" size={18} /></button></div>{pops}</form>
   return <form className="tk-add" onSubmit={submit}>{found}<div className="r"><Icon n="plus" size={14} /><input value={v} onChange={(e) => setV(e.target.value)} placeholder="할 일 적기 — «매주 토 9시 발행» 도 돼요" aria-label="할 일 적기" title={`날 · 시각 · 걸리는 시간 · #폴더를 글에서 읽어요${calOn({ cal: { ...d.cal, events: [] } }) ? '. 시각을 정하면 구글 캘린더에도 들어가요' : ''}`} onKeyDown={(e) => { if (e.key === 'Escape') { setV(''); e.currentTarget.blur() } }} /></div>{chips}{pops}</form>

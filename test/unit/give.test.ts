@@ -59,7 +59,7 @@ describe('PO · GD · 폴더로 넘기기', () => {
     expect(() => giveTask(d, at('우유 사기'))).toThrow('어느 폴더로'); expect(made).toHaveLength(0)
     giveTask(d, { ...at('우유 사기'), to: 'b2' }); await tick(); expect(md('책')).toContain('우유 사기'); expect(md('')).not.toContain('우유'); expect(row('우유 사기')).toMatchObject({ botId: 'b2', id: made[0].task }); expect(filled[0].bot).toBe('b2')
   })
-  it('오케스트레이터에게 맡기면 할 일은 제자리에 있고 세션만 거기서 돈다', () => { giveTask(d, { ...at('강의안'), to: 'orch' }); expect(made[0].botId).toBe('orch'); expect(row('강의안').botId).toBe('b1'); giveTask(d, { ...at('우유 사기'), to: 'orch' }); expect(row('우유 사기').botId).toBe('inbox') })
+  it('오케스트레이터에게 맡기면 할 일은 제자리에 있고 세션만 거기서 돈다. 인박스의 일만 «폴더 없는 일» 로 짓는다', async () => { giveTask(d, { ...at('강의안'), to: 'orch' }); expect(made[0].botId).toBe('orch'); expect(row('강의안').botId).toBe('b1'); giveTask(d, { ...at('우유 사기'), to: 'orch' }); expect(row('우유 사기').botId).toBe('inbox'); await tick(); expect(asked.map((x) => !!x.orch)).toEqual([false, true]) })
   it('제안 · 끝낸 일 · 그사이 바뀐 줄은 넘기지 않는다', () => {
     const p = day.tasks('2026-12-26', 1).proposals[0]; expect(() => giveTask(d, { who: 'b1', line: p.line, title: p.title })).toThrow('제안'); expect(() => giveTask(d, { who: 'b1', line: 4, title: '끝난 일' })).toThrow('이미 끝낸'); expect(() => giveTask(d, { who: 'b1', line: 2, title: '다른 이름' })).toThrow('바뀌었'); expect(made).toHaveLength(0)
   })

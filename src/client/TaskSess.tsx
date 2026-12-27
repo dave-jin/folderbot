@@ -19,6 +19,7 @@ import type { Bot, SessionInfo } from '../core/types'
  *
  * - 넘기는 길은 `useGiving` 하나다. 할 일 줄 · 상세 창 · 폴더의 할 일 칸이 모두 `GiveCtx` 로 이것을 부른다.
  * - GD(2026-12-27) · 누르면 새 세션이 열리고 시킬 말이 입력칸에 선다. 사람이 읽고 고쳐서 보낸다 — 여기서 시작하지 않는다.
+ * - SD(2026-12-28) · 인박스의 일은 폴더를 고르지 않아도 된다. [맡기기] 가 바로 오케스트레이터의 새 세션을 연다 — 할 일은 인박스에 남는다. 폴더로 보내는 길은 옆에 따로 있다.
  * - 이미 도는 세션이 있으면 있던 화면에 머물고, 알림의 «세션 보기» 로 간다.
  */
 type T = Pick<TaskRow, 'botId' | 'line' | 'title' | 'rel' | 'nth' | 'id'>
@@ -26,7 +27,7 @@ export interface GiveOpt { to?: string; again?: boolean; /** 넘긴 뒤 — 상�
 export interface GiveApi {
   /** 할 일 번호 → 그 세션들(급한 것이 앞) */
   by: Map<string, SessionInfo[]>
-  orchId: string
+  orchId: string; orchColor: string
   give: (t: T, el: HTMLElement | null, o?: GiveOpt) => void
   /** 하던 세션의 입력칸에 채우기만 */
   cont: (t: T) => void
@@ -46,7 +47,7 @@ export const tellDone = (body: Record<string, unknown>, todos?: { id?: string; b
 }
 
 export function useGiving({ say, see, cont, open }: { say: Say; see: GiveApi['see']; cont: (t: T) => void; /** 채워진 새 세션으로 간다 */ open: GiveApi['see'] }): { api: GiveApi; ui: ReactNode } {
-  const { s, refresh, dispatch } = useStore(), orchId = s.bots.find((b) => b.orchestrator)?.id ?? 'orch'
+  const { s, refresh, dispatch } = useStore(), orch = s.bots.find((b) => b.orchestrator), orchId = orch?.id ?? 'orch', orchColor = orch?.color ?? '#e08850'
   const [tick, setTick] = useState(0); useEffect(() => { const t = window.setInterval(() => setTick((n) => n + 1), 30_000); return () => window.clearInterval(t) }, [])
   const by = useMemo(() => taskSessions(Object.values(s.sessionsByBot).flat()), [s.sessionsByBot, tick])
   const [busy, setBusy] = useState(''), [pick, setPick] = useState<{ at: Anchor; t: T; o: GiveOpt } | null>(null)
@@ -76,7 +77,7 @@ export function useGiving({ say, see, cont, open }: { say: Say; see: GiveApi['se
   const ui = <>
     {pick ? <FolderPop at={pick.at} cands head="어느 폴더로 넘길까요?" onClose={() => setPick(null)} onPick={(id) => { setPick(null); void send(pick.t, { ...pick.o, to: id }) }} onStart={(rel, name) => { setPick(null); void start(rel, name, pick.t, pick.o) }} /> : null}
   </>
-  return { api: { by, orchId, give, cont, see, busy }, ui }
+  return { api: { by, orchId, orchColor, give, cont, see, busy }, ui }
 }
 
 // ───────── 조각 ─────────
@@ -93,19 +94,23 @@ export function SessLine({ x, n = 1 }: { x: SessionInfo; /** 이 할 일의 세�
 }
 /** 시간표 칸 · 폴더의 할 일 줄에는 점 하나 */
 export function TaskDot({ t }: { t: Pick<T, 'id'> }) { const x = useSessOf(t)[0]; if (!x) return null; const k = stateOf(x); return k === 'idle' ? null : <Dot k={k} title={`세션 ${STATE_LABEL[k]}`} /> }
-/** 할 일 줄에 뜨는 단추 — 도는 세션이 있으면 상태가 대신 선다 */
+/** 할 일 줄에 뜨는 단추 — 도는 세션이 있으면 상태가 대신 선다. 인박스의 일은 맡기기가 먼저, 폴더로 넘기기는 그림만 */
 export function GiveBtn({ t, onDone }: { t: TaskRow; onDone: () => void }) {
   const g = useGive(), x = useSessOf(t)[0]; if (!g) return null
   const k = x ? stateOf(x) : undefined
-  return k === 'wait' || k === 'run' || k === 'draft' ? null : k === 'done' ? <button className="btn sm" onClick={onDone}>할 일 끝냄</button> : <button className="btn sm" data-give disabled={g.busy === keyOf(t)} onClick={(e) => g.give(t, e.currentTarget)}><Icon n="give" size={12} />폴더로 넘기기</button>
+  return k === 'wait' || k === 'run' || k === 'draft' ? null : k === 'done' ? <button className="btn sm" onClick={onDone}>할 일 끝냄</button> : <>
+    {t.botId === INBOX_ID ? <button className="btn sm" data-give-orch title="오케스트레이터에게 맡기기" disabled={g.busy === keyOf(t)} onClick={(e) => g.give(t, e.currentTarget, { to: g.orchId })}><FolderBot color={g.orchColor} size={14} mood="idle" mono />맡기기</button> : null}
+    <button className="btn sm" data-give title="폴더로 넘기기" aria-label="폴더로 넘기기" disabled={g.busy === keyOf(t)} onClick={(e) => g.give(t, e.currentTarget)}><Icon n="give" size={12} />{t.botId === INBOX_ID ? null : '넘기기'}</button></>
 }
 /** 상세 창 바닥 — 큰 단추와 다른 길 둘. `ready` 는 적던 글을 먼저 저장한다 */
 export function GiveSplit({ t, phone, ready, close }: { t: T; phone?: boolean; ready: () => Promise<T | null>; close: () => void }) {
   const g = useGive(), l = useSessOf(t), [menu, setMenu] = useState<Anchor | null>(null), [wait, setWait] = useState(false), main = useRef<HTMLButtonElement>(null); if (!g) return null
   const run = (f: (w: T) => void) => { setMenu(null); if (wait) return; setWait(true); void ready().then((w) => { if (w) f(w) }).finally(() => setWait(false)) }, on = l.some((x) => live(x)), no = wait || !!g.busy
+  if (t.botId === INBOX_ID) return <span className="split pl-give two"><button className="btn primary" data-give-orch title="오케스트레이터에게 맡기기" disabled={no} onClick={() => run((w) => g.give(w, null, { to: g.orchId, again: on, after: close }))}><FolderBot color={g.orchColor} size={phone ? 18 : 14} mood="idle" mono />{on ? '새 세션으로 하나 더' : phone ? '오케스트레이터에게 맡기기' : '맡기기'}</button>
+    <button ref={main} className="btn" data-give title="폴더로 넘기기" disabled={no} onClick={() => run((w) => g.give(w, main.current, { after: close }))}><Icon n="give" size={phone ? 18 : 13} />폴더로</button></span>
   return <span className="split pl-give"><button ref={main} className="btn primary" data-give disabled={no} onClick={() => run((w) => g.give(w, main.current, { again: on, after: close }))}><Icon n="give" size={phone ? 18 : 13} />{on ? '새 세션으로 하나 더' : '폴더로 넘기기'}</button>
     <button className={`btn ${phone ? 'ghost' : 'primary'} way`} disabled={no} aria-label="다른 방법으로 넘기기" aria-haspopup="menu" aria-expanded={!!menu} onClick={(e) => setMenu(menu ? null : anchorOf(e.currentTarget, { right: true }))}><Icon n={phone ? 'more' : 'chevd'} size={phone ? 18 : 10} /></button>
     {menu ? <Float at={menu} onClose={() => setMenu(null)} className="menu tkd-m" width={230}>
-      {t.botId === INBOX_ID ? null : <button onClick={() => run((w) => { g.cont(w); close() })}><Icon n="chat" size={14} />하던 세션에 이어서 넘기기</button>}
+      <button onClick={() => run((w) => { g.cont(w); close() })}><Icon n="chat" size={14} />하던 세션에 이어서 넘기기</button>
       <button onClick={() => run((w) => g.give(w, null, { to: g.orchId, again: on, after: close }))}><Icon n="sub" size={14} />오케스트레이터에게 맡기기</button></Float> : null}</span>
 }

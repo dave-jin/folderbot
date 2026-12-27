@@ -72,6 +72,7 @@ describe('봇 줄 설명 120자', () => {
 
 describe('Haiku 프롬프트', () => {
   it('묻는 글에 표지와 제목이 들어간다', () => {
+    const o = todoPromptAsk({ title: '공유기 비밀번호 바꾸기', desc: '', folder: 'PARA', orch: true }); expect(o).toContain('프로젝트 폴더가 따로 없는'); expect(o).not.toContain('[폴더]')   // SD · 인박스에서 바로 맡긴 일
     const q = todoPromptAsk({ title: '견적서 보내기', desc: '모레까지', folder: '사업' })
     expect(q).toContain(TODO_PROMPT_TAG); expect(q).toContain('견적서 보내기')
   })

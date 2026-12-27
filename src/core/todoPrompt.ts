@@ -7,7 +7,7 @@
  */
 export const TODO_PROMPT_TAG = '[[folderbot:todo-prompt]]'
 
-export interface TodoAsk { title: string; desc: string; due?: string; folder?: string; history?: string; images?: number; /** 적어 둔 첫 행동 */ first?: string; links?: { url: string; title: string }[]; /** 사진 말고 붙은 파일 이름 */ files?: string[] }
+export interface TodoAsk { title: string; desc: string; due?: string; folder?: string; history?: string; images?: number; /** 적어 둔 첫 행동 */ first?: string; links?: { url: string; title: string }[]; /** 사진 말고 붙은 파일 이름 */ files?: string[]; /** SD · 폴더 없는 일을 오케스트레이터에게 맡긴다 */ orch?: boolean }
 /**
  * GD(2026-12-27 Dave «좀 더 일반적인 문장으로 … 이전처럼 프롬프트가 만들어지면») — 첫 행동 · 마감 · 링크 · 첨부를 지시문의 문장에 녹인다. 입력칸에 «할 일: …» 같은 표를 따로 붙이지 않는다.
  * ⚠ 실제 Haiku 는 «지시문만 씁니다. 할 일의 …는 …라는 뜻이므로» 같은 군말을 앞에 섞는다(12/27 실측 셋 중 둘). 그래서 태그 안에 쓰게 하고 태그 안만 꺼낸다.
@@ -18,7 +18,7 @@ export function todoPromptAsk(t: TodoAsk): string {
   const desc = (t.desc ?? '').replace(/\s*[—–-]?\s*약\s*(?:\d+(?:\.\d+)?\s*(?:분|시간|일)|반나절|하루)(?=\s*(?:[·,]|$))/gm, '')
   return [
     TODO_PROMPT_TAG,
-    '아래 할 일을 이 폴더에서 일하는 AI 에이전트에게 맡기려고 해. 사람이 채팅창에 직접 쓴 것처럼 자연스러운 한국어 지시문을 써 줘.',
+    t.orch ? '아래 할 일을 AI 비서에게 바로 맡기려고 해. 프로젝트 폴더가 따로 없는 단순한 일이니 «이 폴더에서» 라고 쓰지 마. 사람이 채팅창에 직접 쓴 것처럼 자연스러운 한국어 지시문을 써 줘.' : '아래 할 일을 이 폴더에서 일하는 AI 에이전트에게 맡기려고 해. 사람이 채팅창에 직접 쓴 것처럼 자연스러운 한국어 지시문을 써 줘.',
     '- 세 문장에서 다섯 문장. 먼저 무엇을 읽거나 확인할지, 무엇을 할지, 끝나면 무엇을 보여 줄지 순서대로.',
     '- [설명]의 목적과 조건을 빠뜨리지 말고 풀어서 써. [첫 행동]이 있으면 거기서 시작하고, [마감]이 있으면 언제까지인지 말하고, [링크]는 주소를 그대로 넣어.',
     '- «정한다 · 고른다» 처럼 사람이 정할 일이면 대신 정하지 말고, 선택지와 추천을 정리해 물어봐 달라고 써.',
@@ -26,7 +26,7 @@ export function todoPromptAsk(t: TodoAsk): string {
     '- 반말 지시형(«…해 줘»). 소요 시간, 목록 기호, 머리말, 네 설명은 쓰지 마.',
     '- 답은 <지시문> 과 </지시문> 사이에만 써.',
     '',
-    `[폴더] ${cut(t.folder ?? '', 80)}`,
+    t.orch ? '' : `[폴더] ${cut(t.folder ?? '', 80)}`,
     `[할 일] ${cut(t.title, 120)}`,
     desc.trim() ? `[설명] ${cut(desc, 2000)}` : '',
     t.first ? `[첫 행동] ${cut(t.first, 200)}` : '',

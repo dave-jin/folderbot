@@ -278,6 +278,7 @@ export function TaskWindow({ x, t, by, onKey, close }: { x: Ctx; t: TaskRow; by:
   const sec = v && v.section !== baseSection(v.sections) ? v.section : ''
   const when = done ? null : <>
     {chip('day', 'cal', t.sched ? (t.sched < today ? dueText(t.sched) : whenText(t.sched, undefined, today)) : t.someday ? '언젠가' : '할 날', !!t.sched || !!t.someday, '할 날', t.sched && t.sched < today ? 'late' : '')}
+    {phone ? <button className="tkd-c no" data-k="some" onClick={() => void move(t.someday ? (w) => x.toDay(w, null) : x.someday)}>{t.someday ? '할 일로' : '언젠가로'}</button> : null}
     {chip('time', 'clock', t.sched && t.at !== undefined ? hm(t.at) : '시각', !!t.sched && t.at !== undefined, '시각')}
     {chip('len', 'sand', v && v.min !== null ? minText(v.min) : '걸리는 시간', !!v && v.min !== null, '걸리는 시간')}
     {t.rel ? null : chip('rep', 'loop', t.rep ? ruleText(t.rep, true) : '반복', !!t.rep, '반복')}

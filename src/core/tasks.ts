@@ -64,22 +64,29 @@ const groupBy = (rows: TaskRow[], key: (t: TaskRow) => string, title: (k: string
 }
 /**
  * PL · 플래너 (2026-12-26 Dave «전체 할일을 한곳에서 정리하고 매니징 하는 1개의 화면»)
- * «모든 할 일» 한 줄기 — 인박스 → 밀린 일 → 날짜를 정한 일 → 폴더마다(날짜를 안 정한 일) → 언젠가 → 완료한 일. 빈 묶음은 없다.
- * 오늘 하기로 한 일은 옆의 «오늘» 칸에 있으니 여기 안 선다 — 찾을 때(`find`)만 «오늘» 묶음으로 보인다.
+ * «할 일» 한 줄기 — 인박스 → 밀린 일 → 날짜를 정한 일 → 폴더마다(날짜를 안 정한 일) → 완료한 일. 빈 묶음은 없다.
+ * 오늘 하기로 한 일은 옆의 «오늘» 칸에, 언젠가로 미룬 일은 «언젠가» 탭(`somedayGroups`)에 있으니 여기 안 선다 — 찾을 때(`find`)만 저마다 한 묶음으로 보인다.
  * 폴더 차례는 왼쪽 목록과 같다(`order`). 거기 없는 폴더는 뒤에 읽은 차례로.
  */
 export interface PlanGroup { key: string; kind: 'inbox' | 'late' | 'today' | 'dated' | 'folder' | 'someday' | 'done'; title: string; botId?: string; rows: TaskRow[] }
+const foldersOf = (l: TaskRow[], order: string[], pre: string): PlanGroup[] => {
+  const rank = new Map(order.map((id, i) => [id, i]))
+  return groupBy(l.filter((t) => t.botId !== INBOX_ID), (t) => t.botId, (_, t) => t.folder).map((g, i) => ({ g, n: rank.get(g.key) ?? order.length + i })).sort((a, b) => a.n - b.n).map(({ g }) => ({ key: pre + g.key, kind: 'folder', title: g.title, botId: g.key, rows: g.rows }))
+}
+/** SD · «언젠가» 탭 — 미룬 일만, 인박스 먼저 그다음 폴더마다. 접고 편 것은 할 일 쪽과 따로 기억한다(`s:`) */
+export function somedayGroups(todos: TaskRow[], day: string, order: string[]): PlanGroup[] {
+  const l = todos.filter((t) => bucketOf(t, day) === 'someday'), inbox = l.filter((t) => t.botId === INBOX_ID)
+  return [...(inbox.length ? [{ key: 's:inbox', kind: 'inbox' as const, title: '인박스', rows: inbox }] : []), ...foldersOf(l, order, 's:')]
+}
 export function planGroups(todos: TaskRow[], day: string, order: string[], find = false): PlanGroup[] {
   const at = (k: ReturnType<typeof bucketOf>) => todos.filter((t) => bucketOf(t, day) === k), today = at('today'), any = at('any')
-  const rank = new Map(order.map((id, i) => [id, i])), by = groupBy(any.filter((t) => t.botId !== INBOX_ID), (t) => t.botId, (_, t) => t.folder)
-  const folders = by.map((g, i) => ({ g, n: rank.get(g.key) ?? order.length + i })).sort((a, b) => a.n - b.n).map(({ g }): PlanGroup => ({ key: `f:${g.key}`, kind: 'folder', title: g.title, botId: g.key, rows: g.rows }))
   const out: PlanGroup[] = [
     { key: 'inbox', kind: 'inbox', title: '인박스', rows: any.filter((t) => t.botId === INBOX_ID) },
     ...(find ? [{ key: 'today', kind: 'today' as const, title: '오늘', rows: today.filter((t) => !isLate(t, day)).sort(byWhen) }] : []),
     { key: 'late', kind: 'late', title: '밀린 일', rows: today.filter((t) => isLate(t, day)).sort(byWhen) },
     { key: 'dated', kind: 'dated', title: '날짜를 정한 일', rows: at('soon').sort(byWhen) },
-    ...folders,
-    { key: 'someday', kind: 'someday', title: '언젠가', rows: at('someday') },
+    ...foldersOf(any, order, 'f:'),
+    ...(find ? [{ key: 'someday', kind: 'someday' as const, title: '언젠가', rows: at('someday') }] : []),
     { key: 'done', kind: 'done', title: '완료한 일', rows: at('done').sort((a, b) => (b.doneAt ?? '').localeCompare(a.doneAt ?? '')) }
   ]
   return out.filter((g) => g.rows.length)

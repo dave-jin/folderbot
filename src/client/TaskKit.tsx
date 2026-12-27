@@ -118,7 +118,7 @@ export function ctxOf(c: TodoCtl, d: TasksData, now: number, go: Go, say: Say, p
       at += t.min; backs.unshift(to.k === 'folder' ? () => c.act({ act: 'assign', ...lineOf(t), botId: to.id, to: t.botId, section: t.section ?? '' }) : to.k === 'someday' && t.someday ? async () => {} : planBack(c, t))
     }
     const n = backs.length; if (!n) return false
-    const where = to.k === 'day' ? (to.day ? `${whenText(to.day, undefined, d.day)}로 옮겼어요` : '날짜 없이 두었어요') : to.k === 'at' ? `${whenText(to.day, to.at, d.day)} 부터 차례로 넣었어요` : to.k === 'someday' ? '언젠가로 옮겼어요' : `${to.name} 폴더로 옮겼어요`
+    const where = to.k === 'day' ? (to.day ? `${whenText(to.day, undefined, d.day)}로 옮겼어요` : l.every((t) => t.someday) ? '할 일로 꺼냈어요' : '날짜 없이 두었어요') : to.k === 'at' ? `${whenText(to.day, to.at, d.day)} 부터 차례로 넣었어요` : to.k === 'someday' ? '언젠가로 옮겼어요' : `${to.name} 폴더로 옮겼어요`
     c.did(`${n}개를 ${where}${n < l.length ? ` · ${l.length - n}개는 못 옮겼어요` : ''}`, async () => { for (const b of backs) await b() })
     return true
   })())
@@ -127,7 +127,7 @@ export function ctxOf(c: TodoCtl, d: TasksData, now: number, go: Go, say: Say, p
     c, d, go, say, phone, openDoc: (t) => { if (t.rel && open) goDoc(t.botId, t.rel, t.line, t.title, (rel) => open(t.botId, rel)) }, acts: (day) => makeActs(c, dayOf(d, day), now, go, say, d.day),
     toDay: (t, day) => {
       const at = day && t.sched && t.sched >= d.day ? t.at ?? null : null, w = day ? whenText(day, at ?? undefined, d.day) : ''   // 지난 날의 시각은 데려오지 않는다
-      return run({ act: 'plan', ...lineOf(t), day, at }, day ? `${w}${at !== null ? ' 로' : '로'} 옮겼어요` : '날짜를 뺐어요', planBack(c, t))
+      return run({ act: 'plan', ...lineOf(t), day, at }, day ? `${w}${at !== null ? ' 로' : '로'} 옮겼어요` : t.someday ? '할 일로 꺼냈어요' : '날짜를 뺐어요', planBack(c, t))
     },
     someday: (t) => run({ act: 'someday', ...lineOf(t) }, '언젠가로 옮겼어요', t.someday ? () => c.act({ act: 'someday', ...lineOf(t) }) : planBack(c, t)),
     assign: (t, id, section) => run({ act: 'assign', ...lineOf(t), to: id, ...(section ? { section } : {}) }, '', () => c.act({ act: 'assign', ...lineOf(t), botId: id, to: t.botId, section: t.section ?? '' })),
