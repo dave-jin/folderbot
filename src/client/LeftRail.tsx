@@ -6,7 +6,8 @@ import { type Anchor, Float, anchorOf } from './Float'
 import { Icon } from './FolderBot'
 
 /**
- * ═══ 왼쪽 목록 — 지금 폴더는 위에, 나머지는 아래에 (PL · 2026-12-26 Dave 카드 «이대로 만들기») ═══
+ * ═══ 왼쪽 목록 — 지금 폴더는 위에, 모든 폴더는 아래에 (PL · 2026-12-26 Dave 카드 «이대로 만들기») ═══
+ *  🔴 LS · 2026-12-28 Dave: *«해당 폴더가 위로 고정되고 리스트에서는 없어지는데 그러지 말고 왼쪽 리스트에서는 계속 보이게 해줘»* — 지금 폴더는 아래 목록의 제자리에도 있고, 거기서는 배경으로 표시한다.
  *  Dave: *«현재 보고 있는 폴더는 상시 고정해줘. 그리고 그 밑에 섹션을 구분해서 나머지 폴더들이 보이도록 해줘. 그리고 거기서 바로 폴더 검색도 할 수 있고 네비게이션 할 수 있게»*
  *  기획 `01_기획/2026-12-26_기획_플래너와-왼쪽-목록.md` §3 · 시안 `03_디자인/2026-12-26_플래너-시안`
  *
@@ -64,7 +65,6 @@ type FRow = { b: Bot }
 export type Found<R extends FRow> = { q: string; rows: [string, R[]][]; cands: Candidate[]; /** 위아래로 고르는 차례 — 봇은 id, 후보는 rel */ keys: string[]; at: string | null; move: (d: 1 | -1) => void }
 /**
  * 폴더 찾기 — 치는 대로 거른다. 묶음과 차례는 목록 그대로 두고, 처음 고른 줄은 가장 잘 맞는 폴더다.
- * 찾는 중에는 지금 폴더도 결과에 넣는다. 안 넣으면 그 이름을 쳤을 때 «없어요» 가 뜬다.
  */
 export function useFolderFind<R extends FRow>(rows: [string, R[]][], bots: Bot[], cands: Candidate[], q: string): Found<R> {
   const [sel, setSel] = useState<{ q: string; k: string } | null>(null)

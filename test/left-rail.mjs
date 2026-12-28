@@ -2,17 +2,17 @@
  * ═══ 왼쪽 목록 — 지금 폴더는 위에, 나머지는 아래에 (PL · 2026-12-26 Dave 카드 «이대로 만들기») ══════════════════
  *  앞 판은 A안(2026-11-12) — 요약과 숫자는 목록 아래 한 줄이라는 뼈대는 그대로다.
  *
- *   L1 데스크톱 — 플래너 · 찾기 → 지금 폴더(이름 + 파일) → 사이 선 → 폴더 찾기 → 나머지 폴더 → 상황판 한 줄 → 숫자 줄 → 발 · 지금 폴더는 아래에 또 없다
+ *   L1 데스크톱 — 플래너 · 찾기 → 지금 폴더(이름 + 파일) → 사이 선 → 폴더 찾기 → 모든 폴더 → 상황판 한 줄 → 숫자 줄 → 발 · 지금 폴더는 아래 목록의 제자리에도 있고, 거기에 표시가 있다(LS)
  *   L2 숫자 줄 — 숫자가 호스트와 같다 · 0 이면 숫자가 없다 · 칸마다 그 창 · «할 일» 칸은 없다(플래너가 위에 있다)
  *   L3 정렬 단추 하나가 메뉴 셋 + 폴더 현황 · 고르면 저장값 · 같은 단추 · ⎋ · 바깥으로 닫힌다
  *   L4 상황판 한 줄 — 누르면 상황판 창
  *   L5 «내 답을 기다림» 띠 — 없으면 없다 · 생기면 줄마다 [허용]·[답하기] · 넷이면 세 줄 + «외 1 — 상황판에서»
  *   L6 답 대기가 넷이어도, 파일이 많아도 나머지 폴더가 보인다(창 높이 900 · 700) · 파일을 접으면 폴더 줄이 모두 보인다
- *   L8 폴더를 누르면 위로 올라가고 보던 폴더는 제자리로 · 아래 목록과 찾기 칸은 안 움직인다 · 플래너를 봐도 지금 폴더는 그 자리 · 누르면 돌아온다
+ *   L8 폴더를 누르면 위 칸이 그 폴더로 바뀐다 · 아래 목록은 줄이 빠지거나 자리를 옮기지 않고 표시만 옮겨 간다(LS) · 찾기 칸도 안 움직인다 · 플래너를 봐도 지금 폴더는 그 자리 · 누르면 돌아온다
  *   L9 파일이 많으면 제 칸 안에서만 굴러간다 · 사이 선을 끌면 높이가 바뀌고 다시 열어도 그대로 · 화살표 키 · 두 번 누르면 처음 높이
  *   L10 폴더 찾기 — 치는 대로 거르고 묶음은 그대로 · ↑ ↓ Enter 로 간다 · Esc 는 지운다 · 아직 시작 안 한 폴더는 아래에 · 없으면 없다고
  *   L11 폴더 목록 접기 — 파일이 그만큼 넓어진다 · 다시 열어도 그대로 · 접힌 채로 찾으면 결과가 서고 고르면 다시 접힌다 · 파일을 닫으면 목록이 돌아온다 · 펴면 앞과 같다
- *   L7 폰 홈 — 플래너 → 띠 → 보던 폴더 → 폴더 찾기 → 나머지 · 찾기 칸은 굴려도 붙어 있다 · 바닥에 상황판 한 줄 + 숫자 줄(44px 이상) · 찾는 중에는 접힌다
+ *   L7 폰 홈 — 플래너 → 띠 → 보던 폴더 → 폴더 찾기 → 모든 폴더(보던 폴더도 제자리에 · LS) · 찾기 칸은 굴려도 붙어 있다 · 바닥에 상황판 한 줄 + 숫자 줄(44px 이상) · 찾는 중에는 접힌다
  *
  * 제 호스트를 따로 띄운다(임시 볼트 · 제 포트 · 인증 끔). 스모크가 불러 쓰고(`leftRail`), 혼자서도 돈다(`node test/left-rail.mjs` · 먼저 `npm run build`).
  */
@@ -76,17 +76,18 @@ export async function leftRail({ br, check, port = 7487, shots = '' }) {
       const sb = document.querySelector('.side.left'); const box = (s) => { const r = sb.querySelector(s)?.getBoundingClientRect(); return r ? { t: Math.round(r.top), b: Math.round(r.bottom), h: Math.round(r.height) } : null }
       const l = sb.querySelector('.sb-list'), lr = l.getBoundingClientRect()
       return { nav: [...sb.querySelectorAll('.nav')].map((n) => (n.querySelector('span')?.textContent ?? '').trim()), navB: box('.nav'), band: !!sb.querySelector('.wband'), cur: box('.curf'), files: box('.curf .rfiles .secb'), spl: box('.rspl'), find: box('.lhead'), list: box('.sb-list'), line: box('.cx-line'), nums: box('.numrow'), foot: box('.sb-foot'),
-        curId: sb.querySelector('.curf .brow')?.dataset.id, curOn: !!sb.querySelector('.curf .brow.on'), ids: [...l.querySelectorAll('.brow')].map((x) => x.dataset.id ?? x.dataset.rel), seen: [...l.querySelectorAll('.brow')].filter((r) => { const b = r.getBoundingClientRect(); return b.top >= lr.top - 1 && b.bottom <= lr.bottom + 1 }).length, secs: [...l.querySelectorAll('.secl')].map((x) => x.textContent), kb: l.querySelector('.kb')?.dataset.id ?? l.querySelector('.kb')?.dataset.rel ?? null, scroll: l.scrollTop,
+        curId: sb.querySelector('.curf .brow')?.dataset.id, curOn: !!sb.querySelector('.curf .brow.on'), listOn: [...l.querySelectorAll('.brow.on')].map((x) => x.dataset.id).join(), ids: [...l.querySelectorAll('.brow')].map((x) => x.dataset.id ?? x.dataset.rel), seen: [...l.querySelectorAll('.brow')].filter((r) => { const b = r.getBoundingClientRect(); return b.top >= lr.top - 1 && b.bottom <= lr.bottom + 1 }).length, secs: [...l.querySelectorAll('.secl')].map((x) => x.textContent), kb: l.querySelector('.kb')?.dataset.id ?? l.querySelector('.kb')?.dataset.rel ?? null, scroll: l.scrollTop,
         cells: [...sb.querySelectorAll('.numrow .ncell .l')].map((x) => x.textContent), sbH: Math.round(sb.getBoundingClientRect().height), sw: sb.scrollWidth, cw: sb.clientWidth, docSw: document.documentElement.scrollWidth, vw: innerWidth }
     })
     const toFolder = (id) => pg.click(`.side.left .brow[data-id="${id}"]`)
 
-    await check('L1 데스크톱 — 플래너 · 찾기 → 지금 폴더 → 사이 선 → 폴더 찾기 → 나머지 폴더 → 상황판 한 줄 → 숫자 줄 → 발', async () => {
+    await check('L1 데스크톱 — 플래너 · 찾기 → 지금 폴더 → 사이 선 → 폴더 찾기 → 모든 폴더 → 상황판 한 줄 → 숫자 줄 → 발', async () => {
       const o = await rail()
       must(JSON.stringify(o.nav) === JSON.stringify(['플래너', '찾기']), '맨 위 줄 ' + JSON.stringify(o.nav))
       must(!o.band, '기다리는 세션이 없는데 띠가 섰다')
       must(o.cur && o.spl && o.navB.t < o.cur.t && o.cur.b <= o.spl.t + 1 && o.spl.b <= o.find.t + 1 && o.find.b <= o.list.t + 1 && o.list.b <= o.line.t + 1 && o.line.b <= o.nums.t + 1 && o.nums.b <= o.foot.t + 1, '순서 ' + JSON.stringify(o))
-      must(o.curId === rondo.id && o.curOn && !o.ids.includes(rondo.id) && o.ids.length === 4, '지금 폴더가 위에 하나만 있지 않다 ' + JSON.stringify({ cur: o.curId, on: o.curOn, ids: o.ids }))
+      must(o.curId === rondo.id && o.curOn, '지금 폴더가 위에 없다 ' + JSON.stringify({ cur: o.curId, on: o.curOn }))
+      must(o.ids.length === 5 && o.ids.filter((x) => x === rondo.id).length === 1 && o.listOn === rondo.id, '🔴 LS: 지금 폴더가 아래 목록에서 빠졌거나 표시가 없다 ' + JSON.stringify({ ids: o.ids, on: o.listOn }))
       // PO · 오케스트레이터 줄과 «세션» 칸은 플래너로 들어갔다
       must(JSON.stringify(o.cells) === JSON.stringify(['알림', '루틴', '설정']), '숫자 줄 칸 ' + JSON.stringify(o.cells))
       must(o.sw <= o.cw + 1 && o.docSw <= o.vw, '가로 넘침 ' + JSON.stringify(o))
@@ -169,18 +170,19 @@ export async function leftRail({ br, check, port = 7487, shots = '' }) {
       if (shots) await pg.screenshot({ path: join(shots, 'lr-6-낮은-창-desktop.png') })
       await pg.setViewportSize({ width: 1440, height: 900 }); await wait(200)
       await pg.click('.rfiles button.sech'); await wait(300)
-      const c = await rail(); must(c.list.h >= c.sbH * 0.4 && c.seen === c.ids.length && c.ids.length === 4, '파일을 접었는데 폴더가 다 안 보인다 ' + JSON.stringify(c))
+      const c = await rail(); must(c.list.h >= c.sbH * 0.4 && c.seen === c.ids.length && c.ids.length === 5, '파일을 접었는데 폴더가 다 안 보인다 ' + JSON.stringify(c))
       await pg.click('.rfiles button.sech'); await wait(300)
     })
 
-    await check('L8 폴더를 누르면 위로 올라가고 보던 폴더는 제자리로 · 아래 칸은 안 움직인다 · 플래너를 봐도 지금 폴더는 그 자리', async () => {
+    await check('L8 폴더를 누르면 위 칸이 바뀌고 아래 목록은 그대로(표시만 옮겨 간다) · 아래 칸은 안 움직인다 · 플래너를 봐도 지금 폴더는 그 자리', async () => {
       await toFolder(rondo.id); await wait(500); const a = await rail()
       await toFolder(cfo.id); await pg.waitForFunction((id) => location.hash.includes(id), cfo.id, { timeout: 4000 }); await wait(500); const b = await rail()
-      must(b.curId === cfo.id && !b.ids.includes(cfo.id) && b.ids.includes(rondo.id), '위아래가 안 바뀐다 ' + JSON.stringify(b))
+      must(b.curId === cfo.id && b.listOn === cfo.id, '위 칸이나 목록의 표시가 안 옮겨 갔다 ' + JSON.stringify(b))
+      must(JSON.stringify(b.ids) === JSON.stringify(a.ids) && b.ids.includes(cfo.id), '🔴 LS: 폴더를 눌렀더니 목록의 줄이 빠지거나 자리를 옮겼다 ' + JSON.stringify({ a: a.ids, b: b.ids }))
       must(b.find.t === a.find.t && b.list.t === a.list.t && b.cur.h === a.cur.h, '파일이 적은 폴더로 옮기니 아래 칸이 움직였다 ' + JSON.stringify({ a: [a.cur, a.find, a.list], b: [b.cur, b.find, b.list] }))
-      await toFolder(rondo.id); await wait(500); const c = await rail(); must(JSON.stringify(c.ids) === JSON.stringify(a.ids), '보던 폴더가 제자리로 안 돌아간다 ' + JSON.stringify({ a: a.ids, c: c.ids }))
+      await toFolder(rondo.id); await wait(500); const c = await rail(); must(JSON.stringify(c.ids) === JSON.stringify(a.ids), '돌아왔더니 목록이 달라졌다 ' + JSON.stringify({ a: a.ids, c: c.ids }))
       await pg.click('.side.left .td-nav'); await pg.waitForSelector('.pl-cols', { timeout: 4000 }); await wait(500); const d = await rail()
-      must(d.curId === rondo.id && !d.curOn && d.list.t === a.list.t && JSON.stringify(d.ids) === JSON.stringify(a.ids), '플래너를 열었더니 왼쪽 목록이 바뀌었다 ' + JSON.stringify(d))
+      must(d.curId === rondo.id && !d.curOn && !d.listOn && d.list.t === a.list.t && JSON.stringify(d.ids) === JSON.stringify(a.ids), '플래너를 열었더니 왼쪽 목록이 바뀌었다 ' + JSON.stringify(d))
       if (shots) await pg.screenshot({ path: join(shots, 'lr-8-플래너-desktop.png') })
       await pg.click('.curf .brow'); await pg.waitForSelector('.composer', { timeout: 4000 }); must((await rail()).curOn, '지금 폴더를 눌러도 안 돌아온다')
     })
@@ -199,12 +201,12 @@ export async function leftRail({ br, check, port = 7487, shots = '' }) {
       const inp = '.side.left .lfind input'
       await pg.click(inp); await pg.keyboard.type('재무'); await wait(250)
       let o = await rail(); must(o.ids.length === 1 && o.ids[0] === cfo.id && o.kb === cfo.id && o.secs.length === 1, '«재무» 로 안 걸러진다 ' + JSON.stringify(o))
-      await pg.keyboard.press('Escape'); await wait(200); o = await rail(); must(o.ids.length === 4 && await pg.inputValue(inp) === '', 'Esc 로 안 지워진다 ' + JSON.stringify(o.ids))
+      await pg.keyboard.press('Escape'); await wait(200); o = await rail(); must(o.ids.length === 5 && await pg.inputValue(inp) === '', 'Esc 로 안 지워진다 ' + JSON.stringify(o.ids))
       await pg.keyboard.type('제'); await wait(250); o = await rail(); must(o.ids.includes(rondo.id) && o.ids.includes(hack.id), '지금 폴더도 찾기에는 나와야 한다 ' + JSON.stringify(o.ids))
       if (shots) await pg.screenshot({ path: join(shots, 'lr-10-찾기-desktop.png') })
       const was = o.kb; await pg.keyboard.press('ArrowDown'); await wait(120); o = await rail(); must(o.kb && o.kb !== was, '↓ 로 안 움직인다 ' + JSON.stringify({ was, now: o.kb }))
       const to = o.kb === rondo.id ? (await pg.keyboard.press('ArrowDown'), await wait(120), (await rail()).kb) : o.kb
-      await pg.keyboard.press('Enter'); await pg.waitForFunction((id) => location.hash.includes(id), to, { timeout: 4000 }); await wait(300); o = await rail(); must(o.curId === to && await pg.inputValue(inp) === '' && o.ids.length === 4, 'Enter 로 안 간다 ' + JSON.stringify(o))
+      await pg.keyboard.press('Enter'); await pg.waitForFunction((id) => location.hash.includes(id), to, { timeout: 4000 }); await wait(300); o = await rail(); must(o.curId === to && await pg.inputValue(inp) === '' && o.ids.length === 5, 'Enter 로 안 간다 ' + JSON.stringify(o))
       await pg.click(inp); await pg.keyboard.type('독서'); await wait(250); o = await rail(); must(o.ids.length === 1 && o.ids[0] === '3. Area/모임_독서' && o.secs[0] === '아직 시작 안 한 폴더' && o.kb === '3. Area/모임_독서', '아직 시작 안 한 폴더가 안 나온다 ' + JSON.stringify(o))
       await pg.keyboard.press('Escape'); await pg.keyboard.type('없는이름zz'); await wait(250); must(await pg.$('.side.left .rnohit'), '없을 때 말이 없다'); await pg.keyboard.press('Escape')
       must(!perrs.length, '화면 오류 ' + perrs.join(' | '))
@@ -222,7 +224,9 @@ export async function leftRail({ br, check, port = 7487, shots = '' }) {
       await pg.setViewportSize({ width: 1440, height: 700 }); await wait(250); const lo = await rail(); must(lo.foot.b <= 701 && lo.files.h > 60, '낮은 창에서 넘친다 ' + JSON.stringify(lo)); await pg.setViewportSize({ width: 1440, height: 900 })
       await pg.reload(); await pg.waitForSelector('.curf .rfiles .trow'); await wait(500); must(!(await vis()) && (await rail()).files.h === f.files.h, '다시 열었더니 펴졌다')
       // 중간 폭 — 왼쪽 목록이 서랍으로 덮여 열려도 같다
-      await pg.setViewportSize({ width: 1000, height: 900 }); await pg.waitForSelector('.strip.left'); await wait(300); await pg.click('.strip.left > button.ib'); await pg.waitForSelector('.drawer.left.open .lfoldb', { timeout: 4000 }); await wait(400)
+      await pg.setViewportSize({ width: 1000, height: 900 }); await pg.waitForSelector('.strip.left'); await wait(300)
+      { const st = await pg.$$eval('.strip.left .bot', (l) => l.map((x) => `${x.querySelector('.fly b')?.textContent}${x.classList.contains('cur') ? '*' : ''}`)); if (shots) await pg.screenshot({ path: join(shots, 'lr-11-아이콘-띠-mid.png') }); must(st.length === 6 && st[0].endsWith('*') && st.slice(1).filter((x) => x === st[0].slice(0, -1)).length === 1, '🔴 LS: 아이콘 띠에서 지금 폴더가 목록에서 빠졌다 ' + JSON.stringify(st)) }
+      await pg.click('.strip.left > button.ib'); await pg.waitForSelector('.drawer.left.open .lfoldb', { timeout: 4000 }); await wait(400)
       { const m = await rail(); must(!(await vis()) && m.files.h > 300 && m.sw <= m.cw + 1, '중간 폭 서랍에서 안 접혔다 ' + JSON.stringify(m)); if (shots) await pg.screenshot({ path: join(shots, 'lr-11-접은-뒤-mid.png') }) }
       await pg.keyboard.press('Escape'); await pg.setViewportSize({ width: 1440, height: 900 }); await pg.waitForSelector('.side.left .lfoldb'); await wait(400)
       // 접힌 채로 찾기 — 결과가 서고, 고르면 가고 다시 접힌다
@@ -237,7 +241,7 @@ export async function leftRail({ br, check, port = 7487, shots = '' }) {
     })
     await pg.close()
 
-    await check('L7 폰 홈 — 플래너 → 띠 → 보던 폴더 → 폴더 찾기 → 나머지 · 찾기 칸은 굴려도 붙어 있다 · 바닥에 상황판 한 줄 + 숫자 줄 · 찾는 중에는 접힌다', async () => {
+    await check('L7 폰 홈 — 플래너 → 띠 → 보던 폴더 → 폴더 찾기 → 모든 폴더(보던 폴더도 제자리에 · LS) · 찾기 칸은 굴려도 붙어 있다 · 바닥에 상황판 한 줄 + 숫자 줄 · 찾는 중에는 접힌다', async () => {
       const ctx = await br.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true })
       const ph = await ctx.newPage(); const errs = []; ph.on('pageerror', (e) => errs.push(e.message))
       try {
@@ -282,6 +286,11 @@ export async function leftRail({ br, check, port = 7487, shots = '' }) {
         await ph.keyboard.type('독서'); await wait(300); must(await ph.$('.mfind .mrow.cand'), '폰 — 아직 시작 안 한 폴더가 안 나온다')
         if (shots) await ph.screenshot({ path: join(shots, 'lr-7-찾기-phone.png') })
         await ph.keyboard.press('Escape'); await wait(300); must(await ph.$('.mhome .mcur'), 'Esc 로 홈이 안 돌아온다')
+        // LS · 폴더에 들어갔다 홈으로 나오면 «보던 폴더» 에 서고, 아래 목록에서도 제자리에 그대로 있다
+        { const ids = () => ph.evaluate(() => ({ cur: document.querySelector('.mhome .mcur .mrow')?.dataset.bot, list: [...document.querySelectorAll('.mhome .mscroll .mrow')].filter((x) => !x.closest('.mcur')).map((x) => x.dataset.bot) })), l0 = await ids()
+          await ph.locator(`.mhome .mscroll > div:not(.mhead) .mrow[data-bot="${cfo.id}"]`).click(); await ph.waitForFunction((id) => location.hash.includes(id), cfo.id, { timeout: 4000 }); await wait(500); await ph.click('.chat-hdr .rb'); await ph.waitForSelector('.mhome .mcur .mrow', { timeout: 4000 }); await wait(500)
+          const l1 = await ids(); if (shots) await ph.screenshot({ path: join(shots, 'lr-7-보던-폴더-phone.png') })
+          must(l1.cur === cfo.id && l1.list.length === 5 && l1.list.includes(cfo.id) && JSON.stringify(l1.list) === JSON.stringify(l0.list), '🔴 LS 폰: 보던 폴더가 아래 목록에서 빠졌다 ' + JSON.stringify({ l0, l1 })) }
         must(!errs.length, '화면 오류 ' + errs.join(' | '))
       } finally { await ctx.close() }
     })

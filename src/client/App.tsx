@@ -1401,7 +1401,7 @@ function Main() {
           {searching && !found.keys.length ? <div className="kv rnohit">«{railQ.trim()}» 이 든 폴더가 없어요</div> : null}
           {/* DB · 바깥 상대(할일이)가 묻는 중·방금 답한 세션 — 봇 섹션보다 위에 한 번만 보면 찾게 */}
           {searching ? null : <AskStrip go={go} />}
-          {found.rows.map(([sec, all]) => { const list = searching ? all : all.filter((x) => x !== curRow && !x.b.orchestrator);   // PO · 오케스트레이터는 플래너 안에 있다
+          {found.rows.map(([sec, all]) => { const list = searching ? all : all.filter((x) => !x.b.orchestrator);   // PO · 오케스트레이터는 플래너 안에 있다 · 🔴 LS · 지금 폴더도 빼지 않는다 — 누른 줄이 사라지면 어디에 있던 폴더인지 잃는다
             return <div key={sec}>
             {list.length ? <div className="secl">{sec === '관제' ? '볼트' : sec}</div> : null}
             {list.map((x) => railRow(x, 'list'))}
@@ -1442,8 +1442,8 @@ function Main() {
         <button className="ib" onClick={openFiles} aria-label="파일"><Icon n="folder" size={14} /><span className="fly"><b>파일</b><span>{railBot.rel || '볼트'}</span></span></button>
         <button className="ib" onClick={() => setModal('notify')}><Icon n="bell" size={14} />{unread ? <span className="bd">{unread}</span> : null}<span className="fly"><b>알림</b><span>{unread ? `읽지 않음 ${unread}` : '없음'}</span></span></button>
         <div className="gap" />
-        {/* PL · 띠에서도 지금 폴더가 먼저, 선 하나 아래 나머지 */}
-        {[...(curRow ? [curRow] : []), ...stripBots.filter((x) => x !== curRow && !x.b.orchestrator)].map(({ b, sum }) => <button key={b.id} className={`bot ${b.id === fm.home && s.focus?.phase === 'focus' ? 'fhome' : ''} ${b.id === railBot.id ? 'cur' : ''} ${b.id === bot.id && !dayOn ? 'on' : ''} ${sum.unread ? 'unread' : ''}`} onPointerEnter={() => prefetch(b.id)} onPointerDown={() => prefetch(b.id)} onClick={() => go(b.id)}><FolderBot color={b.color} size={17} mood={sum.mood} unread={sum.unread} recent={sum.recent} mono /><span className="fly"><b><Mid s={b.displayName} /></b><span><span className={`dot ${stateDot(sum.state ?? undefined)}`} style={{ marginRight: 5 }} />{sum.text}</span><span className="t3">{b.section} · {fmtTime(sum.t)}</span></span></button>)}
+        {/* PL · 띠에서도 지금 폴더가 먼저, 선 하나 아래 모든 폴더(LS · 지금 폴더도 제자리에) */}
+        {[...(curRow ? [curRow] : []), ...stripBots.filter((x) => !x.b.orchestrator)].map(({ b, sum }, i) => <button key={curRow && !i ? 'cur' : b.id} className={`bot ${b.id === fm.home && s.focus?.phase === 'focus' ? 'fhome' : ''} ${curRow && !i ? 'cur' : ''} ${b.id === bot.id && !dayOn ? 'on' : ''} ${sum.unread ? 'unread' : ''}`} onPointerEnter={() => prefetch(b.id)} onPointerDown={() => prefetch(b.id)} onClick={() => go(b.id)}><FolderBot color={b.color} size={17} mood={sum.mood} unread={sum.unread} recent={sum.recent} mono /><span className="fly"><b><Mid s={b.displayName} /></b><span><span className={`dot ${stateDot(sum.state ?? undefined)}`} style={{ marginRight: 5 }} />{sum.text}</span><span className="t3">{b.section} · {fmtTime(sum.t)}</span></span></button>)}
       </div>
   const docwrapEl = showDoc ? <div className="docwrap" style={{ flex: 1, display: 'flex', minWidth: 0 }}><DocPane fresh={fresh && fresh.botId === bot.id ? fresh.rel : null} onFresh={(rel) => setFresh(rel ? { botId: bot.id, rel } : null)} onNew={() => void newDoc()} bot={bot} docs={docs} filesTick={s.filesTick[bot.id]} ov={bot.orchestrator ? undefined : { tick: `${s.filesTick[bot.id] ?? 0}|${sessions.map((x) => (x.state === 'awaiting_input' ? x.id : '')).join('')}|${(s.todos[bot.id] ?? []).map((t) => `${t.line}${t.done ? 1 : 0}${t.proposed ? 1 : 0}${t.due ?? ''}`).join(',')}`, askOn: oref && oref.botId === bot.id ? oref.ref.title : '', onAsk: (r) => { setOref({ botId: bot.id, ref: r }); setFocusReq((n) => n + 1); if (phone) setView('chat') }, onSay: (t) => { setPrefill(t); if (phone) setView('chat') }, go }} onHide={() => setDocOpen((d) => ({ ...d, [bot.id]: false }))} wide={wideOn} onWide={() => setWide(!wideOn)} onAttach={(rel) => addAttach({ rel, abs: `${bot.abs}/${rel}` })} onTalk={() => { setFocusReq((n) => n + 1); setView('chat') }} say={say} phone={phone} onBack={retDoc ? backToTodo : toList} backTo={retDoc ? '할 일' : undefined} /></div> : null
   /**
@@ -1809,7 +1809,7 @@ function Home({ onStart, onFind, onToday, todayN, rows, bot, go, setModal, waiti
         </> : <div className="mfhint">폴더 이름이나 경로를 쳐 보세요 — ⏎ 는 맨 위 폴더로, 맞는 폴더가 없으면 오케스트레이터에게 보내요</div>}
       </div> : <>
       <AskStrip go={go} phone />
-      {rows.map(([sec, l]) => { const list = l.filter((x) => x !== here && !x.b.orchestrator); return <div key={sec}>
+      {rows.map(([sec, l]) => { const list = l.filter((x) => !x.b.orchestrator); /* LS · 보던 폴더도 제자리에 남는다 */ return <div key={sec}>
         {list.length ? <div className="secl">{sec === '관제' ? '볼트' : sec}</div> : null}
         {list.map(rowOf)}
         {sec === '관제' && onPeer ? <BridgeRail phone onOpen={onPeer} /> : null}

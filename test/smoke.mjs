@@ -1583,7 +1583,7 @@ try {
                 앱이 쓰는 길 — **진짜 클릭** — 으로 옮겨야 `useHash` 를 지나간다. */
           /* ⚠ 뒤 검사는 «지금 보던 봇» 을 전제한다 — 옮겨 다녔으면 **원래 봇으로 되돌려 놓고** 나간다(실측으로 깨졌다) */
           const was = await pg.evaluate(() => new URLSearchParams(location.hash.slice(1)).get('bot'))
-          const brows = await pg.$$eval('.brow[data-id]', (r) => r.map((x) => x.dataset.id))
+          const brows = await pg.$$eval('.brow[data-id]', (r) => [...new Set(r.map((x) => x.dataset.id))])   // LS · 지금 폴더는 위 칸과 목록에 두 번 있다
           if (brows.length < 2) fail('AO: 옮겨 다닐 봇이 둘 미만이라 검사가 헛돈다 ' + JSON.stringify(brows))
           await pg.click(`.brow[data-id="${brows[0]}"]`); await wait(500)
           const len0 = await pg.evaluate(() => history.length)
@@ -6269,7 +6269,7 @@ try {
         {
           // ⚠ 첫 줄은 **관제(오케스트레이터)** 다 — 그 줄에는 지우기·은퇴가 없다(있으면 볼트를 지운다)
           // ⚠ 레일 맨 위 상황판 띠(2026-11-01)가 줄을 아래로 민다 — 먼저 보이는 자리로 굴려 둔다(우클릭 중 스크롤이 메뉴를 닫는다)
-          await pg.locator('.side.left .brow:has-text("제품_Rondo")').scrollIntoViewIfNeeded(); await wait(300)
+          await pg.locator('.side.left .brow:has-text("제품_Rondo")').first().scrollIntoViewIfNeeded(); await wait(300)
           await pg.click('.side.left .brow:has-text("제품_Rondo")', { button: 'right' }); await wait(300)
           const mtx = await pg.textContent('.menu.ctx')
           if (!/목록에서 빼기/.test(mtx ?? '')) fail('레일 우클릭: 지우기 항목이 없다 · ' + mtx)
@@ -6316,13 +6316,13 @@ try {
             const m1 = await pg.textContent('.menu.ctx')
             if (!/맨 위에 고정/.test(m1 ?? '')) fail('고정: 우클릭 메뉴에 «맨 위에 고정» 이 없다 · ' + m1)
             await pg.keyboard.press('Escape'); await wait(200)
-            const pinB = (await api('/bots')).find((b) => !b.orchestrator && b.id !== bot.id)   // PL · 지금 폴더는 늘 위에 따로 서므로, «고정» 칸은 다른 폴더로 잰다
+            const pinB = (await api('/bots')).find((b) => !b.orchestrator && b.id !== bot.id)   // LS · 지금 폴더는 위 칸에 서면서 «고정» 칸에도 남는다 — 다른 폴더와 함께 둘 다 잰다
             await api('/bots/pin', { id: bot.id, on: true }); await api('/bots/pin', { id: pinB.id, on: true })
             await wait(600)
             const secs = await pg.$$eval('.sb-list > div .secl', (r) => r.map((x) => x.textContent ?? ''))
             if (secs[0] !== '고정') fail('고정: 「고정」 칸이 맨 위에 없다(PO · 오케스트레이터 줄은 플래너로 갔다) · ' + JSON.stringify(secs))
             const inPin = await pg.evaluate(() => { const sec = [...document.querySelectorAll('.sb-list > div')].find((d) => d.querySelector('.secl')?.textContent === '고정'); return sec ? [...sec.querySelectorAll('.brow .n')].map((x) => x.textContent ?? '') : [] })
-            if (inPin.length !== 1 || !inPin[0].includes(pinB.displayName || pinB.name)) fail('고정: 고정한 봇이 「고정」 칸에 없다 · ' + JSON.stringify(inPin))
+            if (inPin.length !== 2 || ![pinB, bot].every((b) => inPin.some((n) => n.includes(b.displayName || b.name)))) fail('고정: 고정한 두 봇(지금 폴더 포함 · LS)이 「고정」 칸에 다 있지 않다 · ' + JSON.stringify(inPin))
             if (!(await api('/bots')).find((b) => b.id === bot.id)?.pinned) fail('고정: 호스트에 안 남았다')
             // 상한 — 셋을 넘기면 거절
             const others = (await api('/bots')).filter((b) => !b.orchestrator && b.id !== bot.id && b.id !== pinB.id).slice(0, 3)
