@@ -1404,10 +1404,15 @@ export class Gateway {
       }
       /** DA · 원본 — 판 표식으로 «그대로면 304» · 조각(Range)으로 큰 PDF 첫 쪽부터 (`rawServe.ts` 머리말) */
       if (sub === 'raw') {
-        let abs = resolveNFDeep('/', docPath(bot, join(bot.abs, url.searchParams.get('rel') ?? '')).slice(1))
-        // NT · md 안의 그림 경로 — 폴더 기준으로 없으면 그 글이 있는 자리 기준으로 한 번 더 본다(하루 노트 · 옵시디언처럼 쓴 글)
-        const from = url.searchParams.get('from')
-        if (from && !exists(abs)) abs = resolveNFDeep('/', docPath(bot, join(bot.abs, dirname(from), url.searchParams.get('rel') ?? '')).slice(1))
+        const rel = url.searchParams.get('rel') ?? '', from = url.searchParams.get('from')
+        const at = (dir: string) => resolveNFDeep('/', docPath(bot, join(bot.abs, dir, rel)).slice(1))
+        /**
+         * NT · BK · md 안의 그림 경로 — **그 글이 있는 폴더 기준이 먼저**, 없으면 봇 폴더 맨 위 기준(이 앱의 붙여넣기가 넣는 `첨부/…`).
+         * 마크다운 · 옵시디언 · VS Code 가 모두 글 기준이다. 거꾸로 두면 두 자리에 같은 이름이 있을 때 엉뚱한 그림이 뜬다. `/` 로 시작하면 봇 폴더 기준 하나만.
+         */
+        let abs = ''
+        if (from && !rel.startsWith('/')) { try { const a = at(dirname(from)); if (exists(a)) abs = a } catch { /* 못 여는 자리 — 봇 폴더 기준으로 */ } }
+        if (!abs) abs = at('')
         if (!exists(abs)) return json(404, { error: 'none' })
         const st = statSync(abs); const ct = mime(abs)
         /** DL · 문서 칸 틀(`nav=1`)로 여는 html 에만 링크 스크립트를 끼운다 — 받기·«이 기기에서 열기» 주소는 원본 그대로 (`core/docLink.ts`) */

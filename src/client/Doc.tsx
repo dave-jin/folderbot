@@ -176,6 +176,8 @@ export function DocPane({ backTo, fresh, onFresh, onNew, bot, docs, filesTick, o
    */
   const bases = useRef(new Map<string, string>()); const lastText = useRef(new Map<string, string>())
   const chain = useRef(new Map<string, Promise<void>>()); const blocked = useRef(new Set<string>())
+  /** BK · 글에 적힌 그림 경로 → 파일 경로. `%20` 같은 인코딩을 푼다(푼 것이 깨지면 적힌 그대로). 어느 폴더 기준인지는 호스트가 정한다 */
+  const imgRel = (p: string) => { let c = p; try { c = decodeURI(p) } catch { /* 그대로 */ } return c.replace(/^\.\//, '') }
   const raw = (r: string) => `/api/bots/${bot.id}/raw?rel=${encodeURIComponent(r)}&token=${encodeURIComponent(localStorage.getItem('folderbot:token') ?? '')}`
   /** RF · 연 문서의 원본 주소에 판(크기+수정 시각)을 붙인다 — 봇이 다 쓰기 전에 연 그림·PDF 가 파일이 바뀌어도 같은 주소라 흰 판으로 남던 것 (2026-12-09 Dave 원격) */
   const rawV = (r: string) => (doc?.ver && doc.rel === r ? `${raw(r)}&v=${encodeURIComponent(doc.ver)}` : raw(r))
@@ -566,7 +568,7 @@ export function DocPane({ backTo, fresh, onFresh, onNew, bot, docs, filesTick, o
               {/* ⛔ `key` 를 빼지 마라 — 문서(**봇+파일**)마다 편집기를 따로 둬야 떠날 때의 저장이 옛 문서로 간다
                   (되돌리기 기록이 문서를 넘나드는 것도 함께 막는다). BF · 종전 `key={rel}` 은 봇만 바꾸면(같은 state.md)
                   편집기가 그대로 남아 옛 봇의 글을 새 봇의 파일에 냈다. 저장 주소도 화면이 아니라 이 문서(`doc`)에서 온다. */}
-              <MdEditor key={keyOf(doc)} value={doc.text ?? ''} onChange={(v) => { setDraft(v); dirtyRef.current = true }} onCommit={(t) => void saveTo({ botId: doc.botId, rel: doc.rel }, t)} onOpen={(target) => void openCite(target)} look={lookCite} cite={citeApi} hint="바로 쓰세요. [] 는 할 일, @ 는 다른 문서예요" todo={todoOf} onTodo={(line, meta, el) => setWhen({ line, meta, at: anchorOf(el, { gap: 4, right: true }) })} rawUrl={(p) => (/^(https?:|data:)/.test(p) ? p : `${raw(p.replace(/^\.\//, ''))}&from=${encodeURIComponent(doc.rel)}`)} bar={phone}
+              <MdEditor key={keyOf(doc)} value={doc.text ?? ''} onChange={(v) => { setDraft(v); dirtyRef.current = true }} onCommit={(t) => void saveTo({ botId: doc.botId, rel: doc.rel }, t)} onOpen={(target) => void openCite(target)} look={lookCite} cite={citeApi} hint="바로 쓰세요. [] 는 할 일, @ 는 다른 문서예요" todo={todoOf} onTodo={(line, meta, el) => setWhen({ line, meta, at: anchorOf(el, { gap: 4, right: true }) })} rawUrl={(p) => (/^(https?:|data:)/.test(p) ? p : `${raw(imgRel(p))}&from=${encodeURIComponent(doc.rel)}`)} bar={phone}
                 files={wikiFiles} onPasteImage={pasteImage} onReady={(a) => { edApi.current = a; takeJump(keyOf(doc), a); takeJump(absKey(docAbs), a); if (bodyFocus && bodyFocus === doc.rel) { setBodyFocus(''); requestAnimationFrame(() => a.goToLine(1)) } }} pos={linePos} onPos={(p) => writePos(keyOf(doc), p)} onView={onSeen} />
             </Suspense>
           </div>

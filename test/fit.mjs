@@ -19,7 +19,7 @@ import { tmpdir } from 'node:os'
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 const root = realpathSync(mkdtempSync(join('/tmp', 'fb-fit-')))
-const data = mkdtempSync(join(tmpdir(), 'fb-fitdata-')), fbHome = mkdtempSync(join(tmpdir(), 'fb-fithome-'))
+const data = mkdtempSync(join(tmpdir(), 'fb-fitdata-')), fbHome = mkdtempSync(join(tmpdir(), 'fb-fithome-')), claudeCfg = mkdtempSync(join(tmpdir(), 'fb-claude-'))
 for (const d of ['1. Inbox', '3. Area/제품_Rondo', '4. Resources', '5. Archive']) mkdirSync(join(root, d), { recursive: true })
 writeFileSync(join(root, '3. Area/제품_Rondo/CLAUDE.md'), '# 제품_Rondo\n')
 writeFileSync(join(root, '3. Area/제품_Rondo/readme.md'), '# Rondo\n\n본문\n')
@@ -28,7 +28,7 @@ writeFileSync(join(root, '3. Area/제품_Rondo/todo.md'), '# todo\n\n## 할 일\
 mkdirSync(join(root, '3. Area/제품_Rondo/첨부'), { recursive: true })
 writeFileSync(join(root, '3. Area/제품_Rondo/첨부/그림.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'))
 
-const env = { ...process.env, FOLDERBOT_QA: '1', FOLDERBOT_HOME: fbHome, FOLDERBOT_DATA: data, FOLDERBOT_NO_AUTH: '1', FOLDERBOT_CLI_BIN: join(process.cwd(), 'test/fixtures/stub-claude.mjs'), FOLDERBOT_CODEX_BIN: '/nonexistent/codex' }
+const env = { ...process.env, FOLDERBOT_QA: '1', FOLDERBOT_HOME: fbHome, FOLDERBOT_DATA: data, FOLDERBOT_NO_AUTH: '1', FOLDERBOT_CLI_BIN: join(process.cwd(), 'test/fixtures/stub-claude.mjs'), FOLDERBOT_CODEX_BIN: '/nonexistent/codex', CLAUDE_CONFIG_DIR: claudeCfg }
 const PORT = 7467
 const portFree = (p) => new Promise((res) => { const s = createServer(); s.once('error', () => res(false)); s.listen(p, '127.0.0.1', () => s.close(() => res(true))) })
 if (!(await portFree(PORT))) { console.error(`포트 ${PORT} 가 이미 잡혀 있어요`); process.exit(1) }

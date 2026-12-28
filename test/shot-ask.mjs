@@ -18,11 +18,11 @@ mkdirSync(OUT, { recursive: true })
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 
 const root = realpathSync(mkdtempSync(join('/tmp', 'fb-shotask-')))
-const data = mkdtempSync(join(tmpdir(), 'fb-shotaskdata-')), fbHome = mkdtempSync(join(tmpdir(), 'fb-shotaskhome-'))
+const data = mkdtempSync(join(tmpdir(), 'fb-shotaskdata-')), fbHome = mkdtempSync(join(tmpdir(), 'fb-shotaskhome-')), claudeCfg = mkdtempSync(join(tmpdir(), 'fb-claude-'))
 for (const d of ['1. Inbox', '3. Area/제품_Rondo', '3. Area/사업_이네이트', '4. Resources', '5. Archive']) mkdirSync(join(root, d), { recursive: true })
 for (const f of ['제품_Rondo', '사업_이네이트']) { writeFileSync(join(root, `3. Area/${f}/CLAUDE.md`), `# ${f}\n`); writeFileSync(join(root, `3. Area/${f}/todo.md`), '# todo\n\n## 할 일\n- [ ] 하나\n') }
 
-const env = { ...process.env, FOLDERBOT_QA: '1', FOLDERBOT_HOME: fbHome, FOLDERBOT_DATA: data, FOLDERBOT_NO_AUTH: '1', FOLDERBOT_CLI_BIN: join(process.cwd(), 'test/fixtures/stub-claude.mjs'), FOLDERBOT_CODEX_BIN: '/nonexistent/codex', FOLDERBOT_NO_MAC_NOTIFY: '1' }
+const env = { ...process.env, FOLDERBOT_QA: '1', FOLDERBOT_HOME: fbHome, FOLDERBOT_DATA: data, FOLDERBOT_NO_AUTH: '1', FOLDERBOT_CLI_BIN: join(process.cwd(), 'test/fixtures/stub-claude.mjs'), FOLDERBOT_CODEX_BIN: '/nonexistent/codex', FOLDERBOT_NO_MAC_NOTIFY: '1', CLAUDE_CONFIG_DIR: claudeCfg }
 const PORT = 7468
 const portFree = (p) => new Promise((res) => { const s = createServer(); s.once('error', () => res(false)); s.listen(p, '127.0.0.1', () => s.close(() => res(true))) })
 if (!(await portFree(PORT))) { console.error(`포트 ${PORT} 가 이미 잡혀 있어요`); process.exit(1) }

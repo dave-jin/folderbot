@@ -19,13 +19,13 @@ const SAB = Number(arg('sab', 34)), W = Number(arg('w', 390)), H = Number(arg('h
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 
 const root = realpathSync(mkdtempSync(join('/tmp', 'fb-shot-')))
-const data = mkdtempSync(join(tmpdir(), 'fb-shotdata-')), fbHome = mkdtempSync(join(tmpdir(), 'fb-shothome-'))
+const data = mkdtempSync(join(tmpdir(), 'fb-shotdata-')), fbHome = mkdtempSync(join(tmpdir(), 'fb-shothome-')), claudeCfg = mkdtempSync(join(tmpdir(), 'fb-claude-'))
 for (const d of ['1. Inbox', '2. Projects/2026-10_해커톤-제안', '3. Area/제품_Rondo', '4. Resources', '5. Archive']) mkdirSync(join(root, d), { recursive: true })
 writeFileSync(join(root, '3. Area/제품_Rondo/CLAUDE.md'), '# 제품_Rondo\n')
 writeFileSync(join(root, '3. Area/제품_Rondo/readme.md'), `# Rondo\n\n${'본문 줄입니다. 문서 화면의 아래쪽까지 글이 차도록 채웁니다.\n\n'.repeat(30)}`)
 writeFileSync(join(root, '3. Area/제품_Rondo/todo.md'), '# todo\n\n## 요청 · 할 일\n- [ ] PRD v1.0 확정: Q2·Q5\n- [ ] Tailscale 폰 설치\n- [x] 옛 완료 1\n- [x] 옛 완료 2\n\n## 완료\n')
 
-const env = { ...process.env, FOLDERBOT_QA: '1', FOLDERBOT_HOME: fbHome, FOLDERBOT_DATA: data, FOLDERBOT_CLI_BIN: join(process.cwd(), 'test/fixtures/stub-claude.mjs'), FOLDERBOT_CODEX_BIN: '/nonexistent/codex', FOLDERBOT_NO_AUTH: '1' }
+const env = { ...process.env, FOLDERBOT_QA: '1', FOLDERBOT_HOME: fbHome, FOLDERBOT_DATA: data, FOLDERBOT_CLI_BIN: join(process.cwd(), 'test/fixtures/stub-claude.mjs'), FOLDERBOT_CODEX_BIN: '/nonexistent/codex', FOLDERBOT_NO_AUTH: '1', CLAUDE_CONFIG_DIR: claudeCfg }
 const PORT = 7466
 const portFree = (p) => new Promise((res) => { const s = createServer(); s.once('error', () => res(false)); s.listen(p, '127.0.0.1', () => s.close(() => res(true))) })
 if (!(await portFree(PORT))) { console.error(`포트 ${PORT} 가 이미 잡혀 있어요`); process.exit(1) }
