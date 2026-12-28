@@ -17,23 +17,23 @@ const H_KEY = 'fb:railcur-h', H_DEF = 232, H_MIN = 84
 const readH = () => { const n = Number(localStorage.getItem(H_KEY)); return Number.isFinite(n) && n >= H_MIN ? n : H_DEF }
 
 /** 지금 폴더 — 이름 줄 + 파일. 파일은 이 칸 안에서만 굴러가고, 아래 선을 끌어 높이를 정한다(기기마다 기억) */
-export function CurFolder({ row, files, open }: { row: ReactNode; files: ReactNode; /** 파일이 펴져 있나 — 접으면 이름 줄만 남고 선도 고정된다 */ open: boolean }) {
+export function CurFolder({ row, files, open, fill = false }: { row: ReactNode; files: ReactNode; /** 파일이 펴져 있나 — 접으면 이름 줄만 남고 선도 고정된다 */ open: boolean; /** LF · 아래 폴더 목록을 접었다 — 남는 높이를 파일이 다 쓴다. 끌 자리가 없으니 선은 고정이고, 기억한 높이는 그대로 둔다 */ fill?: boolean }) {
   const [h, setH] = useState(readH), [drag, setDrag] = useState(false)
-  const box = useRef<HTMLDivElement>(null)
+  const box = useRef<HTMLDivElement>(null), live = open && !fill
   /** 창이 낮으면 화면에는 덜 보인다(아래 목록 몫을 먼저 뗀다) — 끌기와 화살표는 보이는 높이에서 시작한다 */
   const shown = () => box.current?.querySelector('.rfiles')?.getBoundingClientRect().height ?? h
   const max = () => { const r = box.current?.closest('.side')?.getBoundingClientRect(); return Math.max(H_MIN, Math.round((r?.height ?? 900) * 0.62)) }
   const put = (n: number, save = true) => { const v = Math.round(Math.min(max(), Math.max(H_MIN, n))); setH(v); if (save) localStorage.setItem(H_KEY, String(v)) }
   const down = (e: React.PointerEvent) => {
-    if (!open || e.button) return
+    if (!live || e.button) return
     e.preventDefault(); const y0 = e.clientY, h0 = shown(); let v = h0
     setDrag(true)
     const mv = (ev: PointerEvent) => { v = h0 + ev.clientY - y0; put(v, false) }
     const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); setDrag(false); if (v !== h0) put(v) }
     window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up)
   }
-  return <><div className={`curf ${open ? 'open' : ''}`} ref={box} role="group" aria-label="지금 폴더" style={{ '--curh': `${h}px` } as React.CSSProperties}>{row}{files}</div>
-    <div className={`rspl ${drag ? 'dn' : ''} ${open ? '' : 'off'}`} role="separator" aria-orientation="horizontal" aria-label="지금 폴더 칸 높이" aria-valuenow={h} aria-valuemin={H_MIN} tabIndex={open ? 0 : -1} title={open ? '끌어서 높이 바꾸기 · 두 번 누르면 처음 높이' : undefined}
+  return <><div className={`curf ${open ? 'open' : ''} ${fill ? 'fill' : ''}`} ref={box} role="group" aria-label="지금 폴더" style={{ '--curh': `${h}px` } as React.CSSProperties}>{row}{files}</div>
+    <div className={`rspl ${drag ? 'dn' : ''} ${live ? '' : 'off'}`} role="separator" aria-orientation="horizontal" aria-label="지금 폴더 칸 높이" aria-valuenow={h} aria-valuemin={H_MIN} tabIndex={live ? 0 : -1} title={live ? '끌어서 높이 바꾸기 · 두 번 누르면 처음 높이' : undefined}
       onPointerDown={down} onDoubleClick={() => put(H_DEF)} onKeyDown={(e) => { if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return; e.preventDefault(); put(shown() + (e.key === 'ArrowUp' ? -24 : 24)) }} /></>
 }
 
@@ -79,8 +79,8 @@ export function useFolderFind<R extends FRow>(rows: [string, R[]][], bots: Bot[]
   return { q, rows: r.rows, cands: r.cands, keys: r.keys, at, move: (d) => { if (!r.keys.length) return; const i = r.keys.indexOf(at ?? ''); setSel({ q, k: r.keys[(i + d + r.keys.length) % r.keys.length] }) } }
 }
 
-/** 폴더 찾기 한 줄 — 입력칸(늘 보인다) · 정렬 · 더하기 */
-export function FolderFind<R extends FRow>({ f, set, onGo, onStart, sort, onAdd, addTip, inputRef }: { f: Found<R>; set: (q: string) => void; onGo: (id: string) => void; onStart: (rel: string) => void; sort: ReactNode; onAdd: () => void; addTip: string; inputRef?: RefObject<HTMLInputElement | null> }) {
+/** 폴더 찾기 한 줄 — 입력칸(늘 보인다) · 정렬 · 더하기 · 목록 접기(LF · 지금 폴더의 파일이 펴져 있을 때만) */
+export function FolderFind<R extends FRow>({ f, set, onGo, onStart, sort, onAdd, addTip, inputRef, fold }: { f: Found<R>; set: (q: string) => void; onGo: (id: string) => void; onStart: (rel: string) => void; sort: ReactNode; onAdd: () => void; addTip: string; inputRef?: RefObject<HTMLInputElement | null>; fold?: { on: boolean; set: (on: boolean) => void } }) {
   // 고른 줄이 목록 밖이면 보이게 — 바깥 틀까지 밀지 않도록 목록만 굴린다
   useEffect(() => {
     if (!f.q.trim() || !f.at) return
@@ -98,5 +98,6 @@ export function FolderFind<R extends FRow>({ f, set, onGo, onStart, sort, onAdd,
       }} />{f.q ? <button className="x" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => set('')} aria-label="찾기 지우기"><Icon n="x" size={12} /></button> : null}</label>
     {sort}
     <button className="ib ladd" onClick={onAdd} title={addTip} aria-label="폴더 선택 · 시작"><Icon n="plus" size={14} /></button>
+    {fold ? <button className="ib lfoldb" onClick={() => fold.set(!fold.on)} aria-expanded={!fold.on} aria-label={fold.on ? '폴더 목록 펴기' : '폴더 목록 접기'} title={fold.on ? '폴더 목록 펴기' : '폴더 목록 접기 — 파일을 더 넓게'}><Icon n={fold.on ? 'chevu' : 'chevd'} size={14} /></button> : null}
   </div>
 }

@@ -1010,6 +1010,9 @@ function Main() {
   /** 지금 폴더의 파일을 폈나 — 폴더마다가 아니라 기기마다 하나다. 폴더마다 다르면 옮길 때마다 아래 목록이 오르내린다 */
   const [filesOpen, setFilesOpenS] = useState(() => localStorage.getItem('fb:rfiles') !== '0')
   const setFilesOpen = (v: boolean) => { setFilesOpenS(v); localStorage.setItem('fb:rfiles', v ? '1' : '0') }
+  /** LF · 아래 폴더 목록을 접었나 (2026-12-28 Dave: *«PARA 폴더 리스트도 접어서 줄일 수 있어서 파일 리스트를 더 넓게»*) — 파일처럼 기기마다 하나 */
+  const [listFold, setListFoldS] = useState(() => localStorage.getItem('fb:rlist') === '0')
+  const setListFold = (v: boolean) => { setListFoldS(v); localStorage.setItem('fb:rlist', v ? '0' : '1') }
   /**
    * 🔴 **CF ②·④ · 대화를 받는 동안** (2026-10-19 Dave «전부 A» · 목업 `03_디자인/2026-10-12_로딩-전환-목업`).
    *    종전에는 대화가 오기 전에 칸이 한 번 비었다가(16~44 프레임) 새 대화가 떴다. 이제 머리줄은 곧바로 새 봇·세션이고,
@@ -1375,8 +1378,10 @@ function Main() {
   const curRow = stripBots.find((x) => x.b.id === railBot.id && (!x.b.orchestrator || orchFull))
   const planOrder = stripBots.map((x) => x.b.id).join('|')
   const idle = s.candidates.filter((c) => !c.active).length, searching = !!railQ.trim()
+  /** LF · 접는 까닭이 «파일을 넓게» 라서 파일이 펴져 있을 때만 접힌다 — 파일까지 닫으면 왼쪽이 통째로 빈다. 찾는 동안에는 결과를 보여야 하니 잠깐 펴진다 */
+  const canFold = !!curRow && filesOpen, folded = canFold && listFold && !searching
   const sortOpts = (Object.keys(RAIL_SORT_LABEL) as RailSort[]).map((k) => ({ k, label: RAIL_SORT_LABEL[k], hint: RAIL_SORT_HINT[k] }))
-  const sidebarEl = <div className="col side left" style={{ width: stage === 'wide' ? fit.f : undefined }}>
+  const sidebarEl = <div className={`col side left ${folded ? 'lfolded' : ''}`} style={{ width: stage === 'wide' ? fit.f : undefined }}>
         <div className="hdr"><FolderBot color="#e08850" size={16} mood={waiting ? 'wait' : 'idle'} mono /><span className="ttl">Folder Bot</span><span className="sp" /><AskChip go={go} /><div className="acts"><button className="ib" onClick={closeSb} title="목록 접기 (⌘B)"><Icon n="panel" size={14} /></button></div></div>
         <div className="td-top">
           {/* PL · 맨 위 두 줄 — 플래너(모든 할 일 · 오늘) · 찾기(⌘K). «폴더 선택 · 시작» 은 폴더 찾기 옆의 + 가 됐다. 같은 입구를 두 번 두지 않는다 */}
@@ -1388,9 +1393,10 @@ function Main() {
         <DoneBand go={go} compact />
         <RunBand go={go} compact />
         {/* 🔴 PL · **지금 폴더는 늘 여기** (2026-12-26 Dave) — 플래너를 볼 때도, 목록을 굴려도 그 자리다. 한 번 누르면 하던 폴더로 돌아간다 */}
-        {curRow ? <CurFolder open={filesOpen} row={railRow(curRow, 'cur')} files={railFilesEl} /> : null}
+        {curRow ? <CurFolder open={filesOpen} fill={folded} row={railRow(curRow, 'cur')} files={railFilesEl} /> : null}
         <FolderFind f={found} set={setRailQ} onGo={railGo} onStart={(rel) => { setRailQ(''); void startAt(rel) }} onAdd={() => setModal('picker')} addTip={`폴더 선택 · 시작${idle ? ` — 후보 ${idle}` : ''}`}
-          sort={<RailSortBtn opts={sortOpts} cur={railSort} set={(k) => setRailSort(k as RailSort)} n={s.bots.filter((b) => !b.orchestrator).length} onFolders={() => setModal('folders')} />} />
+          sort={<RailSortBtn opts={sortOpts} cur={railSort} set={(k) => setRailSort(k as RailSort)} n={s.bots.filter((b) => !b.orchestrator).length} onFolders={() => setModal('folders')} />}
+          fold={canFold ? { on: folded, set: (v) => { setRailQ(''); setListFold(v) } } : undefined} />
         <div className="sb-list">
           {searching && !found.keys.length ? <div className="kv rnohit">«{railQ.trim()}» 이 든 폴더가 없어요</div> : null}
           {/* DB · 바깥 상대(할일이)가 묻는 중·방금 답한 세션 — 봇 섹션보다 위에 한 번만 보면 찾게 */}

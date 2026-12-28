@@ -2427,6 +2427,8 @@ code.code-path.root { text-decoration:underline dashed color-mix(in srgb, var(--
 .curf .rfiles > * { flex:none } .curf .rfiles .secb { flex:1 1 0; min-height:0; overflow:auto; scrollbar-width:thin; padding:0 0 4px !important }
 .rspl { flex:none; height:9px; display:flex; align-items:center; cursor:row-resize; touch-action:none } .rspl::before { content:''; flex:1; height:1px; background:var(--line2) } .rspl:hover::before, .rspl:focus-visible::before, .rspl.dn::before { height:2px; background:var(--run) } .rspl:focus-visible { outline:0 } .rspl.off { cursor:default; pointer-events:none }
 .side.left > .sb-list { min-height:max(120px, min(28%, 100% - 520px)) } .side.left .secl { position:sticky; top:-4px; z-index:1; background:var(--sb) }
+/* LF · 폴더 목록 접기 — 목록은 자리만 비우고(굴린 자리는 남는다) 그 높이를 지금 폴더의 파일이 쓴다 */
+.side.left.lfolded > .sb-list { display:none } .curf.fill { flex:1 1 0 } .curf.fill.open .rfiles { flex:1 1 0 }
 .brow.kb { background:var(--sel); color:var(--w) } .bname mark, .mfind mark { background:none; color:var(--run); font-weight:700 }
 .rcand .brow { color:var(--t2) } .rcand .brow > svg { flex:none; color:var(--t3) } .rcand .bname .dn { font-weight:500 } .rcand .go { flex:none; font-size:11px; color:var(--t3) } .rnohit { color:var(--t3); padding:8px 12px }
 .td-top { padding:8px 8px 0; flex:none } .td-nav { color:var(--w) } .td-nav.on { background:var(--sel) }

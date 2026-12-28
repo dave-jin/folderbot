@@ -11,6 +11,7 @@
  *   L8 폴더를 누르면 위로 올라가고 보던 폴더는 제자리로 · 아래 목록과 찾기 칸은 안 움직인다 · 플래너를 봐도 지금 폴더는 그 자리 · 누르면 돌아온다
  *   L9 파일이 많으면 제 칸 안에서만 굴러간다 · 사이 선을 끌면 높이가 바뀌고 다시 열어도 그대로 · 화살표 키 · 두 번 누르면 처음 높이
  *   L10 폴더 찾기 — 치는 대로 거르고 묶음은 그대로 · ↑ ↓ Enter 로 간다 · Esc 는 지운다 · 아직 시작 안 한 폴더는 아래에 · 없으면 없다고
+ *   L11 폴더 목록 접기 — 파일이 그만큼 넓어진다 · 다시 열어도 그대로 · 접힌 채로 찾으면 결과가 서고 고르면 다시 접힌다 · 파일을 닫으면 목록이 돌아온다 · 펴면 앞과 같다
  *   L7 폰 홈 — 플래너 → 띠 → 보던 폴더 → 폴더 찾기 → 나머지 · 찾기 칸은 굴려도 붙어 있다 · 바닥에 상황판 한 줄 + 숫자 줄(44px 이상) · 찾는 중에는 접힌다
  *
  * 제 호스트를 따로 띄운다(임시 볼트 · 제 포트 · 인증 끔). 스모크가 불러 쓰고(`leftRail`), 혼자서도 돈다(`node test/left-rail.mjs` · 먼저 `npm run build`).
@@ -206,6 +207,32 @@ export async function leftRail({ br, check, port = 7487, shots = '' }) {
       await pg.keyboard.press('Enter'); await pg.waitForFunction((id) => location.hash.includes(id), to, { timeout: 4000 }); await wait(300); o = await rail(); must(o.curId === to && await pg.inputValue(inp) === '' && o.ids.length === 4, 'Enter 로 안 간다 ' + JSON.stringify(o))
       await pg.click(inp); await pg.keyboard.type('독서'); await wait(250); o = await rail(); must(o.ids.length === 1 && o.ids[0] === '3. Area/모임_독서' && o.secs[0] === '아직 시작 안 한 폴더' && o.kb === '3. Area/모임_독서', '아직 시작 안 한 폴더가 안 나온다 ' + JSON.stringify(o))
       await pg.keyboard.press('Escape'); await pg.keyboard.type('없는이름zz'); await wait(250); must(await pg.$('.side.left .rnohit'), '없을 때 말이 없다'); await pg.keyboard.press('Escape')
+      must(!perrs.length, '화면 오류 ' + perrs.join(' | '))
+    })
+    await check('L11 폴더 목록 접기 — 파일이 그만큼 넓어진다 · 다시 열어도 그대로 · 접힌 채로 찾기 · 파일을 닫으면 목록이 돌아온다 · 펴면 앞과 같다', async () => {
+      const b = '.side.left .lfoldb', inp = '.side.left .lfind input', vis = () => pg.isVisible('.side.left .sb-list'), exp = () => pg.getAttribute(b, 'aria-expanded')
+      await toFolder(rondo.id).catch(() => {}); await pg.waitForSelector('.curf .rfiles .trow'); await wait(400)
+      must(await pg.$(b), '접기 단추가 없다'); const a = await rail(); must(await exp() === 'true', '펴진 채가 처음이 아니다')
+      if (shots) await pg.screenshot({ path: join(shots, 'lr-11-접기-전-desktop.png') })
+      await pg.click(b); await wait(250); const f = await rail()
+      must(!(await vis()) && await exp() === 'false', '안 접혔다')
+      must(f.files.h - a.files.h >= a.list.h - 2 && f.find.b <= f.line.t + 1 && f.line.t === a.line.t && f.foot.b === a.foot.b, '목록이 비운 만큼 파일이 안 넓어졌다 ' + JSON.stringify({ a: [a.files, a.list, a.line], f: [f.files, f.find, f.line] }))
+      must(f.sw <= f.cw + 1, '가로 넘침 ' + JSON.stringify(f))
+      if (shots) await pg.screenshot({ path: join(shots, 'lr-11-접은-뒤-desktop.png') })
+      await pg.setViewportSize({ width: 1440, height: 700 }); await wait(250); const lo = await rail(); must(lo.foot.b <= 701 && lo.files.h > 60, '낮은 창에서 넘친다 ' + JSON.stringify(lo)); await pg.setViewportSize({ width: 1440, height: 900 })
+      await pg.reload(); await pg.waitForSelector('.curf .rfiles .trow'); await wait(500); must(!(await vis()) && (await rail()).files.h === f.files.h, '다시 열었더니 펴졌다')
+      // 중간 폭 — 왼쪽 목록이 서랍으로 덮여 열려도 같다
+      await pg.setViewportSize({ width: 1000, height: 900 }); await pg.waitForSelector('.strip.left'); await wait(300); await pg.click('.strip.left > button.ib'); await pg.waitForSelector('.drawer.left.open .lfoldb', { timeout: 4000 }); await wait(400)
+      { const m = await rail(); must(!(await vis()) && m.files.h > 300 && m.sw <= m.cw + 1, '중간 폭 서랍에서 안 접혔다 ' + JSON.stringify(m)); if (shots) await pg.screenshot({ path: join(shots, 'lr-11-접은-뒤-mid.png') }) }
+      await pg.keyboard.press('Escape'); await pg.setViewportSize({ width: 1440, height: 900 }); await pg.waitForSelector('.side.left .lfoldb'); await wait(400)
+      // 접힌 채로 찾기 — 결과가 서고, 고르면 가고 다시 접힌다
+      await pg.click(inp); await pg.keyboard.type('재무'); await wait(250); must(await vis() && (await rail()).ids[0] === cfo.id, '접힌 채로 찾으니 결과가 안 보인다')
+      await pg.keyboard.press('Enter'); await pg.waitForFunction((id) => location.hash.includes(id), cfo.id, { timeout: 4000 }); await wait(400); must(!(await vis()) && (await rail()).curId === cfo.id, '고른 뒤에 다시 안 접힌다')
+      await pg.click(inp); await pg.keyboard.type('Rondo'); await wait(250); await pg.keyboard.press('Enter'); await pg.waitForFunction((id) => location.hash.includes(id), rondo.id, { timeout: 4000 }); await wait(400)
+      // 파일을 닫으면 목록이 돌아온다(왼쪽이 비지 않게) · 파일을 펴면 다시 접힌 채
+      await pg.click('.rfiles button.sech'); await wait(250); must(await vis() && !(await pg.$(b)), '파일까지 닫으니 왼쪽이 비었다'); await pg.click('.rfiles button.sech'); await wait(250); must(!(await vis()), '파일을 다시 폈는데 접힌 것을 잊었다')
+      await pg.focus(b); await pg.keyboard.press('Enter'); await wait(250); const z = await rail()
+      must(await vis() && z.list.t === a.list.t && z.list.h === a.list.h && z.files.h === a.files.h && JSON.stringify(z.ids) === JSON.stringify(a.ids), '펴도 앞과 다르다 ' + JSON.stringify({ a: [a.list, a.files], z: [z.list, z.files] }))
       must(!perrs.length, '화면 오류 ' + perrs.join(' | '))
     })
     await pg.close()
