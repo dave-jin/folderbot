@@ -116,6 +116,7 @@ async function plain() {
   const { pg, k, open, clean } = await desk('맥 원문')
   await check('맥 · 원문 파일은 고른 줄까지, PDF 는 이름만', async () => {
     await open('설정.yml'); await until(async () => (await k.chip())?.n === '설정.yml', '원문이 안 선다')
+    await pg.waitForSelector('.dbody.edit textarea')   // 이름표가 글 칸보다 먼저 선다 — 바쁜 맥에서는 그 사이에 짚어 빨갰다
     await pg.evaluate(() => { const t = document.querySelector('.dbody.edit textarea'); t.focus(); const i = t.value.indexOf('키5:'); t.setSelectionRange(i, t.value.indexOf('\n키7:')) }); await until(async () => (await k.chip())?.sel, '원문에서 고른 글이 안 선다')
     must((await k.say('이 설정 뭐야')).endsWith('- 고른 자리: (5–6번째 줄)\n> 키5: 값\n> 키6: 값'), '원문 인용 ' + JSON.stringify((await k.users()).at(-1))); await k.idle()
     await open('견적서.pdf'); await until(async () => (await k.chip())?.n === '견적서.pdf', 'PDF 가 안 선다'); must((await k.say('이거 얼마야')) === `이거 얼마야\n\n${SEE}\n- ${join(abs, '견적서.pdf')}`, 'PDF 꼬리'); await k.idle()
