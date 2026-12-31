@@ -154,10 +154,10 @@ export class Host {
         this.focusFrame()
         // 끝을 알린다 — 처음에는 맥 배너만(설정 › 알림 «포커스 모드»). 폰은 화면에서 남은 시간과 고르기를 본다
         const at = (id: string) => (this.registry.bot(id) ? id : ORCH_ID)
-        if (why === 'end' && last) this.notifier.emit('focus', at(last.botId), `${last.min}분 집중했어요`, `${last.title} · ${t?.phase === 'rest' ? `${t.restMin}분 쉬어요` : '어떻게 할지 골라 주세요'}`)
-        if (why === 'ring' && t) this.notifier.emit('focus', at(t.botId), `${t.len}분이 지났어요`, `${t.title} · 마치기를 누를 때까지 계속 세요`)
+        if (why === 'end' && last) this.notifier.emit('focus', at(last.botId), `${last.min}분 집중했어요`, `${plainTitle(last.title)} · ${t?.phase === 'rest' ? `${t.restMin}분 쉬어요` : '어떻게 할지 골라 주세요'}`)
+        if (why === 'ring' && t) this.notifier.emit('focus', at(t.botId), `${t.len}분이 지났어요`, `${plainTitle(t.title)} · 마치기를 누를 때까지 계속 세요`)
         if (why === 'rest-end') this.notifier.emit('focus', ORCH_ID, '쉬는 시간이 끝났어요', '다음에 집중할 일을 골라 보세요')
-        if (why === 'again' && t) this.notifier.emit('focus', at(t.botId), `다시 ${t.len}분`, t.title)
+        if (why === 'again' && t) this.notifier.emit('focus', at(t.botId), `다시 ${t.len}분`, plainTitle(t.title))
       } })
     // FM · 집중하는 폴더의 소식과 일정 · 할 일 · 습관 · 장애는 그대로 울린다
     this.notifier.held = (kind, botId) => { const f = this.focus.get(); return f?.phase === 'focus' && (kind === 'done' || kind === 'routine') && botId !== (f.botId === INBOX_ID ? ORCH_ID : f.botId) && this.focusCfg().hold }
@@ -713,9 +713,8 @@ export class Host {
     const hit = this.alarms.find(ref); if (!hit) throw new DayError(409, '그사이 끝냈거나 시간을 옮긴 할 일이에요')
     const { p, t } = hit
     if (act === 'done') { this.day.done(p.rel ? `${p.id}|${p.rel}` : p.id, t.line, t.title, true); return { ok: true } }
-    if (p.rel) throw new DayError(400, '문서에 적은 할 일은 여기서 시작할 수 없어요')
     if (this.focus.get()?.phase === 'focus') throw new DayError(409, '이미 집중 중이에요. 지금 것을 마치고 시작해 주세요')
-    this.focus.start({ botId: p.id, line: t.line, title: t.title }); return { ok: true }
+    this.focus.start({ botId: p.id, line: t.line, title: t.title, ...(p.rel ? { rel: p.rel } : {}) }); return { ok: true }
   }
   /** FM · 포커스 모드 — 설정은 메인에 하나. 고친 칸만 받는다 */
   focusCfg(): FocusCfg { return readFocusCfg(this.cfg.focus) }
@@ -732,10 +731,10 @@ export class Host {
   /** 마지막으로 만진 화면 한 곳만 소리를 낸다 */
   setEar(id: string): void { if (!id || id === this.focus.ear) return; this.focus.ear = id.slice(0, 64); if (this.focus.get()) this.focusFrame() }
   /** 할 일의 완료 표시 — 줄 번호는 밀릴 수 있다. 같은 줄이 같은 제목이면 그 줄, 아니면 제목이 같은 안 끝난 줄 */
-  focusDone(x: Pick<FocusLast, 'botId' | 'line' | 'title'>): boolean {
-    const p = this.day.place(x.botId), list = p ? readTodo(p.abs) : [], it = list.find((t) => t.line === x.line && t.title === x.title && !t.done) ?? list.find((t) => t.title === x.title && !t.done)
+  focusDone(x: Pick<FocusLast, 'botId' | 'line' | 'rel' | 'title'>): boolean {
+    const p = this.day.place(x.botId), list = this.day.items(x.botId, x.rel), it = list.find((t) => t.line === x.line && t.title === x.title && !t.done) ?? list.find((t) => t.title === x.title && !t.done)
     if (!p || !it) return false
-    this.day.done(p.id, it.line, it.title, true); return true
+    this.day.done(x.rel ? `${p.id}|${x.rel}` : p.id, it.line, it.title, true); return true
   }
   setQuiet(from: string, to: string, off?: boolean): void {
     const ok = (t: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t)

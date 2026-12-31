@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from './api'
 import { dayShort, minText } from './dayParts'
 import { errText } from './errText'
+import { FocusGo } from './Focus'
 import { Float, type Anchor } from './Float'
 import { Icon } from './FolderBot'
 import { askJump } from './jump'
@@ -35,22 +36,23 @@ export function useDocRows(botId: string, on = true): DatedItem[] {
 }
 
 /** 문서에 적은 일 한 줄 */
-export function DocRowView({ bot, rel, t, phone, onOpen, say }: { bot: Bot; rel: string; t: TodoItem; phone?: boolean; onOpen: (rel: string) => void; say: Say }) {
+export function DocRowView({ bot, rel, t, phone, onOpen, onFocus, say }: { bot: Bot; rel: string; t: TodoItem; phone?: boolean; onOpen: (rel: string) => void; /** 집중 시작 — 폰에는 없다 */ onFocus?: (t: TodoItem, rel: string) => void; say: Say }) {
   const today = ymd(new Date()), due = t.done || !t.due ? null : dueChipOf(t.due)
   const set = (on: boolean) => api('/today', { body: { act: 'done', botId: bot.id, rel, line: t.line, title: t.title, on } })
   const toggle = async () => { try { await set(!t.done); if (!t.done) say('끝냈어요', { label: '되돌리기', run: () => { void set(false).catch(() => {}) } }) } catch (e) { say(errText('할 일을 못 고쳤어요', e)) } }
   return <div className={`todo dtodo ${t.done ? 'done' : ''} ${phone ? 'ph' : ''}`} data-doc={rel} draggable={!phone && !t.done} onDragStart={(e) => lift(e, bot.id, t, rel)} onDragEnd={() => { drag.cur = null }}>
     <button className="bx" onClick={() => void toggle()} aria-label={t.done ? '되돌리기' : '완료'}>{t.done ? <Icon n="check" size={phone ? 13 : 9} /> : null}</button>
     <button className="tdb" onClick={() => goDoc(bot.id, rel, t.line, t.title, onOpen)} title={`${rel} 에서 보기`}><span className="tt">{plainTitle(t.title)}{due ? <span className={`duec sm ${due.tone}`} title={`${dueText(t.due!)} 마감`}>{due.text}</span> : null}</span><TaskMeta t={t} rel={rel} today={today} /></button>
+    {onFocus && !t.done ? <span className="tools"><FocusGo cls="fgo" start={() => onFocus(t, rel)} /></span> : null}
   </div>
 }
 
 /** 문서에 적은 일 묶음 — `loose` 면 날짜 없는 것과 끝난 것만(날짜 있는 것은 위 묶음에 이미 섰다) */
-export function DocTodoList({ bot, phone, loose, rows, onOpen, say }: { bot: Bot; phone?: boolean; loose?: boolean; rows: DatedItem[]; onOpen: (rel: string) => void; say: Say }) {
+export function DocTodoList({ bot, phone, loose, rows, onOpen, onFocus, say }: { bot: Bot; phone?: boolean; loose?: boolean; rows: DatedItem[]; onOpen: (rel: string) => void; onFocus?: (t: TodoItem, rel: string) => void; say: Say }) {
   const [all, setAll] = useState(false)
   const when = (t: TodoItem) => t.sched ?? t.due ?? '9999', open = rows.filter((x) => !x.t.done && !(loose && isDated(x.t))).sort((a, b) => when(a.t).localeCompare(when(b.t))), done = rows.filter((x) => x.t.done)
   if (!open.length && !done.length) return null
-  const row = (x: DatedItem) => <DocRowView key={`${x.rel}:${x.t.id}`} bot={bot} rel={x.rel!} t={x.t} phone={phone} onOpen={onOpen} say={say} />
+  const row = (x: DatedItem) => <DocRowView key={`${x.rel}:${x.t.id}`} bot={bot} rel={x.rel!} t={x.t} phone={phone} onOpen={onOpen} onFocus={onFocus} say={say} />
   return <div className={`dtodos ${phone ? 'ph' : ''}`} data-doctodos>
     <div className="tsec st"><span>문서에 적은 일</span><span className="c">{open.length || ''}</span></div>
     {open.map(row)}

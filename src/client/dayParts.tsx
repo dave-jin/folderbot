@@ -7,7 +7,7 @@ import { Float, anchorOf, type Anchor } from './Float'
 import { Sheet, useSheet } from './Sheet'
 import { quickDays, threeWeeks } from '../core/phoneTodo'
 import { errText } from './errText'
-import { startFocus } from './Focus'
+import { FocusGo, startFocus } from './Focus'
 import type { Say } from './Sheets'
 import { INBOX_ID, addDays, busyOf, clashOf, freeSlots, hm, nearFree, nextDay, toMin, type CalInfo, type DayTodo, type TodayData } from '../core/day'
 import { dueChipOf, dueText, ymd } from '../core/due'
@@ -222,8 +222,9 @@ export function Long({ min, onLen }: { min: number; onLen: (n: number) => void }
   return <span className="stp"><button disabled={v <= 15} onClick={() => step(false)} aria-label="15분 짧게">−</button><b>{minText(v)}</b><button disabled={v >= 600} onClick={() => step(true)} aria-label="15분 길게">+</button></span>
 }
 /** 칸 하나로 할 수 있는 것 — 맥의 칸 옆 메뉴(폰은 누르면 바로 상세 화면). 끌기로 되는 것은 여기서도 다 된다 */
-export function SlotCtl({ a, t, after }: { a: Acts; t: DayTodo; after?: () => void }) {
+export function SlotCtl({ a, t, phone, after }: { a: Acts; t: DayTodo; phone?: boolean; after?: () => void }) {
   return <div className="td-slot">
+    {t.done || phone ? null : <FocusGo cls="btn primary" text start={() => { a.start(t); after?.() }} />}
     {t.cal ? <div className="rw"><span>구글 캘린더</span><span className="sp" /><Cs cal={t.cal} />{t.cal === 'late' || t.cal === 'auth' ? <button className="btn sm" onClick={() => void a.c.act({ act: 'cal-retry' })}>{t.cal === 'late' ? '다시 넣기' : '다시 잇기'}</button> : null}</div> : null}
     {t.cal === 'apart' ? <div className="why">참석자나 반복이 있는 일정이라 구글 쪽은 그대로 뒀어요. 구글의 시각은 시간표에 따로 보여요.</div> : null}
     <div className="rw"><span>걸리는 시간</span><span className="sp" /><Long min={t.min} onLen={(n) => a.len(t, n)} /></div>

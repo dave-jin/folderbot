@@ -1,4 +1,4 @@
-import { startFocus } from './Focus'
+import { FocusGo, startFocus } from './Focus'
 import { pickColor } from './ColorPick'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -82,6 +82,8 @@ export function Panel({ look = 'list', setLook, onAll, time, onTask, bot, sessio
   /** UN · 맥의 폴더 화면 — 파일은 왼쪽 폴더 아래(`RailFiles`)로 갔고, 이 칸은 할 일만 맡는다 */
   const split = !only && !bot.orchestrator && !!setLook, showList = !split || look !== 'cal', showTime = split && look !== 'list'
   const docs = useDocRows(bot.id, !bot.orchestrator && only !== 'files')
+  /** FA · 이 폴더의 할 일에서 집중을 시작한다 — 폰에는 없다. 집중하는 동안 단추를 숨기는 일은 `FocusGo` 가 한다 */
+  const begin = phone ? undefined : (t: TodoItem, rel?: string) => void startFocus(bot, { line: t.line, title: t.title, rel }, go, say)
   const back = useDrop((t) => book.unplace?.(t), (t) => showTime && t.at !== undefined && !t.done)
   return <div className={`col side panel ${split ? `lk-${look}` : ''}`} style={{ width: '100%' }}>
     <div className="hdr">{phone ? <button className="rb glassb" onClick={onBack} title="봇 목록"><Icon n="list" size={20} /></button> : null}{split ? <div className="lk-t"><b>이 폴더</b><button onClick={onAll} title="모든 폴더의 할 일 보기">전체</button></div> : <span className="ttl">{only === 'todo' ? '할 일' : only === 'files' ? '폴더' : bot.orchestrator ? '이 볼트에서' : '이 폴더에서'}</span>}<span className="sp" />
@@ -93,8 +95,8 @@ export function Panel({ look = 'list', setLook, onAll, time, onTask, bot, sessio
     {bot.orchestrator && !only ? <div className="sec orchsec"><GoCtx.Provider value={go}><OrchTasks fromSid={sessionId} extra={<OrchTopics bot={bot} sessions={sessions} sessionId={sessionId} go={go} say={say} />} /></GoCtx.Provider></div> : null}
     {/* 할 일 / Inbox — `only='todo'` 면 이 절 하나가 화면을 다 쓴다. 그 밖에는 내용만큼(최대 45%) · 잘리면 «＋N 더» */}
     {only === 'files' || !showList ? null : <div className={`tdwrap ${back.over ? 'over' : ''}`} {...(split ? back.props : {})}><div className="sec grow">
-      {bot.orchestrator ? <InboxSec open={secOn('todo')} tog={() => tog('todo')} onSend={onTalk} /> : <TodoSec bot={bot} docs={split ? docs : undefined} say={say} items={todos} loading={!s.todos[bot.id]} open={secOn('todo')} tog={() => tog('todo')} onDelegate={(t) => (onTodo ? onTodo(t) : onTalk(`${t.title}${t.desc ? ` — ${t.desc}` : ''}`))} onOpenFile={onOpenFile} reload={() => loadTodo(bot.id)} phone={phone} onFocus={phone || s.focus ? undefined : (t) => void startFocus(bot, t, go, say)} onTask={onTask} />}
-      {!bot.orchestrator && secOn('todo') ? <DocTodoList bot={bot} phone={phone} loose={split} rows={docs} onOpen={onOpenFile} say={say} /> : null}
+      {bot.orchestrator ? <InboxSec open={secOn('todo')} tog={() => tog('todo')} onSend={onTalk} /> : <TodoSec bot={bot} docs={split ? docs : undefined} say={say} items={todos} loading={!s.todos[bot.id]} open={secOn('todo')} tog={() => tog('todo')} onDelegate={(t) => (onTodo ? onTodo(t) : onTalk(`${t.title}${t.desc ? ` — ${t.desc}` : ''}`))} onOpenFile={onOpenFile} reload={() => loadTodo(bot.id)} phone={phone} onFocus={begin} onTask={onTask} />}
+      {!bot.orchestrator && secOn('todo') ? <DocTodoList bot={bot} phone={phone} loose={split} rows={docs} onOpen={onOpenFile} onFocus={begin} say={say} /> : null}
     </div>{back.over ? <div className="tk-dz">여기에 놓으면 시간을 빼요</div> : null}</div>}
     {showTime ? time?.() : null}
     {/* 파일 — 남는 높이를 다 쓴다 */}
@@ -556,7 +558,7 @@ function TodoSec({ bot, items, docs, say, loading = false, open, tog, onDelegate
       </div>
       <TaskDot t={t} /><Tags t={t} /><Marks t={{ has: side.has[t.line] ?? (t.desc ? { text: true } : undefined) }} />
       <span className="tools" onClick={(e) => e.stopPropagation()}>
-        {!t.done && onFocus ? <button className="fgo" data-focus-go title="집중 시작 — 맨 위에 하는 일과 남은 시간이 떠요" onClick={() => onFocus(t)}><Icon n="clock" size={12} /></button> : null}
+        {!t.done && onFocus ? <FocusGo cls="fgo" start={() => onFocus(t)} /> : null}
         {!t.done ? <button title={t.due ? `마감 ${dueText(t.due)} — 바꾸기` : '마감 정하기'} onClick={(e) => setDueMenu({ t, at: anchorOf(e.currentTarget as HTMLElement, { gap: 4 }) })}><Icon n="cal" size={12} /></button> : null}
         <button title="고치기" onClick={(e) => onTask(t, e.currentTarget.closest('.todo'))}><Icon n="edit" size={12} /></button>
         {!t.done ? <button title="새 세션에 채우기 — 읽고 고쳐서 보내요" data-give onClick={() => onDelegate(t)}><Icon n="give" size={12} /></button> : null}
@@ -594,7 +596,7 @@ function TodoSec({ bot, items, docs, say, loading = false, open, tog, onDelegate
       </div> : null}
       {groups.map((g) => <div key={g.key} className="tday" data-g={g.key} onDragOver={(e) => { if (drag !== null) e.preventDefault() }} onDrop={(e) => { if (drag === null) return; e.preventDefault(); e.stopPropagation(); const h = held1(); setDrag(null); setOver(null); if (h && g.key === 'today' && h.sched !== today) void plan(h, today) }}>
         <div className="tsec st day"><span>{g.title}</span><span className="c">{g.rows.length}</span></div>
-        {g.rows.map((x) => (x.rel ? <DocRowView key={`${x.rel}:${x.t.id}`} bot={bot} rel={x.rel} t={x.t} onOpen={onOpenFile} say={say} /> : row(x.t)))}
+        {g.rows.map((x) => (x.rel ? <DocRowView key={`${x.rel}:${x.t.id}`} bot={bot} rel={x.rel} t={x.t} onOpen={onOpenFile} onFocus={onFocus} say={say} /> : row(x.t)))}
       </div>)}
       {secs.map(([name, all], i) => [name, all.filter((t) => !up(t)), i, all.length] as const).filter(([, l, , n]) => l.length || !n || !groups.length).map(([name, list, i]) => <div key={name || '_'} data-sg={name} className={overSec === name && drag !== null ? 'tsg over' : 'tsg'} onDragOver={(e) => { const h = held1(); if (!h || h.section === name || up(h) || isDoneSection(name) || !side.sections.includes(name)) return; e.preventDefault(); setOverSec(name) }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as HTMLElement | null)) setOverSec('') }}
         onDrop={(e) => { const h = held1(); setOverSec(''); if (!h || h.section === name || up(h) || isDoneSection(name) || !side.sections.includes(name)) return; e.preventDefault(); e.stopPropagation(); setDrag(null); setOver(null); void act({ act: 'section', line: h.line, title: h.title, section: name }, same(name, i) ? '섹션에서 뺐어요' : `«${name}» 섹션으로 옮겼어요`) }}>

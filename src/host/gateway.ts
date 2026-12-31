@@ -539,7 +539,7 @@ export class Gateway {
     }
     /**
      * FM · 포커스 모드 (2026-12-27 · FT «집중 타이머» 를 넓혔다) — 상태는 호스트 하나가 든다(`host/focusStore.ts`). 바뀌면 `focus` 프레임이 모든 화면에 간다.
-     * act: start(botId · line · title · len · habit) · pause · resume · stop · skiprest · pick(choice · memo) · more(min) · switch(why) · visit(to · why) · ear(id) · cfg(cfg)
+     * act: start(botId · line · rel(문서에 적은 일이면 그 문서) · title · len · habit) · pause · resume · stop · skiprest · pick(choice · memo) · more(min) · switch(why) · visit(to · why) · ear(id) · cfg(cfg)
      * 🔴 폰은 시작하지 않는다(당근메일 265호 원칙) — 화면이 말한 tier 로 막는다.
      */
     if (p === '/api/focus' && m === 'GET') return json(200, { ...h.focusView(), memo: h.focus.memo(url.searchParams.get('botId') || INBOX_ID, (url.searchParams.get('title') ?? '').trim())?.memo ?? '' })
@@ -554,9 +554,9 @@ export class Gateway {
           const bot = h.day.place(s('botId') || INBOX_ID); if (!bot) return json(404, { error: '폴더를 찾지 못했어요' })   // DY · 인박스의 일도 집중할 수 있다
           const line = Number(b.line) || 0, title = s('title').replace(/\s+/g, ' ').trim().slice(0, 200)
           if (line) {
-            const it = readTodo(bot.abs).find((t) => t.line === line)
+            const rel = s('rel') || undefined, it = h.day.items(bot.id, rel).find((t) => t.line === line)
             if (!it || it.done || (title && it.title !== s('title'))) return json(409, { error: '할 일 목록이 그사이 바뀌었어요 — 다시 읽었어요' })
-            h.focus.start({ botId: bot.id, line: it.line, title: it.title, ...(len ? { len } : {}) }); return out()
+            h.focus.start({ botId: bot.id, line: it.line, title: it.title, ...(rel ? { rel } : {}), ...(len ? { len } : {}) }); return out()
           }
           if (!title) return json(400, { error: '무엇에 집중할지 적어 주세요' })
           h.focus.start({ botId: bot.id, line: 0, title, ...(len ? { len } : {}), ...(s('habit') ? { habit: s('habit') } : {}) }); return out()

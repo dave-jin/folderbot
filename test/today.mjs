@@ -66,7 +66,7 @@ await step('캘린더 잇기', async () => {
   check('캘린더 잇기', { before, acc, evs, side, ok: before === 0 && acc?.join() === 'one@example.com,two@example.com' && evs?.length === 2 && side })
 })
 await step('시간 잡기', async () => {
-  const r = row('배포 메모 쓰기'); await r.hover(); await r.locator('.pl-q .btn:has-text("시간 잡기")').click(); await mac.waitForSelector('.td-pop'); await shot(mac, '02_맥-시간-잡기')
+  const r = row('배포 메모 쓰기'); await r.hover(); await r.locator('.pl-q .btn[title="시간 잡기"]').click(); await mac.waitForSelector('.td-pop'); await shot(mac, '02_맥-시간-잡기')
   await mac.fill('.td-pop input[type=time]', '15:00'); await mac.click('.td-pop .own .btn')
   const put = await until(() => /배포 메모 쓰기 ⏳ \S+ <!-- at:15:00 --> <!-- gcal:made\d+ --> <!-- t:\w{8} -->/.test(md(R)))
   await blk('배포 메모 쓰기').waitFor(); await blk('배포 메모 쓰기').locator('.bb').dblclick()

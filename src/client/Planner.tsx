@@ -12,7 +12,7 @@ import type { Say } from './Sheets'
 import { Cs, DayPop, Due, FolderPop, Marks, Rep, Slots, Tags, calOn, dayWord, keyOf, makeActs, minText, useKept, useMinute, useSplit, useUndoKey, type Go } from './dayParts'
 import { drag, dragProps, useDrop } from './TimeGrid'
 import { HabitBoard, TodayHabits } from './Habits'
-import { openFocusStart, useFocusIdle } from './Focus'
+import { FocusGo, openFocusStart, useFocusIdle } from './Focus'
 import { NowCard, Proposals, type TodayCtl } from './Today'
 import { Moved } from './Replan'
 import { SecAdd, SecHead, type SecAct } from './Sections'
@@ -221,7 +221,7 @@ function DeskRow({ x, t, id, on, folder, quick, shelf, choose, chosen, onPick, o
       {l2 ? <><span className="n">{plainTitle(t.title)}</span>{sub ? <span className="m">{dy}{f}{mi}{due}{rep}{cs}{marks}{tags}</span> : null}</> : <><span className="n el">{plainTitle(t.title)}</span>{marks}{f}</>}
     </button>
     {l2 ? null : <>{cs}{tags}{rep}{mi}{due}{dy}</>}
-    {t.done || choose ? null : <span className="pl-q">{shelf && t.someday ? <button className="btn sm" onClick={() => void x.toDay(t, null)}>할 일로</button> : null}{quick === 'today' ? <button className="btn sm" onClick={() => void x.toDay(t, d.day)}>오늘로</button> : quick ? <button className="btn sm" onClick={(e) => setPop(anchorOf(e.currentTarget, { right: true }))}>{timed ? '시간 바꾸기' : '시간 잡기'}</button> : null}{shelf && !t.someday ? <button className="btn sm pl-sm" onClick={() => void x.someday(t)}>언젠가</button> : null}{t.someday ? null : <GiveBtn t={t} onDone={() => void x.done(t)} />}</span>}
+    {t.done || choose ? null : <span className="pl-q">{shelf && t.someday ? <button className="btn sm" onClick={() => void x.toDay(t, null)}>할 일로</button> : null}{quick === 'today' ? <button className="btn sm" onClick={() => void x.toDay(t, d.day)}>오늘로</button> : quick ? <button className="btn sm" title={timed ? '시간 바꾸기' : '시간 잡기'} aria-label={timed ? '시간 바꾸기' : '시간 잡기'} onClick={(e) => setPop(anchorOf(e.currentTarget, { right: true }))}><Icon n="clock" size={12} /></button> : null}{shelf && !t.someday ? <button className="btn sm pl-sm" onClick={() => void x.someday(t)}>언젠가</button> : null}{t.someday ? null : <GiveBtn t={t} slim={shelf} onDone={() => void x.done(t)} />}<FocusGo start={() => x.acts(d.day).start(t)} /></span>}
     {line ? <SessLine x={line} n={ss.length} /> : null}
     {pop ? <Float at={pop} onClose={() => setPop(null)} className="menu td-pop" width={268}><Slots a={x.acts(d.day)} t={t} after={() => setPop(null)} /></Float> : null}
   </div>

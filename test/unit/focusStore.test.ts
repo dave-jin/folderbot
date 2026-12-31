@@ -31,6 +31,10 @@ describe('포커스 모드 장부 (FM · host/focusStore)', () => {
     const b = new FocusStore(deps, T0 + min(90)); expect(b.get()).toBeNull(); expect(lines()).toHaveLength(1); expect(lines()[0].min).toBe(25); b.dispose()
     const c = new FocusStore(deps, T0 + min(91)); expect(lines()).toHaveLength(1); expect(c.lastOne(T0 + min(91))!.min).toBe(25); expect(c.lastOne(T0 + min(600))).toBeNull(); c.dispose()
   })
+  it('FA · 문서에 적은 할 일 — 기록에 문서가 남고 5분 더와 다시 켜기도 같은 문서', () => {
+    const { store, deps, lines } = make(), rel = '회의록.md'; store.start({ ...one, rel }, T0); store.stop(T0 + min(10)); expect(lines()[0]).toMatchObject({ line: 3, rel }); expect(store.more(5, T0 + min(11))).toMatchObject({ rel, extra: true }); store.dispose()
+    const a = new FocusStore(deps, T0 + min(12)); expect(a.get()).toMatchObject({ phase: 'focus', rel }); a.stop(T0 + min(13)); expect(a.pick('done', '', T0 + min(14))!.last.rel).toBe(rel); a.dispose()
+  })
   it('1판의 파일을 이어받는다 — 고르기를 기다리던 것은 그때 기록한다', () => {
     const { data, deps, lines } = make(); const old = { ...one, startedAt: T0, endsAt: T0 + min(25), spentMin: 0, again: false }
     writeFileSync(join(data, 'focus.json'), JSON.stringify({ ...old, phase: 'focus' })); const a = new FocusStore(deps, T0 + min(3)); expect(a.get()).toMatchObject({ phase: 'focus', len: 25 }); a.dispose(); expect(lines()).toEqual([])

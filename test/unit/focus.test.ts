@@ -22,6 +22,12 @@ describe('포커스 모드의 셈 (FM)', () => {
     expect(r.ended).toMatchObject({ min: 25, to: T0 + min(25) }); expect(r.t).toBeNull()
     expect(leftMs(advance(go(), T0 + min(27), C, 0)!.t!, T0 + min(27))).toBe(min(3))
   })
+  it('🔴 FA · 문서에 적은 할 일은 어느 문서인지를 끝까지 들고 간다 — 기록 · 쉬고 다시 · 이어서 · 저장', () => {
+    const rel = '02_작업/회의록.md', t = go(25, { rel }), r = advance(t, T0 + min(25), C, 0)!
+    expect(t.rel).toBe(rel); expect(r.ended!.rel).toBe(rel); expect(r.t!.rel).toBe(rel)
+    expect(advance({ ...r.t!, again: true }, T0 + min(30), C, 1)!.t).toMatchObject({ phase: 'focus', rel, line: 4 }); expect(chooseFocus(null, r.ended!, 'again', T0 + min(40), C, 1)).toMatchObject({ rel, line: 4 })
+    expect(cleanFocus(JSON.parse(JSON.stringify(t)))).toEqual(t); expect('rel' in go()).toBe(false)
+  })
   it('🔴 멈춘 시간은 집중에서 빠진다', () => {
     const p = pauseFocus(go(), T0 + min(10)); expect(leftMs(p, T0 + min(50))).toBe(min(15)); expect(advance(p, T0 + min(50), C, 0)).toBeNull()
     const t = resumeFocus(p, T0 + min(50)); expect(leftMs(t, T0 + min(50))).toBe(min(15)); expect(spentOf(t, T0 + min(55))).toBe(15)

@@ -31,7 +31,7 @@ export function AlarmCard({ n, phone, go, onClose, onPlan, say }: { phone: boole
   } else if (r.k === 'task') {
     const [y, m, d] = r.day.split('-').map(Number), at = new Date(y, m - 1, d, 0, r.at).getTime(), same = r.day === today
     sub = `${dayWord(at, now) ? `${dayWord(at, now)} ` : ''}${spoken(at, at + r.min * 60_000)} · ${r.folder}`
-    acts = [same && !r.rel && free ? b(`${len}분 집중`, start, true) : null, same ? b('10분 뒤 다시', () => void act('later', '10분 뒤에 다시 알려 드려요')) : null, b('끝냄', () => void act('done', '끝냈어요'), !same || !!r.rel)]
+    acts = [same && free ? b(`${len}분 집중`, start, true) : null, same ? b('10분 뒤 다시', () => void act('later', '10분 뒤에 다시 알려 드려요')) : null, b('끝냄', () => void act('done', '끝냈어요'), !same)]
   } else if (r.k === 'habit') {
     const same = r.day === today
     sub = n.body

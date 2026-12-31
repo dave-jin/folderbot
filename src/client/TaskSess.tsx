@@ -95,12 +95,12 @@ export function SessLine({ x, n = 1 }: { x: SessionInfo; /** 이 할 일의 세�
 /** 시간표 칸 · 폴더의 할 일 줄에는 점 하나 */
 export function TaskDot({ t }: { t: Pick<T, 'id'> }) { const x = useSessOf(t)[0]; if (!x) return null; const k = stateOf(x); return k === 'idle' ? null : <Dot k={k} title={`세션 ${STATE_LABEL[k]}`} /> }
 /** 할 일 줄에 뜨는 단추 — 도는 세션이 있으면 상태가 대신 선다. 인박스의 일은 맡기기가 먼저, 폴더로 넘기기는 그림만 */
-export function GiveBtn({ t, onDone }: { t: TaskRow; onDone: () => void }) {
+export function GiveBtn({ t, slim, onDone }: { t: TaskRow; /** 글자 없이 아이콘만 — 단추가 많은 «계획» 의 줄 */ slim?: boolean; onDone: () => void }) {
   const g = useGive(), x = useSessOf(t)[0]; if (!g) return null
   const k = x ? stateOf(x) : undefined
   return k === 'wait' || k === 'run' || k === 'draft' ? null : k === 'done' ? <button className="btn sm" onClick={onDone}>할 일 끝냄</button> : <>
     {t.botId === INBOX_ID ? <button className="btn sm" data-give-orch title="오케스트레이터에게 맡기기" disabled={g.busy === keyOf(t)} onClick={(e) => g.give(t, e.currentTarget, { to: g.orchId })}><FolderBot color={g.orchColor} size={14} mood="idle" mono />맡기기</button> : null}
-    <button className="btn sm" data-give title="폴더로 넘기기" aria-label="폴더로 넘기기" disabled={g.busy === keyOf(t)} onClick={(e) => g.give(t, e.currentTarget)}><Icon n="give" size={12} />{t.botId === INBOX_ID ? null : '넘기기'}</button></>
+    <button className="btn sm" data-give title="폴더로 넘기기" aria-label="폴더로 넘기기" disabled={g.busy === keyOf(t)} onClick={(e) => g.give(t, e.currentTarget)}><Icon n="give" size={12} />{slim || t.botId === INBOX_ID ? null : '넘기기'}</button></>
 }
 /** 상세 창 바닥 — 큰 단추와 다른 길 둘. `ready` 는 적던 글을 먼저 저장한다 */
 export function GiveSplit({ t, to, phone, ready, close }: { /** 맡을 폴더의 이름 — 폰의 단추가 누구에게 맡기는지 말한다 */ to?: string; t: T; phone?: boolean; ready: () => Promise<T | null>; close: () => void }) {

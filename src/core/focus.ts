@@ -18,6 +18,8 @@ export interface FocusTimer {
   botId: string
   /** todo.md 줄 번호 — 남이 파일을 고치면 밀리므로 끝낼 때 `title` 과 함께 대조한다. 0 이면 할 일로 적지 않은 일(직접 적기 · 습관) */
   line: number
+  /** FA · 문서에 적은 할 일이면 그 문서 — `line` 은 이 문서의 줄이다. 없으면 todo.md */
+  rel?: string
   title: string
   phase: FocusPhase
   /** 이번 집중(또는 쉬기)을 시작한 시각 */
@@ -49,16 +51,16 @@ export interface FocusTimer {
   memo?: string
 }
 /** 끝났지만 아직 «끝냈어요 · 이어서 · 여기까지» 를 안 고른 집중 */
-export interface FocusLast { from: number; to: number; min: number; title: string; line: number; botId: string; len: number; habit?: string; /** 시간이 더해진 습관 이름 */ habits?: string[] }
+export interface FocusLast { from: number; to: number; min: number; title: string; line: number; rel?: string; botId: string; len: number; habit?: string; /** 시간이 더해진 습관 이름 */ habits?: string[] }
 
 const MIN = 60_000
 /** 계속 세기를 잊고 둬도 여기서 멈춘다 */
 export const MAX_MIN = 180
-export interface FocusStart { botId: string; line: number; title: string; len: number; habit?: string; extra?: boolean; memo?: string }
+export interface FocusStart { botId: string; line: number; rel?: string; title: string; len: number; habit?: string; extra?: boolean; memo?: string }
 
 export function startFocus(now: number, x: FocusStart): FocusTimer {
   return { botId: x.botId, line: x.line, title: x.title, phase: 'focus', startedAt: now, endsAt: now + x.len * MIN, spentMin: 0, again: false, len: x.len, paused: 0, restMin: 0,
-    ...(x.habit ? { habit: x.habit } : {}), ...(x.extra ? { extra: true } : {}), ...(x.memo ? { memo: x.memo } : {}) }
+    ...(x.rel ? { rel: x.rel } : {}), ...(x.habit ? { habit: x.habit } : {}), ...(x.extra ? { extra: true } : {}), ...(x.memo ? { memo: x.memo } : {}) }
 }
 /** 남은 밀리초 — pick 과 «계속 세기» 의 넘긴 시간은 0. 멈춰 있으면 멈춘 그 값 */
 export function leftMs(t: FocusTimer, now: number): number { return t.phase === 'pick' || t.rang ? 0 : Math.max(0, t.endsAt - (t.pausedAt ?? now)) }
@@ -87,7 +89,7 @@ function toRest(t: FocusTimer, at: number, now: number, cfg: EndCfg, n: number, 
 }
 function finish(t: FocusTimer, at: number, now: number, cfg: EndCfg, n: number, why: 'stop' | 'end'): Step {
   const min = spentOf(t, at), counts = !t.extra && min >= t.len
-  const ended: FocusLast = { from: t.startedAt, to: t.pausedAt ?? at, min, title: t.title, line: t.line, botId: t.botId, len: t.len, ...(t.habit ? { habit: t.habit } : {}) }
+  const ended: FocusLast = { from: t.startedAt, to: t.pausedAt ?? at, min, title: t.title, line: t.line, botId: t.botId, len: t.len, ...(t.rel ? { rel: t.rel } : {}), ...(t.habit ? { habit: t.habit } : {}) }
   if (cfg.end === 'ask') { const { pausedAt: _p, rang: _r, ...x } = t; return { t: { ...x, phase: 'pick', endsAt: 0, spentMin: min }, why, ended, counts } }
   return { t: toRest(t, at, now, cfg, counts ? n + 1 : 0), why, ended, counts }
 }
@@ -105,7 +107,7 @@ export function advance(t: FocusTimer, now: number, cfg: EndCfg, n: number): Ste
     if (cfg.end === 'count' && !t.rang && now < cap) return { t: { ...t, rang: true, endsAt: cap }, why: 'ring' }
     return finish(t, t.endsAt, now, cfg, n, 'end')
   }
-  if (t.again || (cfg.auto && !t.long && !t.over)) return { t: startFocus(now, { botId: t.botId, line: t.line, title: t.title, len: t.len, habit: t.habit }), why: 'again' }
+  if (t.again || (cfg.auto && !t.long && !t.over)) return { t: startFocus(now, { botId: t.botId, line: t.line, rel: t.rel, title: t.title, len: t.len, habit: t.habit }), why: 'again' }
   return { t: null, why: 'rest-end' }
 }
 /** «그만 쉬기» */
@@ -117,7 +119,7 @@ export function skipRest(t: FocusTimer, now: number, cfg: EndCfg): Step | null {
  */
 export function chooseFocus(t: FocusTimer | null, last: FocusLast, choice: FocusChoice, now: number, cfg: EndCfg, n: number): FocusTimer | null {
   if (choice === 'stop') return null
-  if (!t) return choice === 'again' ? startFocus(now, { botId: last.botId, line: last.line, title: last.title, len: last.len, habit: last.habit }) : null
+  if (!t) return choice === 'again' ? startFocus(now, { botId: last.botId, line: last.line, rel: last.rel, title: last.title, len: last.len, habit: last.habit }) : null
   if (t.phase === 'pick') { const r = toRest(t, now, now, cfg, last.min >= last.len && !t.extra ? n : 0, choice === 'again'); return r && choice === 'done' ? { ...r, over: true } : r }
   return t.phase === 'rest' ? { ...t, again: choice === 'again', ...(choice === 'done' ? { over: true } : {}) } : t
 }
@@ -133,7 +135,7 @@ export function cleanFocus(raw: unknown): FocusTimer | null {
   if ([line, startedAt, endsAt, spentMin].some(Number.isNaN)) return null
   const str = (k: string) => (typeof r[k] === 'string' && r[k] ? { [k]: r[k] as string } : {}), yes = (k: string) => (r[k] === true ? { [k]: true } : {})
   return { botId: r.botId, line, title: r.title, phase, startedAt, endsAt, spentMin, again: r.again === true, len: num(r.len, 25), paused: num(r.paused, 0), restMin: num(r.restMin, phase === 'rest' ? 5 : 0),
-    ...(Number.isNaN(num(r.pausedAt)) ? {} : { pausedAt: num(r.pausedAt) }), ...yes('long'), ...yes('over'), ...yes('rang'), ...yes('extra'), ...str('habit'), ...str('memo') }
+    ...(Number.isNaN(num(r.pausedAt)) ? {} : { pausedAt: num(r.pausedAt) }), ...yes('long'), ...yes('over'), ...yes('rang'), ...yes('extra'), ...str('rel'), ...str('habit'), ...str('memo') }
 }
 export function cleanLast(raw: unknown): FocusLast | null {
   const r = raw as FocusLast | null; if (!r || typeof r !== 'object' || typeof r.botId !== 'string' || typeof r.title !== 'string') return null

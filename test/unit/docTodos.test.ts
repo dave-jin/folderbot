@@ -30,6 +30,10 @@ describe('UN · 문서 속 할 일 — 모으기', () => {
     const l = day.tasks(today, 7); expect(l.todos.map((t) => [t.botId, t.rel, t.title])).toEqual([['b1', undefined, '원래 일'], ['b1', DOC, '견적 보내기'], ['b2', '메모.md', '남의 일']])
     expect(l.folders.find((f) => f.id === 'b1')).toMatchObject({ open: 2 })
   })
+  it('FA · 한 곳의 할 일만 읽는다 — 색인에 없는 문서나 볼트 밖 경로는 빈 목록', () => {
+    const l = (id: string, rel?: string) => day.items(id, rel).map((t) => t.title); expect(l('b1')).toEqual(['원래 일']); expect(l('b1', DOC)).toEqual(['견적 보내기'])
+    expect(l('b1', '안쪽/메모.md')).toEqual([]); expect(l('b1', '../../0. Inbox/todo.md')).toEqual([]); expect(l('ghost')).toEqual([])
+  })
   it('밖에서 고친 문서는 다시 훑으면 보인다', async () => { writeFileSync(at('새글.md'), '- [ ] 새 일 <!-- t:new00000 -->\n'); await day.docs.walk('b1'); expect(row('새 일')?.rel).toBe('새글.md') })
 })
 describe('UN · 문서 속 할 일 — 고치기', () => {

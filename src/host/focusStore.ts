@@ -73,7 +73,7 @@ export class FocusStore {
   /** «5분 더» — 같은 일을 짧게 한 번 더. 앞 집중은 이미 기록돼 있다 */
   more(min: number, now = Date.now()): FocusTimer | null {
     const l = this.lastOne(now); if (!l || this.t?.phase === 'focus') return null
-    return this.start({ botId: l.botId, line: l.line, title: l.title, len: min, extra: true, ...(l.habit ? { habit: l.habit } : {}) }, now)
+    return this.start({ botId: l.botId, line: l.line, title: l.title, len: min, extra: true, ...(l.rel ? { rel: l.rel } : {}), ...(l.habit ? { habit: l.habit } : {}) }, now)
   }
   /** «하던 일 바꾸기» — 여기까지 기록하고 쉬지 않고 끝낸다 */
   switchOff(why = '', now = Date.now()): FocusLast | null {
@@ -119,7 +119,7 @@ export class FocusStore {
     try { atomicWrite(this.file, JSON.stringify({ t: this.t, last: this.last, run: this.run })) } catch (e) { this.d.log?.(`포커스 모드 저장 실패: ${(e as Error).message}`) }
   }
   private record(x: FocusLast): string[] {
-    const { from, to, min, title, line, habit } = x; this.append(x.botId, { from, to, min, title, line, ...(habit ? { habit } : {}), at: new Date(to).toISOString() })
+    const { from, to, min, title, line, rel, habit } = x; this.append(x.botId, { from, to, min, title, line, ...(rel ? { rel } : {}), ...(habit ? { habit } : {}), at: new Date(to).toISOString() })
     try { return this.d.ended?.(x) ?? [] } catch (e) { this.d.log?.(`집중한 시간을 습관에 못 더했어요: ${(e as Error).message}`); return [] }
   }
   /** 그 폴더의 기록에 한 줄 — 폴더를 못 찾으면 쓰지 않고 로그만 */

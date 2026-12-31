@@ -7,6 +7,7 @@ import { player } from './focusSound'
 import { FocusSet, LenPick, TickPick, useFocusCfg } from './FocusSet'
 import { MAX_MIN, clock, leftMs, overMs, spanMs, spentOf, type FocusChoice, type FocusLast, type FocusTimer } from '../core/focus'
 import { INBOX_ID, type TodayData } from '../core/day'
+import { plainTitle } from '../core/docTodo'
 import type { Bot, NotifyEvent, TodoItem } from '../core/types'
 import type { Say } from './Sheets'
 
@@ -56,8 +57,8 @@ async function begin(body: Record<string, unknown>, say: (m: string) => void): P
   return r?.focus ?? null
 }
 /** 할 일 줄에서 바로 시작 — 시작하면 그 폴더로 간다 */
-export async function startFocus(bot: Pick<Bot, 'id'>, t: Pick<TodoItem, 'line' | 'title'>, go: Go, say: (m: string) => void): Promise<void> {
-  const f = await begin({ botId: bot.id, line: t.line, title: t.title }, say); if (f) go(homeOf(bot.id))
+export async function startFocus(bot: Pick<Bot, 'id'>, t: Pick<TodoItem, 'line' | 'title'> & { rel?: string }, go: Go, say: (m: string) => void): Promise<void> {
+  const f = await begin({ botId: bot.id, line: t.line, title: t.title, ...(t.rel ? { rel: t.rel } : {}) }, say); if (f) go(homeOf(bot.id))
 }
 /** 습관으로 시작 — 이어진 폴더가 있으면 그 폴더로 */
 export async function startHabit(key: string, go: Go, say: (m: string) => void, len?: number): Promise<void> {
@@ -67,6 +68,15 @@ export async function startHabit(key: string, go: Go, say: (m: string) => void, 
 export async function enterFocus(go: Go): Promise<void> { setMuted(false); const r = await focusAct({ act: 'ear', id: screenId() }); if (r?.focus?.phase === 'focus') go(homeOf(r.focus.botId)) }
 /** 시작 단추를 보일까 — 집중하는 동안은 숨긴다(한 번에 하나) */
 export function useFocusIdle(): boolean { const { s } = useStore(); return s.focus?.phase !== 'focus' }
+
+/**
+ * FA · 할 일마다 서는 시작 단추 (2026-12-31 Dave «25분 집중은 모든 할일에서 포커스 모드를 시작할 수 있어야 해»). 플래너의 줄 · 상세 창 · 시간표 메뉴 · 폴더의 할 일이 이것 하나를 쓴다.
+ * 집중하는 동안은 스스로 숨는다. 폰에서는 부르는 쪽이 세우지 않는다(집중은 맥에서 시작한다).
+ */
+export function FocusGo({ start, cls = 'btn sm', text }: { start: () => void; cls?: string; /** 글자를 단다 — 없으면 아이콘만 */ text?: boolean }) {
+  const { s } = useStore(), name = `${s.focusCfg.len}분 집중`; if (s.focus?.phase === 'focus') return null
+  return <button type="button" className={cls} data-focus-go {...(text ? {} : { title: name, 'aria-label': name })} onClick={start}><Icon n="play" size={12} />{text ? name : null}</button>
+}
 
 function useName(): (id: string) => string {
   const { s } = useStore()
@@ -117,11 +127,11 @@ export function FocusBar({ m, phone }: { m: FocusMode; phone: boolean }) {
   const pause = f.phase === 'focus' ? <button className="ib" onClick={() => void focusAct({ act: f.pausedAt ? 'resume' : 'pause' })} title={f.pausedAt ? '이어서' : '잠깐 멈춤'} aria-label={f.pausedAt ? '이어서' : '잠깐 멈춤'}><Icon n={f.pausedAt ? 'play' : 'pause'} size={size} /></button> : null
   const lab = pick ? `${f.spentMin}분 집중했어요` : rest ? '쉬는 중' : f.pausedAt ? '잠깐 멈춤' : '지금은', stop = <button className="btn sm" onClick={() => void focusAct({ act: 'stop' })}>마치기</button>
   const again = s.focusLast && !pick ? <button className="btn ghost sm" onClick={reopenPick}>고르기</button> : null
-  return <div className={`fo-bar k-${f.phase} ${phone ? 'ph' : ''}`} role="group" aria-label={rest ? '쉬는 중' : `${lab} ${f.title}`} data-focus={f.phase} data-away={m.away ? '1' : undefined}>
+  return <div className={`fo-bar k-${f.phase} ${phone ? 'ph' : ''}`} role="group" aria-label={rest ? '쉬는 중' : `${lab} ${plainTitle(f.title)}`} data-focus={f.phase} data-away={m.away ? '1' : undefined}>
     <span key={run ? Math.floor(t / 1000) : 0} className={`pt ${run && !rest ? 'bt' : ''}`} />
-    {phone ? <button className="tx" onClick={() => m.go(m.home)}><span className="l">{lab}</span><span className="ti el">{rest ? '물 한 잔 마시고 오세요' : f.title}</span></button>
-      : rest ? <><span className="ti">쉬는 중</span><span className="fo el">{f.again ? `쉬고 나서 다시 · ${f.title}` : '물 한 잔 마시고 오세요'}</span></>
-        : <><span className="l">{lab}</span><button className="ti el" onClick={m.back} title="하던 폴더로 가기">{f.title}</button><span className="fo el">{name(f.botId)}</span></>}
+    {phone ? <button className="tx" onClick={() => m.go(m.home)}><span className="l">{lab}</span><span className="ti el">{rest ? '물 한 잔 마시고 오세요' : plainTitle(f.title)}</span></button>
+      : rest ? <><span className="ti">쉬는 중</span><span className="fo el">{f.again ? `쉬고 나서 다시 · ${plainTitle(f.title)}` : '물 한 잔 마시고 오세요'}</span></>
+        : <><span className="l">{lab}</span><button className="ti el" onClick={m.back} title="하던 폴더로 가기">{plainTitle(f.title)}</button><span className="fo el">{name(f.botId)}</span></>}
     {phone ? null : <span className="sp" />}
     {m.away && !phone ? <><span className="vis">{reply ? <><Icon n="chat" size={14} />답이 왔어요</> : m.visit && m.visit.to === m.at ? <>들르는 중 <span className="num">{clock(m.visit.until - now)}</span></> : null}</span><button className="btn sm primary" onClick={m.back}>돌아가기</button></> : null}
     {ck}{mute}{pause}
@@ -151,7 +161,7 @@ function AskCard({ m, say, note }: { m: FocusMode; say: Say; note: (text: string
   const choose = (k: 'memo' | 'visit' | 'switch') => { if (k === 'memo' || hard) { setV(''); setHow(k) } else void pass(k) }
   const send = async () => { if (!why || busy) return; if (how !== 'memo') { await pass(how as 'visit' | 'switch'); return } setBusy(true); await note(why); setBusy(false); m.back() }
   return <Modal size="s" cls="fo-ask" label="지금 집중하는 일" title={a.late ? `${cfg.visit}분이 지났어요. 지금 집중하는 일은` : '지금 집중하는 일'} onClose={m.back}>
-    <h3>{f.title}</h3>
+    <h3>{plainTitle(f.title)}</h3>
     <span className="q num">{f.rang ? `정한 시간을 ${clock(overMs(f, now))} 넘겼어요` : `${clock(leftMs(f, now))} 남았어요`}</span>
     <button ref={first} className="btn primary" onClick={m.back}>돌아가기</button>
     {how ? <form className="ln" onSubmit={(e) => { e.preventDefault(); void send() }}>
@@ -175,7 +185,7 @@ function EndCard({ last, phone, onClose, say, go }: { last: FocusLast; phone: bo
     say(k === 'again' ? (r.focus?.phase === 'focus' ? '같은 일로 다시 시작했어요' : '쉬고 나서 같은 일로 이어서 해요') : `${r.min ?? last.min}분을 기록${k === 'done' && r.ticked ? '하고 할 일을 끝냈어요' : '했어요'}${r.note ? ` · ${r.note}` : ''}`)
   }
   const news = s.notifications.filter((n) => HELD.has(n.kind) && n.botId !== last.botId && n.t >= last.from).slice(0, 4)
-  const sub = `${last.title}${last.habits?.length ? ` · ${last.habits.map((h) => `«${h}»`).join(' ')} 습관에도 더했어요` : ''}${phone && f?.phase === 'rest' ? ' · 지금은 쉬는 중' : ''}`
+  const sub = `${plainTitle(last.title)}${last.habits?.length ? ` · ${last.habits.map((h) => `«${h}»`).join(' ')} 습관에도 더했어요` : ''}${phone && f?.phase === 'rest' ? ' · 지금은 쉬는 중' : ''}`
   const body = <>
     <div className="o">{([['done', '끝냈어요'], ['again', phone ? '쉬고 이어서' : '이어서'], ['stop', '여기까지']] as [FocusChoice, string][]).filter(([k]) => k !== 'again' || !phone || f).map(([k, t], i) => <button key={k} className={`btn ${i ? '' : 'primary'}`} data-choice={k} disabled={busy} onClick={() => void pick(k)}>{t}</button>)}</div>
     <input className="sin" value={memo} onChange={(e) => setMemo(e.target.value)} placeholder="어디까지 했나요? (적지 않아도 돼요)" aria-label="어디까지 했나요" />

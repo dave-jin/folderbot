@@ -10,6 +10,7 @@ import { useSheet } from './Sheet'
 import { errText } from './errText'
 import { askExists } from './existsCache'
 import { GLOBE, faviconNow, onFavicon } from './favicons'
+import { FocusGo } from './Focus'
 import { onPreview } from './previews'
 import { fileB64 } from './TodoExtras'
 import { CAL_TEXT, DayPop, FolderPop, Long, Slots, dayShort, keyOf, lineOf, minText, whenText } from './dayParts'
@@ -320,8 +321,9 @@ export function TaskWindow({ x, t, by, onKey, close, from = '할 일', nav }: { 
     </Float>
 
   const title = <div className="tkd-n"><label className="hit"><input type="checkbox" className="chk" checked={done} onChange={() => { void flush(); const p = move(x.done); if (!done) leave(p) }} aria-label={`«${t.title}» 끝냄`} /></label><Auto className="nm" value={name} set={(n) => { dirty.current.add('name'); setName(n) }} done={() => void text('name', draft.current.name)} aria-label="할 일 이름" /></div>
+  const act1 = done && !v?.first ? null : <label className="tkd-1"><span>첫 행동</span><Auto value={first} set={(n) => { dirty.current.add('first'); setFirst(n) }} done={() => void text('first', draft.current.first)} placeholder="시작할 때 5초 안에 할 것" aria-label="첫 행동" /></label>
   const inner = <>
-    {done && !v?.first ? null : <label className="tkd-1"><span>첫 행동</span><Auto value={first} set={(n) => { dirty.current.add('first'); setFirst(n) }} done={() => void text('first', draft.current.first)} placeholder="시작할 때 5초 안에 할 것" aria-label="첫 행동" /></label>}
+    {phone || done ? act1 : <div className="tkd-1r">{act1}<FocusGo cls="btn" text start={() => hand((w) => { x.acts(today).start(w); close() })} /></div>}
     {t.cal && t.cal !== 'ok' && !done ? <div className="tkd-cal">구글 캘린더 · {CAL_TEXT[t.cal]}{t.cal === 'late' || t.cal === 'auth' ? <button className="btn ghost sm" onClick={() => void c.act({ act: 'cal-retry' })}>{t.cal === 'late' ? '다시 넣기' : '다시 잇기'}</button> : null}{t.cal === 'apart' ? <span className="why">참석자나 반복이 있는 일정이라 구글 쪽은 그대로 뒀어요. 구글의 시각은 시간표에 따로 보여요.</span> : null}</div> : null}
     {phone ? <h4 className="tkd-lb">내용</h4> : null}
     <div className="tkd-ed" ref={edBox} onClick={(e) => { if (e.target === e.currentTarget) edBox.current?.querySelector<HTMLElement>('[contenteditable]')?.focus() }}>{v ? <Suspense fallback={null}><MdEditor value={body} bar={phone} hint={phone ? '여기에 적으세요' : '내용'} onChange={(b) => { dirty.current.add('body'); setBody(b) }} onCommit={(b) => void text('body', b)} onOpen={(k) => void openCite(k)} cite={citeApi} rawUrl={(p) => (/^(https?:|data:)/.test(p) ? p : rawUrl(v.base, p))} onFiles={(l) => void addFiles(l)} onReady={(a) => { ed.current = a }} /></Suspense> : null}</div>

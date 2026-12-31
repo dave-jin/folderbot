@@ -175,6 +175,8 @@ export class DayService {
     if (!t || t.title !== title) throw new DayError(409, STALE)
     return { p, t }
   }
+  /** FA · 한 곳에 적힌 할 일 — `rel` 이면 그 문서. 색인에 없는 문서는 읽지 않고 빈 목록을 준다 */
+  items(id: string, rel?: string): TodoItem[] { const p = this.place(id); return !p || (rel && !this.docs.has(this.botOf(p), rel)) ? [] : this.read(rel ? { ...p, rel } : p) }
   sent(p: Place, items: TodoItem[]): void {
     const botId = this.botOf(p)
     if (p.rel) { this.docs.touch(botId, p.rel); this.d.broadcast({ ev: 'files', botId }); this.d.broadcast({ ev: 'doctodo', botId }) }
