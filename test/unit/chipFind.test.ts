@@ -11,8 +11,10 @@ describe('findChips (CB)', () => {
     const r = findChips('@a.txt 사본.txt 와 @a.txt', ['a.txt', 'a.txt 사본.txt'])
     expect(r.map((h) => h.name)).toEqual(['a.txt 사본.txt', 'a.txt'])
   })
-  it('이름 뒤는 공백·@·끝이어야 한다 — 종전 규칙과 같다', () => {
-    expect(findChips('@a.txt, 그리고', ['a.txt'])).toEqual([])
+  it('확장자가 있는 이름 뒤에는 조사·쉼표가 붙어도 칩이다 (AP2) · 이름이 이어지면 아니다', () => {
+    for (const t of ['@a.txt, 그리고', '@a.txt를 봐', '@a.txt. 끝', '(@a.txt)']) expect(findChips(t, ['a.txt']).map((h) => h.name)).toEqual(['a.txt'])
+    for (const t of ['@a.txt2', '@a.txt_2', '@a.txt-2', '@a.txt.bak']) expect(findChips(t, ['a.txt'])).toEqual([])
+    expect(findChips('@01_기획안', ['01_기획'])).toEqual([])   // 폴더처럼 확장자가 없으면 종전 규칙
     expect(findChips('@a.txt@b.md', ['a.txt', 'b.md']).map((h) => h.name)).toEqual(['a.txt', 'b.md'])
   })
   it('모르는 이름·빈 목록은 칩이 아니다', () => {

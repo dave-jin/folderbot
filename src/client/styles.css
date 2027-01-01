@@ -330,7 +330,7 @@ b,strong { color:var(--w); font-weight:600 }
 .shots .shot { flex:0 1 160px; min-width:120px } .shots .shot.pdf { flex-basis:100px; min-width:96px } .shots .im { height:132px } .shot .nm { display:block; margin-top:4px; font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 .shmore { flex:none; align-self:flex-start; height:132px; padding:0 12px; border:1px solid var(--line2); border-radius:6px; color:var(--t2); font-size:12px } .shmore:hover { color:var(--w); border-color:var(--t3) }
 .paper { display:flex; flex-direction:column; align-items:center; gap:4px; color:var(--t3) } .paper b { font-size:11px; font-weight:600 }
-.uth { display:flex; flex-wrap:wrap; max-width:434px; gap:6px; margin-top:10px } .uth[hidden] { display:none } .uth .shot { width:104px } .uth .im { aspect-ratio:16/11 } .umsg .md:has(> p:only-child:empty) + .uth { margin-top:0 }
+.uth { display:flex; flex-wrap:wrap; max-width:434px; gap:6px; margin-top:10px } .uth[hidden] { display:none } .uth .shot { width:104px } .uth .im { position:relative; aspect-ratio:16/11 } .umsg .md:has(> p:only-child:empty) + .uth { margin-top:0 }
 /* 새로 쓴 파일 카드 — 아래 줄은 평소의 파일 칩 그대로 */
 .mkcs { display:flex; flex-wrap:wrap; gap:6px; width:100%; min-width:0 } .mkc { width:calc(50% - 3px); min-width:0; display:flex; flex-direction:column; border:1px solid var(--line2); border-radius:12px; background:var(--box); overflow:hidden } .mkc:hover { border-color:var(--t3) }
 .mkc .pv, .mkc .tx { height:128px; overflow:hidden; width:100% } .mkc .pv { display:flex; align-items:center; justify-content:center; background:var(--bg2) } .mkc .tx { display:flex; flex-direction:column; align-items:stretch; justify-content:flex-start; padding:12px 14px 0; text-align:left } .mkc .tx b { flex:none; font-size:13px; line-height:1.5; color:var(--w); overflow:hidden; text-overflow:ellipsis; white-space:nowrap } .mkc .tx span { display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical; overflow:hidden; font-size:12px; line-height:1.6; color:var(--t2); margin-top:4px; flex:none }
@@ -430,10 +430,19 @@ b,strong { color:var(--w); font-weight:600 }
 .todow { display:flex; flex-direction:column; gap:6px } .todow .h { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--t3); min-height:22px; width:100% } .todow .h .bar { width:100px; height:1.5px; background:var(--line2); position:relative; flex:none } .todow .h .bar i { position:absolute; left:0; top:0; bottom:0; background:var(--t2) } .todow .h .bar.st i { background:var(--wait) } .todow .rows { display:flex; flex-direction:column; gap:4px; padding-left:18px; font-size:13px } .todow .rows .r { display:flex; align-items:center; gap:8px } .todow .rows .r.done { color:var(--t3); text-decoration:line-through } .todow .rows .r.wait { color:var(--t2) } .todow .rows .r.run { color:var(--t) } .todow .empty { width:10px; height:10px; border-radius:50%; border:1.5px solid var(--line2); display:inline-block; flex:none; padding:0 } .todow .ft { display:flex; align-items:center; gap:10px; font-size:12px; padding-left:18px; color:var(--t3) }
 /* 컴포저 — 위 글 · 아래 한 줄(모드 · + | 모델 · 노력 · 링 · 보내기) */
 .composer { width:100%; max-width:712px; display:flex; flex-direction:column; gap:6px; border:1px solid var(--hair); border-radius:12px; padding:10px 12px 8px; position:relative; box-shadow:var(--sh-2) } .composer:focus-within { border-color:rgba(255,255,255,.14) }
-/* ── 놓을 자리는 채팅 열 전체 (2026-09-15) — 점선 + 안내 카드. pointer-events 를 끊어 놓기·떠남이 열에 그대로 닿게 */
-.dropzone { position:absolute; left:12px; right:12px; top:calc(var(--hh) + var(--sstrip, 0px) + 12px); bottom:12px; border:1.5px dashed var(--run); border-radius:12px; background:rgba(224,136,80,.06); display:flex; align-items:center; justify-content:center; z-index:9; pointer-events:none }
-.dropzone .card { display:flex; flex-direction:column; align-items:center; gap:8px; padding:22px 28px; border-radius:12px; background:var(--bg); border:1px solid var(--line2); box-shadow:var(--sh-2); text-align:center; max-width:80% }
-.dropzone .card b { font-size:15px; color:var(--w) } .dropzone .card small { font-size:13px; color:var(--t2); line-height:1.6 } .dropzone .card .n { font-size:12px; color:var(--run) }
+/* ── AP2 · 그림 썸네일 줄과 놓을 자리 (2027-01-01 Dave · Orca 입력칸 참고). 놓기는 여전히 채팅 열 전체가 받고(2026-09-15), 표시는 입력 상자가 한다 —
+   종전의 큰 점선 카드는 글을 덮어 «글 속 어디에» 놓는지 볼 수 없었다. 놓을 칸은 마우스를 가로채지 않는다(끄는 동안 떠남이 헛돌지 않게) */
+.composer.dropping { border-color:var(--run); box-shadow:0 0 0 1px var(--run), var(--sh-2) }
+.athumbs { display:flex; align-items:center; gap:10px; overflow-x:auto; padding:6px 6px 2px 0; scrollbar-width:none } .athumbs::-webkit-scrollbar { display:none }
+.ath { position:relative; flex:none; width:60px; height:60px } .ath .pv { display:flex; align-items:center; justify-content:center; position:relative; width:100%; height:100%; border-radius:8px; overflow:hidden; background:var(--box); color:var(--t3); border:1px solid var(--line2) } .ath .pv:hover { border-color:var(--t3) }
+.ath img { width:100%; height:100%; object-fit:cover; display:block } .ath.up img { opacity:.5 }
+.ath .ring { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:#fff }
+.ath .no, .uth .no { position:absolute; left:4px; bottom:4px; padding:0 5px; border-radius:4px; background:rgba(0,0,0,.72); color:#fff; font-size:11px; line-height:16px; font-variant-numeric:tabular-nums }
+.ath .x { position:absolute; right:-6px; top:-6px; width:20px; height:20px; border-radius:50%; display:flex; align-items:center; justify-content:center; background:var(--bg); border:1px solid var(--line2); color:var(--t2) } .ath .x:hover { color:var(--w); border-color:var(--t3) }
+.adrop { display:flex; align-items:center; gap:12px; min-width:0; pointer-events:none } .adrop .tile { flex:none; width:60px; height:60px; border-radius:8px; border:1px dashed var(--run); background:color-mix(in srgb, var(--run) 10%, transparent); display:flex; align-items:center; justify-content:center; color:var(--w) }
+.adrop .tx { display:flex; flex-direction:column; min-width:0; font-size:13px; line-height:1.5 } .adrop b { font-weight:400; color:var(--t) } .adrop small { font-size:12px; color:var(--t3) }
+.dropcaret { position:fixed; width:2px; border-radius:2px; background:var(--run); pointer-events:none; z-index:var(--z-stick) } .dropcaret::before { content:""; position:absolute; left:-2px; top:-4px; width:6px; height:6px; border-radius:50%; background:var(--run) }
+.achip .no { flex:none; color:var(--t2); font-variant-numeric:tabular-nums }
 /* ── 파일 칩 B안 — 이름 + 폴더 표식 + 툴팁 */
 .fchip { height:24px; max-width:340px; padding:0 8px; gap:6px; position:relative } .fchip .nm { min-width:0 }
 .fchip .fb { flex:none; font-family:var(--ui); font-size:11px; line-height:16px; color:var(--t3); background:var(--box); border-radius:4px; padding:0 5px; white-space:nowrap }
@@ -460,7 +469,7 @@ b,strong { color:var(--w); font-weight:600 }
 /* 🔴 **AM · 글줄 속 칩은 글자 가운데선에 맞춘다** (2026-09-24 Dave: *«칩이 약간 내려간것 처럼 되어 있는데»*).
       `inline-flex` 는 기본이 **밑선(baseline) 맞춤**인데, 칩에는 테두리와 안쪽 여백이 있어 밑선을 맞추면
       상자가 통째로 아래로 처진다(실측 데스크톱 **+7~8px**). 가운데 맞춤이면 글자 크기가 바뀌어도 따라온다. */
-.ichip { vertical-align:middle; display:inline-flex; align-items:center; gap:5px; height:22px; padding:0 8px 0 7px; margin:0 2px; border:1px solid var(--line2); border-radius:6px; background:var(--box); color:var(--t); font-family:var(--mono); font-size:12px; max-width:260px; white-space:nowrap; user-select:none; cursor:pointer }
+.ichip { vertical-align:middle; display:inline-flex; align-items:center; gap:5px; height:22px; padding:0 8px 0 7px; margin:1px 2px; border:1px solid var(--line2); border-radius:6px; background:var(--box); color:var(--t); font-family:var(--mono); font-size:12px; max-width:260px; white-space:nowrap; user-select:none; cursor:pointer }
 .ichip:hover { border-color:var(--t3) } .ichip .nm { overflow:hidden; text-overflow:ellipsis; min-width:0 }
 .ichip .fb { flex:none; font-family:var(--ui); font-size:11px; line-height:16px; color:var(--t3); background:var(--bg); border-radius:4px; padding:0 5px }
 .ichip.busy { border-color:#3a2a1f } .ichip .spin { border-top-color:var(--run) }

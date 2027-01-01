@@ -771,8 +771,8 @@ try {
       const l1 = (await api(`/bots/${bot.id}/routines`))[0]
       if (!/한 번$/.test(l1?.when ?? '') || l1.nextRun !== tm.getTime() || l1.lastError) fail('CR: 목록에 «… 한 번» 과 그 시각의 다음 실행이 있어야 한다 · ' + JSON.stringify(l1))
       // 사람 말로 지난 시각은 막는다 · 저장돼 있던 지난 시각(끝난 루틴)은 둔다
-      const y = new Date(Date.now() - 86400_000)
-      const past = await putR([{ name: '지난 것', cron: `${y.getMonth() + 1}/${y.getDate()} 아침 9시`, prompt: 'p' }])
+      const y = new Date(Date.now() - 86400_000)   // 1월 1일에는 «12/31» 이 올해 말로 읽혀 연도를 적는다(2027-01-01)
+      const past = await putR([{ name: '지난 것', cron: `${y.getFullYear() === new Date().getFullYear() ? "" : `${y.getFullYear()}/`}${y.getMonth() + 1}/${y.getDate()} 아침 9시`, prompt: 'p' }])
       if (past.status !== 400 || !/지난 시각/.test(JSON.stringify(past.body))) fail('CR: 어제 날짜를 사람 말로 넣었는데 안 막혔다 · ' + JSON.stringify(past))
       const fresh = await putR([{ name: '새 지난 것', cron: '2020-01-01T09:00', prompt: 'p' }])
       if (fresh.status !== 400) fail('CR: 새로 넣는 지난 시각(ISO)은 막아야 한다 — 조용히 «끝남» 이 된다 · ' + JSON.stringify(fresh))
@@ -2379,7 +2379,7 @@ try {
           await ph.screenshot({ path: 'test/tmp/n4-plus.png' }); await ph.keyboard.press('Escape'); await ph.click('.composer.ph .cin'); await wait(200)
           // N-4 · 붙여넣기 — 폰 클립보드는 files 로 온다
           await ph.evaluate(() => { for (const b of document.querySelectorAll('.achips .achip .x')) b.click() }); await wait(200)
-          await ph.evaluate((b64) => { const bin = atob(b64); const u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); const dt = new DataTransfer(); dt.items.add(new File([u8], 'paste.png', { type: 'image/png' })); const ev = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt }); document.querySelector('.composer.ph .cin').dispatchEvent(ev) }, png.split(',')[1]); await wait(1500)
+          await ph.evaluate((b64) => { const bin = atob(b64); const u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); const dt = new DataTransfer(); dt.items.add(new File([u8], 'image.png', { type: 'image/png' })); const ev = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt }); document.querySelector('.composer.ph .cin').dispatchEvent(ev) }, png.split(',')[1]); await wait(1500)
           const pasted = await ph.$$eval('.achips .achip .nm', (r) => r.map((x) => x.textContent)); if (!pasted.some((n) => /스크린샷_/.test(n ?? ''))) fail('N-4: 붙여넣은 그림이 칩으로 안 붙었다 ' + JSON.stringify(pasted))
           // 🔴 손가락 기기에는 키 안내를 안 쓴다 — 일하는 중의 안내가 «(⌘⏎)» 였다(⌘ 키가 없다 · 2026-09-25 디자인 검수)
           {
@@ -6685,7 +6685,8 @@ try {
             if (!(await pg.$('.composer .clipg[data-kind="image"] img.clg-th'))) fail('🔴 TP-6: 새로 복사한 그림이 썸네일 칩으로 안 뜬다')
             await pg.click('.composer .clipg .clg-use'); await wait(1800)
             const im6 = await pg.$$eval('.composer .cin .nm', (r) => r.map((x) => x.textContent))
-            if (!im6.some((n) => /^클립보드_\d{4}\.png$/.test(n))) fail('🔴 TP-6: 그림 칩을 눌렀는데 첨부가 안 붙었다 ' + JSON.stringify(im6))
+            const dv6 = (await pg.getAttribute('.composer .cin', 'data-value')) ?? ''   // AP2 · 그림 칩은 «이미지 #1» 로 보이고 이름표는 글 속에 그대로다
+            if (im6.length !== 1 || im6[0] !== '이미지 #1' || !/@클립보드_\d{4}\.png/.test(dv6) || !(await pg.$('.composer .athumbs .ath'))) fail('🔴 TP-6: 그림 칩을 눌렀는데 첨부가 안 붙었다 ' + JSON.stringify({ im6, dv6 }))
             await clear()
             await pg.evaluate(() => { delete window.folderbotDesktop; delete window.__clip })
             ok('TP-6 맥 — 클립보드 흐린 칩: 켤 때 있던 복사 안 띄움 · 새 글·그림만 · 비밀 복사 숨김 · 누르면 붙고 다시 안 뜸')
@@ -7197,14 +7198,14 @@ try {
           // 끌고 들어온다 → 점선 카드
           await pg.evaluate(() => { const dt = new DataTransfer(); dt.items.add(new File(['놓은 글'], 'dropped-by-smoke.txt', { type: 'text/plain' })); const el = document.querySelector('.chat-body'); el.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: dt })); el.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt })) })
           await wait(200)
-          const zone = await pg.evaluate(() => { const z = document.querySelector('.dropzone'); return z ? { txt: z.textContent ?? '', pe: getComputedStyle(z).pointerEvents } : null })
-          if (!zone) fail('놓기: 끌고 들어왔는데 점선 카드가 안 뜬다')
-          if (!/첨부\//.test(zone.txt) || !/파일 1개/.test(zone.txt)) fail('놓기: 카드 문구가 다르다 ' + JSON.stringify(zone.txt))
+          const zone = await pg.evaluate(() => { const z = document.querySelector('.composer .adrop'); return z ? { txt: z.textContent ?? '', pe: getComputedStyle(z).pointerEvents } : null })
+          if (!zone) fail('놓기: 끌고 들어왔는데 입력 상자에 놓을 칸이 안 선다')
+          if (!/첨부\//.test(zone.txt) || !/원하는 자리/.test(zone.txt)) fail('놓기: 카드 문구가 다르다 ' + JSON.stringify(zone.txt))
           if (zone.pe !== 'none') fail('놓기: 카드가 마우스를 가로채면 놓기·떠남이 열에 안 닿는다 ' + zone.pe)
           // 대화 위에 놓는다 → 첨부/ 에 복사 · 입력창 위 칩(표식 「첨부」)
           await pg.evaluate(() => { const dt = new DataTransfer(); dt.items.add(new File(['놓은 글'], 'dropped-by-smoke.txt', { type: 'text/plain' })); document.querySelector('.chat-body').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt })) })
           for (let i = 0; i < 40; i++) { if (await pg.$('.composer .cin .ichip:not(.busy)')) break; await wait(150) }
-          if (await pg.$('.dropzone')) fail('놓기: 놓았는데 점선 카드가 남아 있다')
+          if (await pg.$('.composer .adrop')) fail('놓기: 놓았는데 점선 카드가 남아 있다')
           const att = await pg.evaluate(() => [...document.querySelectorAll('.composer .cin .ichip')].map((c) => ({ nm: c.querySelector('.nm')?.textContent, fb: c.querySelector('.fb')?.textContent ?? null, busy: c.classList.contains('busy') })))
           if (!att.some((a) => a.nm === 'dropped-by-smoke.txt' && a.fb === '첨부' && !a.busy)) fail('놓기: 복사된 파일 칩이 「첨부」 표식으로 안 선다 ' + JSON.stringify(att))
           if (!existsSync(join(root, '3. Area/제품_Rondo/첨부/dropped-by-smoke.txt'))) fail('놓기: 첨부/ 에 파일이 안 생겼다')

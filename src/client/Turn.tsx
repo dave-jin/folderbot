@@ -89,10 +89,10 @@ function Pic({ src, abs, onBad }: { src: string; abs: string; onBad: () => void 
   return src === 'none' ? <span className="paper"><Icon n="doc" size={18} /><b>{(/\.(\w+)$/.exec(abs)?.[1] ?? '').toUpperCase()}</b></span> : <img src={src} alt="" decoding="async" draggable={false} onError={onBad} />
 }
 
-function Shot({ at, abs, near, onOpen, onGone, label }: { at: At; abs: string; near: boolean; onOpen: () => void; onGone: () => void; label?: boolean }) {
+function Shot({ at, abs, near, onOpen, onGone, label, no }: { /** AP2 · 그림 번호 — 둘 이상일 때만 */ no?: number; at: At; abs: string; near: boolean; onOpen: () => void; onGone: () => void; label?: boolean }) {
   const src = useShot(at, abs, near)
   useEffect(() => { if (src === 'gone') onGone() }, [src]) // eslint-disable-line react-hooks/exhaustive-deps
-  return <button type="button" className={`shot ${mediaKind(abs) ?? ''}`} onClick={onOpen} title={nameOf(abs)} aria-label={`${nameOf(abs)} 열기`}><span className="im"><Pic src={src === 'gone' ? '' : src} abs={abs} onBad={onGone} /></span>{label ? <span className="nm">{nameOf(abs)}</span> : null}</button>
+  return <button type="button" className={`shot ${mediaKind(abs) ?? ''}`} onClick={onOpen} title={nameOf(abs)} aria-label={`${nameOf(abs)} 열기`}><span className="im"><Pic src={src === 'gone' ? '' : src} abs={abs} onBad={onGone} />{no ? <span className="no">#{no}</span> : null}</span>{label ? <span className="nm">{nameOf(abs)}</span> : null}</button>
 }
 export function Shots({ paths, at, onOpen }: { paths: string[]; at: At; onOpen: (abs: string) => void }) {
   const { ref, near } = useNear()
@@ -105,11 +105,11 @@ export function Shots({ paths, at, onOpen }: { paths: string[]; at: At; onOpen: 
   return <div className="shots" ref={ref}>{show.map((p) => <Shot key={p} at={at} abs={p} near={near} label onOpen={() => onOpen(p)} onGone={() => setGone((g) => [...g, p])} />)}{left.length > show.length ? <button type="button" className="shmore" onClick={() => setAll(true)}>+{left.length - show.length}</button> : null}</div>
 }
 /** 질문에 붙인 그림 — 그림을 못 받으면 그 파일의 칩으로 돌아간다(무엇을 붙였는지는 늘 보인다) */
-export function Asked({ files, at, onOpen, chip }: { files: { abs: string }[]; at: At; onOpen: (abs: string) => void; chip: (abs: string) => ReactNode }) {
+export function Asked({ files, at, onOpen, chip }: { files: { abs: string; no?: number }[]; at: At; onOpen: (abs: string) => void; chip: (abs: string) => ReactNode }) {
   const { ref, near } = useNear()
   const [gone, setGone] = useState<string[]>([])
   const left = files.filter((f) => !gone.includes(f.abs))
-  return <><div ref={ref} className="uth" hidden={!left.length}>{left.map((f) => <Shot key={f.abs} at={at} abs={f.abs} near={near} onOpen={() => onOpen(f.abs)} onGone={() => setGone((g) => [...g, f.abs])} />)}</div>{gone.length ? <div className="files uatt">{gone.map(chip)}</div> : null}</>
+  return <><div ref={ref} className="uth" hidden={!left.length}>{left.map((f) => <Shot key={f.abs} no={files.length > 1 ? f.no : undefined} at={at} abs={f.abs} near={near} onOpen={() => onOpen(f.abs)} onGone={() => setGone((g) => [...g, f.abs])} />)}</div>{gone.length ? <div className="files uatt">{gone.map(chip)}</div> : null}</>
 }
 
 /** 새로 쓴 파일 카드 — 그림 · PDF · html 은 첫 장, 글은 제목과 앞머리. 아래 줄은 평소의 파일 칩(`foot`) 그대로다 */

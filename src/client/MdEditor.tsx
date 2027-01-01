@@ -669,11 +669,12 @@ const HIDE = Decoration.replace({})
  *    걸리는데 그동안 화면에 아무 일도 안 일어나면 사람이 한 번 더 붙여넣는다.
  * ⚠ 실패하면 자리표시자를 **지운다** — 남겨 두면 문서에 «올리는 중…» 이 박혀 저장된다.
  */
+let putSeq = 0
 async function putImages(view: EditorView, files: File[], at: number): Promise<void> {
   const up = view.state.facet(mdEnv).paste
   if (!up) return
   for (const f of files) {
-    const mark = `![올리는 중… ${f.name}]()`
+    const mark = `![올리는 중… ${++putSeq} · ${f.name}]()`   // AP2 · 번호가 없으면 같은 분에 둘을 붙였을 때 자리표가 같아, 먼저 올라간 그림이 남의 자리에 앉았다
     // NT · 그림은 한 줄을 다 쓸 때만 그림으로 보인다 — 글이 있는 줄이면 그 아래 새 줄에 넣는다
     const ln = view.state.doc.lineAt(Math.min(at, view.state.doc.length)), own = !ln.text.trim(); at = own ? ln.from : ln.to
     view.dispatch({ changes: { from: at, to: own ? ln.to : at, insert: own ? mark : `\n${mark}` }, selection: { anchor: at + mark.length + (own ? 0 : 1) }, userEvent: 'input.paste' })

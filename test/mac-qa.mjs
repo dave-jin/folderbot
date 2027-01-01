@@ -180,6 +180,16 @@ ok(`봇 화면 · ${bot.name} · 스크린샷 test/tmp/mac-qa-app.png`)
   if (!/파일 ✅/.test(rd) || !/그림 ✅/.test(rd)) await fail('복사 진단에 ✅ 가 빠졌다:\n' + rd)
   console.log(String(rd).split('\n').map((l) => '    ' + l).join('\n'))
   ok('복사 진단 · 파일 ✅ · 그림 ✅')
+  // ── ⑧-2 진짜 클립보드로 연달아 ⌘V (AP2 · 2027-01-01 Dave «연속으로 붙여넣을때 이전 클립보드가 교체되거나») — 그림을 복사하고 붙이고, 곧바로 다른 그림을 복사하고 붙인다
+  {
+    const { PNG } = await import('pngjs'); const pic = (n, c) => { const q = new PNG({ width: 64, height: 48 }); for (let i = 0; i < q.data.length; i += 4) q.data.set([...c, 255], i); const f = join(root, n); writeFileSync(f, PNG.sync.write(q)); return f }
+    const two = [pic('ap-빨강.png', [220, 60, 50]), pic('ap-파랑.png', [50, 80, 220])], win = await app.browserWindow(page)
+    await page.click('.composer .cin'); await page.keyboard.type('앞 뒤'); await page.keyboard.press('ArrowLeft')
+    for (const f of two) { const r = await page.evaluate((p) => window.folderbotDesktop.local.copyImage({ path: p }), f); if (!r?.ok) await fail('연달아 붙이기: 그림 복사 실패 ' + JSON.stringify(r)); await win.evaluate((w) => { w.webContents.focus(); w.webContents.paste() }); await wait(250) }
+    let l = null; for (let i = 0; i < 40; i++) { l = await page.evaluate(() => ({ val: document.querySelector('.composer .cin').dataset.value, th: [...document.querySelectorAll('.composer .athumbs .ath img')].map((m) => { const c = document.createElement('canvas'); c.width = c.height = 1; const x = c.getContext('2d'); x.drawImage(m, 0, 0, 1, 1); const d = x.getImageData(0, 0, 1, 1).data; return d[0] > d[2] ? '빨강' : '파랑' }), busy: !!document.querySelector('.composer .ath.up') })); if (l.th.length === 2 && !l.busy) break; await wait(150) }
+    if (l.th.join() !== '빨강,파랑' || !/^앞 @\S+ @\S+ 뒤$/.test(l.val)) await fail('연달아 붙이기: 두 그림이 커서 자리에 차례로 서지 않았다 ' + JSON.stringify(l))
+    await page.screenshot({ path: 'test/tmp/mac-qa-paste2.png' }); await page.fill('.composer .cin', ''); ok('진짜 클립보드로 연달아 붙이기 · 두 그림이 커서 자리에 차례로')
+  }
   await app.evaluate(async ({ clipboard }, s) => { try { if (s) await clipboard.writeText(s); else await clipboard.clear() } catch {} }, saved)
 }
 

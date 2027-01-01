@@ -46,6 +46,7 @@ import { answerAt, buildRows, markAt, rowId } from '../core/chatRows'
 import { mediaKind } from '../core/media'
 import { Asked, Made, Proc, Shots } from './Turn'
 import { splitAttach } from '../core/attach'
+import { attName, attachTail, dropChip, freeName, isPicAtt, mendDraft, pasteName, picNos, type Span } from '../core/attachPlace'
 import { peelDocRef, refFits, withDocRef, type DocRef } from '../core/docRef'
 import { absKey, CiteChip, Cited, citeLine, citeWords } from './Cite'
 import { citeOf, keepViews, markAuto, moveOff, newSid, sentCite, touchDoc, viewKey, type CiteAt } from './docView'
@@ -115,6 +116,12 @@ import { permLinePlain, presentOn, setPresent } from '../core/present'
 
 type Tool = Extract<ChatItem, { kind: 'tool' }>
 type Sub = Extract<ChatItem, { kind: 'subagent' }>
+/**
+ * AP2 · 이 창에서 시작한 올리기의 끝 — 올리는 동안 다른 세션으로 갔다 와도 결과를 잃지 않는다. 창을 새로 열면 비고, 그때 남아 있는 «올리는 중» 은 끝날 일이 없다.
+ * `blobs` 는 이 창에서 만든 미리보기 주소 — 창이 바뀌면 죽은 주소라 초안에서 읽을 때 거른다(종전에는 깨진 그림이 섰다)
+ */
+const upJobs = new Map<string, Att | 'going' | null>(), blobs = new Set<string>()
+const mendAtts = (text: string, list: Att[]) => mendDraft(text, list.map((a) => (a.thumb?.startsWith('blob:') && !blobs.has(a.thumb) ? { ...a, thumb: undefined } : a)), (k) => upJobs.get(k))
 type Att = { rel: string; abs: string; dir?: boolean; uploaded?: boolean; name?: string; uploading?: boolean; /** N-3 · 올리는 진행(%) · 미리보기 · 크기 */ pct?: number; thumb?: string; size?: number }
 /** 이 기기가 마지막에 보던 폴더·세션 — 앱을 다시 켤 때 그 자리로 돌아간다 */
 const LAST_KEY = 'fb:last'
@@ -1887,7 +1894,7 @@ function Chat({ backTo, bot, go, oref, onOref, sessions, cur, items, loaded, pha
   const [text, setText] = useState(''); const [caret, setCaret] = useState(0); const [sessSheet, setSessSheet] = useState(false); const [busy, setBusy] = useState(false)
   const strip = !phone && !cell && !bot.orchestrator
   const focusIdle = useFocusIdle()
-  const [attach, setAttach] = useState<Att[]>([]); const [pop, setPop] = useState<'' | 'plus' | 'mode' | 'model' | 'effort' | 'ctx' | 'todo'>(''); const [pickOpen, setPickOpen] = useState(false); const [uploading, setUploading] = useState(false)
+  const [attach, setAttach] = useState<Att[]>([]); const [pop, setPop] = useState<'' | 'plus' | 'mode' | 'model' | 'effort' | 'ctx' | 'todo'>(''); const [pickOpen, setPickOpen] = useState(false); const uploading = attach.some((a) => a.uploading)   /* AP2 · 첨부 목록에서 센다 — 따로 두던 스위치는 연달아 붙이면 첫 장이 끝날 때 꺼졌다 */
   const [routineDraft, setRoutineDraft] = useState<RoutineDef | null>(null)
   /**
    * 쓰다 만 메시지는 앱을 껐다 켜도 남는다 (2026-09-13 Dave: «작성중인 채팅 텍스트 메시지가 앱을 껐다가 켜면 날라가»).
@@ -1936,8 +1943,9 @@ function Chat({ backTo, bot, go, oref, onOref, sessions, cur, items, loaded, pha
     let d: { text?: string; attach?: Att[]; at?: number } = {}
     try { d = JSON.parse(localStorage.getItem(draftKey) ?? '{}') } catch { d = {} }
     typedAt.current = 0
-    applyDraft({ text: typeof d.text === 'string' ? d.text : '', attach: Array.isArray(d.attach) ? d.attach : [] }, d.at ?? 0)
-    setAttach(Array.isArray(d.attach) ? d.attach : [])   // ⚠ 이 기기 것은 미리보기(thumb)까지 그대로
+    const m = mendAtts(typeof d.text === 'string' ? d.text : '', Array.isArray(d.attach) ? d.attach : [])
+    applyDraft({ text: m.text, attach: m.attach }, d.at ?? 0)
+    setAttach(m.attach)   // ⚠ 이 기기 것은 미리보기(thumb)까지 그대로
     pullDraft(draftKey, readLocal(draftKey))
   }, [draftKey]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -2182,7 +2190,7 @@ function Chat({ backTo, bot, go, oref, onOref, sessions, cur, items, loaded, pha
     if (oref) { t = withAskRef(t, oref); onOref(null) }
     const wasFixing = fixing && !!cur?.stopped && !running && !!t
     setFixing(false)
-    if (attach.length) t = `${t || '첨부한 파일을 봐 줘.'}\n\n첨부 파일 (읽어서 참고해):\n${attach.map((a) => (a.dir ? `- ${a.abs}/ (폴더 — 안의 파일들)` : `- ${a.abs}`)).join('\n')}`
+    t = attachTail(t, attach)
     if (ref) { t = withDocRef(t, ref); sentCite() }
     // 🔴 CL-1 · 고쳐 다시 — B(되감기)가 되면 멈춘 말 직전으로 갈라 보낸다. 안 되면(Codex · 기록에 멈춘 말이 없음) A — 앞 대화는 두고 머리말 한 줄
     if (wasFixing) { if (await rewindSend(t)) return; t = `[앞 요청은 사람이 멈췄다 — 아래로 바꾼다]\n${t}` }
@@ -2236,7 +2244,7 @@ function Chat({ backTo, bot, go, oref, onOref, sessions, cur, items, loaded, pha
     let t = text.trim(); const ref = citeNow()
     setFixing(false)
     if (oref) { t = withAskRef(t, oref); onOref(null) }
-    if (attach.length) t = `${t || '첨부한 파일을 봐 줘.'}\n\n첨부 파일 (읽어서 참고해):\n${attach.map((a) => (a.dir ? `- ${a.abs}/ (폴더 — 안의 파일들)` : `- ${a.abs}`)).join('\n')}`
+    t = attachTail(t, attach)
     if (ref) { t = withDocRef(t, ref); sentCite() }
     setText(''); setAttach([]); try { localStorage.removeItem(draftRef.current) } catch { /* */ }
     clearHostDraft(sidKey)
@@ -2352,40 +2360,57 @@ function Chat({ backTo, bot, go, oref, onOref, sessions, cur, items, loaded, pha
    * ⚠ 복사 중인 파일도 **칩으로 먼저 선다**(회전 표시) — 25MB 를 올리는 몇 초 동안 «놓았는데 아무 일도 없다» 로
    *    보이면 안 된다. 실패하면 그 칩만 빠지고 이유를 말한다.
    */
-  const upload = async (raw: File[]) => {
+  const upload = async (raw: File[], at?: Span | null) => {
+    if (fileRef.current) fileRef.current.value = ''
     if (!raw.length) return
     // N-3 · 10개 · 합계 50MB — 넘치면 이유와 함께 거절(들어갈 수 있는 것만 넣는다)
-    const room = attachRoom(attach, raw); const list = room.ok as File[]; if (room.reason) say(room.reason)
-    if (!list.length) return; setUploading(true); let copied = 0
-    try {
-      for (const f of list) {
-        const p = desk?.pathOf?.(f)
-        if (p) {
-          try { const ex = await api<Record<string, { rel: string; dir: boolean } | false>>(`/bots/${bot.id}/exists`, { body: { rels: [p] } }); const hit = ex[p]; if (hit) { addAtt({ rel: hit.rel, abs: p, dir: hit.dir }); continue } } catch { /* 호스트가 모르는 경로 — 복사로 */ }
-        }
-        const key = `pending:${f.name}:${Date.now()}:${Math.random()}`
-        const thumb = f.type.startsWith('image/') ? URL.createObjectURL(f) : undefined
-        addAtt({ rel: key, abs: '', name: f.name, uploading: true, pct: 0, thumb, size: f.size })
-        try { const r = await uploadFile(bot.id, f, (pct) => setAttach((a) => a.map((x) => (x.rel === key ? { ...x, pct } : x)))); const nn = r.rel.split('/').pop() ?? f.name; setAttach((a) => a.map((x) => (x.rel === key ? { rel: r.rel, abs: r.abs, uploaded: true, thumb, size: f.size } : x))); if (nn !== f.name) setText((t) => t.replace(`@${f.name}`, `@${nn}`)); copied++ }
-        catch (e) { setAttach((a) => a.filter((x) => x.rel !== key)); setText((t) => t.replace(`@${f.name} `, '').replace(`@${f.name}`, '')); throw e }
-      }
-      if (copied) say(`${copied}개 복사했어요 → 첨부/${room.reason ? ' · ' + room.reason : ''}`)   // 거절 이유가 복사 안내에 덮이지 않게 한 줄로
-    } catch (e) { say(errText('못 붙였어요', e)) } finally { setUploading(false); if (fileRef.current) fileRef.current.value = '' }
+    const room = attachRoom(attRef.current, raw); const list = room.ok as File[]; if (room.reason) say(room.reason)
+    if (!list.length) return
+    /*
+     * 🔴 AP2 · **칩은 모두 지금, 그 자리에 세우고** 올리기는 뒤에서 한다. 종전에는 하나 올리고 다음 칩을 세워서, 그 사이 친 글자와 엉키고
+     *    하나가 실패하면 나머지가 말없이 빠졌다. 이름표도 여기서 겹치지 않게 정하고 다시 바꾸지 않는다(`core/attachPlace` 머리말).
+     */
+    const jobs = list.map((f) => { const p = desk?.pathOf?.(f) || '', thumb = f.type.startsWith('image/') ? URL.createObjectURL(f) : undefined; if (thumb) blobs.add(thumb); return { f, p, att: { rel: `pending:${f.name}:${Date.now()}:${Math.random()}`, abs: p, name: f.name, uploading: true, pct: 0, thumb, size: f.size } as Att } })
+    const fresh = addAtts(jobs.map((j) => j.att), at)
+    const errs: unknown[] = []
+    for (const { f, p, att } of jobs) {
+      const key = att.rel, mine = fresh.get(key); if (!mine) continue   // 이미 붙어 있는 파일 — 칩만 하나 더 섰다
+      upJobs.set(key, 'going')
+      const settle = (r: Att | null) => { upJobs.set(key, r); setAttach((l) => (r ? l.map((x) => (x.rel === key ? r : x)) : l.filter((x) => x.rel !== key))); if (!r && attRef.current.some((x) => x.rel === key)) setText((t) => dropChip(t, [...attRef.current.map(attName), attName(mine)], attName(mine))) }
+      try {
+        const hit = p ? (await api<Record<string, { rel: string; dir: boolean } | false>>(`/bots/${bot.id}/exists`, { body: { rels: [p] } }).catch(() => null))?.[p] : null   // 호스트가 모르는 경로 — 복사로
+        if (hit) { settle({ rel: hit.rel, abs: p, dir: hit.dir, name: mine.name, thumb: mine.thumb, size: f.size }); continue }
+        const r = await uploadFile(bot.id, f, (pct) => setAttach((a) => a.map((x) => (x.rel === key ? { ...x, pct } : x))))
+        settle({ rel: r.rel, abs: r.abs, name: mine.name, uploaded: true, thumb: mine.thumb, size: f.size })
+      } catch (e) { errs.push(e); settle(null) }
+    }
+    if (errs.length) say(errText(errs.length > 1 ? `${errs.length}개를 못 붙였어요` : '못 붙였어요', errs[0]))
+    // 잘 붙었으면 말하지 않는다 — 칩과 썸네일이 곧 답이고, 알림은 방금 붙인 자리를 덮었다(AP2 캡처)
   }
   /**
    * 🔴 **첨부는 글 속 `@이름` 토큰이다** (2026-09-15 Dave: «칩이 채팅 창 안으로 들어가야 해»). 입력창(InlineInput)이 그 토큰을
-   *    칩으로 그린다. 그래서 첨부를 더하는 길은 하나 — 목록에 넣고 글에 토큰이 없으면 끝(또는 캐럿)에 붙인다.
+   *    칩으로 그린다. 그래서 첨부를 더하는 길은 하나 — 목록에 넣고 글의 **커서 자리**(끌어 놓았으면 놓은 자리 · AP2)에 토큰을 세운다.
    *    반대로 사람이 글에서 칩을 지우면(⌫) 토큰이 사라지고, 아래 효과가 목록에서도 뺀다. 두 표면이 어긋날 수 없다.
+   * 돌려주는 것은 **새로 들어간 것**(열쇠 → 이름표가 정해진 첨부). 이미 붙은 파일(같은 경로)은 목록에 또 넣지 않고 칩만 세운다.
    */
-  const attName = (a: Att) => a.name ?? (a.rel.replace(/\/+$/, '').split('/').pop() ?? a.rel)
-  const hasTok = (t: string, name: string) => new RegExp(`(^|\\s)@${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=\\s|$)`).test(t)
-  const caretEnd = useRef(false)
-  const addAtt = (a: Att) => {
-    setAttach((l) => (l.some((x) => x.rel === a.rel) ? l : [...l, a]))
-    const name = attName(a)
-    if (phone) return   // N-1 · 폰은 칩이 글 위 별도 행이라 글에 토큰을 안 넣는다(보낼 때 목록이 그대로 붙는다)
-    setText((t) => { if (hasTok(t, name)) return t; caretEnd.current = true; return `${t}${t && !/\s$/.test(t) ? ' ' : ''}@${name} ` })
+  const attRef = useRef(attach); attRef.current = attach
+  const addAtts = (list: Att[], at?: Span | null, token = true): Map<string, Att> => {
+    const fresh = new Map<string, Att>(), labels: string[] = []; let all = attRef.current
+    for (const a of list) {
+      const same = all.find((x) => x.rel === a.rel || (!!a.abs && x.abs === a.abs)); if (same) { labels.push(attName(same)); continue }
+      const nm = freeName(attName(a), all.map(attName)), b = nm === attName(a) ? a : { ...a, name: nm }
+      all = [...all, b]; fresh.set(a.rel, b); labels.push(nm)
+    }
+    attRef.current = all   // 같은 틱에 또 부르면(할 일의 사진 여러 장) 앞의 것을 안다
+    if (fresh.size) setAttach((l) => [...l, ...[...fresh.values()].filter((b) => !l.some((x) => x.rel === b.rel))])
+    // AW · 글에 이미 그 이름이 서 있으면(`@todo.md` 를 쳐 두고 메뉴로 첨부) 칩을 또 세우지 않는다 — 끌어다 **자리를 고른** 때만 그 자리에 세운다
+    const on = at ? null : new Set(findChips(text, labels).map((h) => h.name)), put = on ? labels.filter((n) => !on.has(n)) : labels
+    if (!phone && token && put.length) taRef.current?.insert(put, at, !touch)   // N-1 · 폰은 칩이 글 위 별도 행이라 글에 토큰을 안 넣는다(보낼 때 목록이 그대로 붙는다)
+    return fresh
   }
+  const addAtt = (a: Att) => { addAtts([a]) }
+  /** 썸네일의 ✕ — 글에서 이름표를 빼면 목록은 아래 효과가 따라 뺀다. 폰은 글에 이름표가 없어 목록에서 바로 뺀다 */
+  const dropAtt = (a: Att) => { if (phone) setAttach((l) => l.filter((x) => x.rel !== a.rel)); else setText((t) => dropChip(t, attach.map(attName), attName(a))) }
   /**
    * DY · 붙여 넣은 칩을 첨부로 들인다 (2026-11-30 Dave «이미지 칩은 복사 했다가 다시 붙여넣기 하니깐 없어지네»). 잘라내면 칩이 글에서 빠지며
    *    목록에서도 빠지므로, 붙일 때 클립보드에 실린 경로로 다시 세운다. 다른 봇에서 온 칩은 경로 그대로(보낼 때 절대 경로를 쓴다).
@@ -2395,8 +2420,6 @@ function Chat({ backTo, bot, go, oref, onOref, sessions, cur, items, loaded, pha
     const add = cs.filter((c) => !l.some((x) => x.abs === c.abs)).map((c): Att => ({ rel: c.abs.startsWith(bot.abs + '/') ? c.abs.slice(bot.abs.length + 1) : c.abs, abs: c.abs, dir: c.dir, name: c.name }))
     return add.length ? [...l, ...add] : l
   })
-  // 토큰을 끝에 붙였으면 캐럿도 끝으로 — 안 옮기면 옛 캐럿 자리에서 «@…» 를 읽어 @ 목록이 엉뚱하게 뜬다(실측 스크린샷)
-  useEffect(() => { if (!caretEnd.current) return; caretEnd.current = false; setCaret(text.length); if (document.activeElement === taRef.current?.el()) taRef.current?.setSelection(text.length) }, [text])
   /* 🔴 GD(2026-12-27) · 처음 설 때는 거르지 않는다 — 그 순간의 글은 아직 빈 글인데 위 효과가 초안의 첨부를 막 넣었다. 빈 글로 거르면 다른 화면에 갔다 온 것만으로 첨부가 다 빠졌다(planner-sess 로 찾음) */
   const chipsOn = useRef(false)
   useEffect(() => {
@@ -2410,14 +2433,16 @@ function Chat({ backTo, bot, go, oref, onOref, sessions, cur, items, loaded, pha
    *    봇 폴더 안 파일이면 호스트에서, 올리는 중이거나 이 기기에서 붙인 그림이면 그 기기의 그림(thumb)으로. 폴더는 미리보기가 없다.
    *    그림 첨부는 칩 머리에 작은 그림이 선다(다른 기기에서 이어 받은 초안처럼 thumb 이 없으면 호스트에서 받는다).
    */
+  const nos = useMemo(() => picNos(attach), [attach])
   const chipsByName = useMemo(() => Object.fromEntries(attach.map((a) => {
     const abs = a.abs || `${bot.abs}/첨부/${a.name ?? ''}`
     const rel = a.uploading ? undefined : abs.startsWith(bot.abs + '/') ? abs.slice(bot.abs.length + 1) : undefined
     const img = /\.(png|jpe?g|gif|webp|avif)$/i.test(a.name ?? abs)
     const thumb = a.thumb ?? (img && rel ? `/api/bots/${bot.id}/raw?rel=${encodeURIComponent(rel)}&token=${encodeURIComponent(token())}` : undefined)
     const preview = a.dir || (!rel && !a.thumb) ? undefined : { kind: 'file' as const, botId: bot.id, rel: rel ?? '', thumb: a.thumb, name: attName(a) }
-    return [attName(a), { abs, dir: a.dir, folder: chipParts(abs, bot.abs, !!a.dir).folder, busy: a.uploading, thumb, preview, icon: <Icon n={a.dir ? 'folder' : 'doc'} size={11} color="var(--t3)" /> }]
-  })), [attach, bot.abs, bot.id])
+    const no = nos.get(a.rel)   // AP2 · 그림은 위 썸네일과 같은 번호로 부른다 — 파일 이름은 올리면 뜨는 카드에
+    return [attName(a), { abs, dir: a.dir, label: no ? `이미지 #${no}` : undefined, folder: no ? undefined : chipParts(abs, bot.abs, !!a.dir).folder, busy: a.uploading, thumb, preview, icon: <Icon n={a.dir ? 'folder' : 'doc'} size={11} color="var(--t3)" /> }]
+  })), [attach, nos, bot.abs, bot.id])
   const relOf = (p: string) => (p.startsWith(bot.abs + '/') ? p.slice(bot.abs.length + 1) : null)
   const shown = ghost && !drill ? ghost.items : items
   const rowBot = ghost && !drill ? ghost.bot : bot   // CF ④ · 흐린 옛 대화는 줄로만 그린다 — 마지막 질문·고정 질문은 지금 세션 것(`items`)으로 센다
@@ -2503,7 +2528,7 @@ function Chat({ backTo, bot, go, oref, onOref, sessions, cur, items, loaded, pha
     setCaret(pos); taRef.current?.focus()
     requestAnimationFrame(() => taRef.current?.setSelection(pos))
   }
-  const pickAt = (f: FileNode) => { const name = f.rel.split('/').pop() ?? f.rel; const start = caret - (atQ?.length ?? 0) - 1; const next = `${text.slice(0, start)}@${name} ${text.slice(caret)}`; setText(next); setCaret(start + name.length + 2); addAtt({ rel: f.rel, abs: `${bot.abs}/${f.rel}`, dir: f.dir }); setDismissed(''); requestAnimationFrame(() => taRef.current?.setSelection(start + name.length + 2)) }
+  const pickAt = (f: FileNode) => { const a: Att = { rel: f.rel, abs: `${bot.abs}/${f.rel}`, dir: f.dir }; addAtts([a], null, false); const name = attName(attRef.current.find((x) => x.abs === a.abs) ?? a); const start = caret - (atQ?.length ?? 0) - 1; const next = `${text.slice(0, start)}@${name} ${text.slice(caret)}`; setText(next); setCaret(start + name.length + 2); setDismissed(''); requestAnimationFrame(() => taRef.current?.setSelection(start + name.length + 2)) }
   const [todoBusy, setTodoBusy] = useState<string | null>(null)
   /** 폰 — 입력칸에 초점이 있을 때(키보드가 올라왔을 때)만 «클립보드에서 붙이기» 를 세운다. 늘 서 있으면 대화 끝 카드를 가린다 */
   const [cinFocus, setCinFocus] = useState(false)
@@ -2725,8 +2750,11 @@ function Chat({ backTo, bot, go, oref, onOref, sessions, cur, items, loaded, pha
     return () => { ro.disconnect(); col.style.removeProperty('--popmax') }
   }, [pop, slashQ, atQ, moreOpen])
   const dragKind = (dt: DataTransfer): '' | 'tree' | 'files' => (dt.types.includes('text/x-fb-rel') ? 'tree' : dt.types.includes('Files') ? 'files' : '')
+  /** AP2 · 입력 상자 위로 끌면 놓일 글자 자리를 세운다. 대화 위(상자 밖)면 null — 마지막 커서 자리에 붙는다 */
+  const aimAt = (e: React.DragEvent): Span | null => { if (!phone && (e.target as Element).closest?.('.composer')) return taRef.current?.aim(e.clientX, e.clientY) ?? null; taRef.current?.unaim(); return null }
   const dropHere = (e: React.DragEvent) => {
     dragN.current = 0; setDrop('')
+    const at = aimAt(e); taRef.current?.unaim()
     const k = dragKind(e.dataTransfer); if (!k) return
     e.preventDefault()
     if (k === 'tree') {
@@ -2736,10 +2764,10 @@ function Chat({ backTo, bot, go, oref, onOref, sessions, cur, items, loaded, pha
       const dir1 = e.dataTransfer.getData('text/x-fb-dir') === '1'
       // PO · 왼쪽 파일은 보던 폴더의 것이고 이 칸은 다른 봇일 수 있다 — 함께 온 절대경로로 이 봇 기준 경로를 다시 셈한다
       const abss = e.dataTransfer.getData('text/plain').split('\n').filter((v) => v.startsWith('/'))
-      rels.filter(Boolean).forEach((rel, i, l) => { const abs = abss.length === l.length ? abss[i] : `${bot.abs}/${rel}`; addAtt({ rel: botRelOf(bot.abs, s.root, abs) ?? rel, abs, dir: l.length === 1 ? dir1 : undefined }) })
+      addAtts(rels.filter(Boolean).map((rel, i, l): Att => { const abs = abss.length === l.length ? abss[i] : `${bot.abs}/${rel}`; return { rel: botRelOf(bot.abs, s.root, abs) ?? rel, abs, dir: l.length === 1 ? dir1 : undefined } }), at)
       return
     }
-    if (e.dataTransfer.files.length) void upload(Array.from(e.dataTransfer.files))
+    if (e.dataTransfer.files.length) void upload(Array.from(e.dataTransfer.files), at)
   }
   // H · 쓸기는 App(.cols) 이 맡는다(세 칸 띠). 드릴인 중의 👉 만 여기서 먼저 받아 드릴에서 나온다 — preventDefault 하면 서랍은 안 열린다
   useEffect(() => { const f = (e: Event) => { if ((e as CustomEvent).detail === 'back' && drillSub && mine()) { e.preventDefault(); setDrill(null) } }; window.addEventListener('fb:nav', f); return () => window.removeEventListener('fb:nav', f) }, [drillSub])
@@ -2747,10 +2775,9 @@ function Chat({ backTo, bot, go, oref, onOref, sessions, cur, items, loaded, pha
      띠로 갈아 끼우면 훅은 살아도 칸이 다시 만들어져 치던 글의 커서 · 읽던 자리 · 크기를 재던 것들이 끊긴다 */
   return <>{collapsed ? <div className="strip" data-chatstrip style={{ background: 'var(--bg)' }}><button className="ib" onClick={onUncollapse} title="세션 펼치기" aria-label="세션 펼치기"><Icon n="chat" size={14} /></button><div className="gap" /><FolderBot color={bot.color} size={17} mood={moodOf(state, !!cur?.hibernated)} mono />{running ? <span className="pulse" style={{ marginTop: 8 }} /> : null}</div> : null}<div aria-hidden={collapsed || undefined} className={`col chat ${collapsed ? 'folded' : ''} ${cell ? 'cell' : ''} ${strip && !drillSub && !present ? 'has-strip' : ''} ${(cell?.sub && !drillSub) || (retShown && !bot.orchestrator && !present) ? 'has-topchip' : ''}`} style={{ flex: 1 }} ref={colRef}
     onDragEnter={(e) => { const k = dragKind(e.dataTransfer); if (!k) return; e.preventDefault(); dragN.current++; setDrop(k); setDropN(e.dataTransfer.items?.length ?? 0) }}
-    onDragOver={(e) => { const k = dragKind(e.dataTransfer); if (!k) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy' }}
-    onDragLeave={() => { if (!dragN.current) return; dragN.current -= 1; if (!dragN.current) setDrop('') }}
+    onDragOver={(e) => { const k = dragKind(e.dataTransfer); if (!k) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; aimAt(e) }}
+    onDragLeave={() => { if (!dragN.current) return; dragN.current -= 1; if (!dragN.current) { setDrop(''); taRef.current?.unaim() } }}
     onDrop={dropHere}>
-    {drop ? <div className="dropzone"><div className="card"><FolderBot color={bot.color} size={40} mood="idle" /><b>{bot.name}에게 첨부</b><small>{drop === 'tree' ? '놓으면 이 세션에 첨부해요' : <>볼트 안 파일은 그대로 첨부 · 밖의 파일은 <span className="mono">첨부/</span> 에 복사한 뒤 첨부</>}</small>{drop === 'files' && dropN ? <span className="n">파일 {dropN}개</span> : null}</div></div> : null}
     <div className={`hdr chat-hdr ${phone ? '' : 'glass'}`}>
       {/* H-5 · 좁음 헤더 한 줄 — ☰(레일 서랍 · H 전까지는 봇 목록으로) · 표시 이름 · 작업 중 ●. ‹·폴더 아이콘은 없다(폴더는 독의 📄 · 쓸기) */}
       {present ? <><span className="ttl" title={bot.name}><Mid s={bot.displayName} /></span><span className="psn">{drillSub ? drillSub.name : cur?.name ?? '새 세션'}</span><span className="sp" /><button className={phone ? 'btn ghost sm' : 'btn sm'} data-present-end onClick={() => setPresent(false)} title={phone ? '보여 주기 끝내기' : '보여 주기 끝내기 (⌘⇧P)'}>{phone ? '끝내기' : '보여 주기 끝내기'}</button></>
@@ -2859,14 +2886,17 @@ function Chat({ backTo, bot, go, oref, onOref, sessions, cur, items, loaded, pha
        */}
       <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { void upload(Array.from(e.target.files ?? [])); e.target.value = '' }} />
       {phone ? <div className="cchips">{modeBtn}{modelBtn}{effortBtn}</div> : null}
-      <div inert={filling} className={`composer glassb ${text.includes('\n') || text.length > (phone ? 24 : 40) ? 'multi' : ''} ${phone ? 'ph' : ''}`}
-        onPaste={(e) => { const fromItems = Array.from(e.clipboardData.items).filter((i) => i.type.startsWith('image/')).map((i) => i.getAsFile()).filter((f): f is File => !!f); const imgs = fromItems.length ? fromItems : Array.from(e.clipboardData.files ?? []).filter((f) => f.type.startsWith('image/'));   /* N-4 · 폰 클립보드는 files 로 온다 */ if (imgs.length) { e.preventDefault(); const d = new Date(); void upload(imgs.map((f, i) => new File([f], `스크린샷_${d.getHours()}${String(d.getMinutes()).padStart(2, '0')}${i ? `-${i + 1}` : ''}.${(f.type.split('/')[1] ?? 'png').replace('jpeg', 'jpg')}`, { type: f.type }))) } }}>
+      <div inert={filling} className={`composer glassb ${text.includes('\n') || text.length > (phone ? 24 : 40) ? 'multi' : ''} ${phone ? 'ph' : ''} ${drop ? 'dropping' : ''}`}
+        onPaste={(e) => { const fromItems = Array.from(e.clipboardData.items).filter((i) => i.type.startsWith('image/')).map((i) => i.getAsFile()).filter((f): f is File => !!f); const imgs = fromItems.length ? fromItems : Array.from(e.clipboardData.files ?? []).filter((f) => f.type.startsWith('image/'));   /* N-4 · 폰 클립보드는 files 로 온다 */ if (imgs.length) { e.preventDefault(); void upload(imgs.map((f) => { const n = pasteName(f.name, f.type); return n === f.name ? f : new File([f], n, { type: f.type }) })) } }}>
         {popEl}
         {/* 폴더 개요 한 장의 [이 부분 묻기] — 붙은 덩이. 보내면 이 덩이의 줄이 내 말 아래 인용으로 간다(`core/overviewPage.withAskRef`) */}
         {oref ? <div className="oref" role="status"><Icon n="chev" size={9} /><b>{oref.title}</b><span>{oref.lines[0] ?? '비어 있는 덩이'}</span><button className="x" aria-label="붙인 덩이 떼기" title="떼기" onClick={() => onOref(null)}><Icon n="x" size={11} /></button></div> : null}
         {citeOn && !todoBusy && !filling ? <CiteChip at={citeAt} hold={hold} onUnhold={() => setHold(null)} /> : null}
         {todoBusy || filling ? <div className="tload" role="status"><span className="tck">☐</span><b>{todoBusy || cur?.name}</b><span>✨ 프롬프트 만드는 중…</span></div> : null}
-        {phone && attach.length ? <div className="achips">{attach.map((a) => <span key={a.rel} className={`achip ${a.uploading ? 'up' : ''}`} title={a.abs || a.name}>{a.thumb ? <img src={a.thumb} alt="" /> : <span className="ai"><Icon n={a.dir ? 'folder' : 'doc'} size={14} /></span>}{a.uploading ? <span className="ring"><Ring pct={a.pct ?? 0} size={16} stroke={2} /></span> : null}<span className="nm">{attName(a)}</span><button className="x" onClick={() => { if (a.thumb) URL.revokeObjectURL(a.thumb); setAttach((l) => l.filter((x) => x.rel !== a.rel)) }} title="빼기"><Icon n="x" size={11} /></button></span>)}</div> : null}
+        {/* AP2 · 붙인 그림은 위에 썸네일로, 글 속에는 같은 번호의 칩으로(2027-01-01 Dave · Orca 입력칸 참고). 끄는 동안에는 놓을 칸이 점선으로 선다 */}
+        {!phone && (drop || nos.size) ? <div className="athumbs">{attach.filter((a) => nos.has(a.rel)).map((a) => { const c = chipsByName[attName(a)]; return <span key={a.thumb ?? a.rel} className={`ath ${a.uploading ? 'up' : ''}`}><button className="pv" ref={c?.preview && !a.uploading ? hoverRef(c.preview) : undefined} onClick={() => { if (!a.uploading) onFile(a.rel) }} aria-label={`이미지 #${nos.get(a.rel)} 열기 — ${attName(a)}`}>{c?.thumb ? <img src={c.thumb} alt="" draggable={false} /> : <Icon n="pic" size={18} />}{a.uploading ? <span className="ring"><Ring pct={a.pct ?? 0} size={20} stroke={2} /></span> : null}<span className="no">#{nos.get(a.rel)}</span></button><button className="x" onMouseDown={(e) => e.preventDefault()} onClick={() => dropAtt(a)} title="빼기" aria-label={`이미지 #${nos.get(a.rel)} 빼기`}><Icon n="x" size={10} /></button></span> })}
+          {drop ? <div className="adrop" role="status"><span className="tile"><Icon n="pic" size={20} /></span><span className="tx"><b>{drop === 'files' && dropN > 1 ? `파일 ${dropN}개를 글 속 원하는 자리에 놓으세요` : '글 속 원하는 자리에 놓으세요'}</b>{drop === 'files' ? <small>볼트 밖의 파일은 <span className="mono">첨부/</span> 에 복사해요</small> : null}</span></div> : null}</div> : null}
+        {phone && attach.length ? <div className="achips">{attach.map((a) => <span key={a.rel} className={`achip ${a.uploading ? 'up' : ''}`} title={a.abs || a.name}>{a.thumb ? <img src={a.thumb} alt="" /> : <span className="ai"><Icon n={a.dir ? 'folder' : 'doc'} size={14} /></span>}{a.uploading ? <span className="ring"><Ring pct={a.pct ?? 0} size={16} stroke={2} /></span> : null}{nos.has(a.rel) ? <span className="no">#{nos.get(a.rel)}</span> : null}<span className="nm">{attName(a)}</span><button className="x" onClick={() => dropAtt(a)} title="빼기"><Icon n="x" size={11} /></button></span>)}</div> : null}
         {/* Q-1 (2026-09-19 Dave: «+ 하나만 있는 UX가 더 좋아 · 2스텝 안에 카메라/이미지첨부») — 📷 단추는 뺐다. 카메라·사진은 + 메뉴 첫 두 줄 */}
         {phone ? <div className="cleft">{plusBtn}</div> : null}
         <div className={phone ? 'ctext' : 'crow'}>
@@ -3028,12 +3058,12 @@ function Live({ cur, state, color, onOpenBg, onBgDown, onStop, hint, bgN = 0, on
  * 손댄 파일(답 아래) · 첨부(입력창 위) · 내 말풍선 아래가 **같은 칩**이다 — 세 자리가 다르게 생기면 «같은 파일인가» 를
  * 사람이 대조해야 한다. 조각 나누기는 core/chipName 이 한다(유닛테스트).
  */
-function FileChip({ abs, dir, botAbs, botId, rel, onClick, tail, busy }: { abs: string; dir?: boolean; botAbs: string; botId?: string; rel?: string; onClick?: () => void; tail?: ReactNode; busy?: boolean }) {
+function FileChip({ abs, dir, label, botAbs, botId, rel, onClick, tail, busy }: { abs: string; /** AP2 · 이름 대신 «이미지 #1» — 아래 미리보기의 번호와 같다 */ label?: string; dir?: boolean; botAbs: string; botId?: string; rel?: string; onClick?: () => void; tail?: ReactNode; busy?: boolean }) {
   const p = chipParts(abs, botAbs, !!dir)
   const r = rel ?? (abs.startsWith(botAbs + '/') ? abs.slice(botAbs.length + 1) : undefined)
   const present = usePresent()   // 보여 주는 동안은 이름만 — 폴더 경로 · 전체 경로 말풍선 · 미리 보기를 띄우지 않는다
   return <button type="button" className={`chip fchip ${dir ? 'dir' : ''} ${busy ? 'busy' : ''}`} data-tip={busy || present ? undefined : abs} onClick={onClick} ref={!dir && !busy && !present && r && botId ? hoverRef({ kind: 'file', botId, rel: r }) : undefined}>
-    {busy ? <span className="spin" /> : <Icon n={dir ? 'folder' : 'doc'} size={11} color="var(--t3)" />}<span className="nm">{p.name}</span>{p.folder && !present ? <span className="fb">{p.folder}</span> : null}{tail}
+    {busy ? <span className="spin" /> : <Icon n={dir ? 'folder' : 'doc'} size={11} color="var(--t3)" />}<span className="nm">{label ?? p.name}</span>{p.folder && !present && !label ? <span className="fb">{p.folder}</span> : null}{tail}
   </button>
 }
 /**
@@ -3105,7 +3135,7 @@ function Item({ it, bot, items, onFile, onReveal, onDrill, state, say, isLastAss
           const f = files.find((x) => x.name === h.name)!
           inline.add(f.abs)
           if (isPic(f) && trail(k)) { acc += body.slice(last, h.index); last = h.end; continue }
-          chips.push(<FileChip abs={f.abs} dir={f.dir} botAbs={bot.abs} botId={bot.id} onClick={() => openRef(f)} />)
+          chips.push(<FileChip abs={f.abs} dir={f.dir} label={f.no ? `이미지 #${f.no}` : undefined} botAbs={bot.abs} botId={bot.id} onClick={() => openRef(f)} />)
           acc += body.slice(last, h.index) + chipMark(chips.length - 1); last = h.end
         }
         mdText = acc + body.slice(last)

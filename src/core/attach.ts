@@ -12,18 +12,19 @@
  * ⚠ 봇에게 가는 문장 자체는 바꾸지 않는다(그건 프롬프트 계약이다). 나누는 건 화면뿐.
  */
 export const ATTACH_HEAD = '첨부 파일 (읽어서 참고해):'
-export interface AttachRef { abs: string; dir: boolean; name: string }
+export interface AttachRef { abs: string; dir: boolean; /** 글 속 `@이름` 의 이름 */ name: string; /** 그림 번호 — 입력칸에서 보이던 «이미지 #1» */ no?: number }
 export function splitAttach(text: string): { body: string; files: AttachRef[] } {
   const i = text.lastIndexOf(`\n\n${ATTACH_HEAD}\n`)
   if (i < 0) return { body: text, files: [] }
   const body = text.slice(0, i)
   const files: AttachRef[] = []
   for (const line of text.slice(i + ATTACH_HEAD.length + 3).split('\n')) {
-    const m = /^- (.+?)(\/ \(폴더 — 안의 파일들\))?$/.exec(line.trim())
+    // AP2 · 꼬리표 — 폴더 · 그림 번호 · 글 속 이름표(파일 이름과 다를 때). 지난 대화의 꼬리표 없는 줄도 그대로 읽는다
+    const m = /^- (.+?)(?:(\/)? \(((?:폴더 — 안의 파일들|이미지 #\d+|글 속 @)(?:.*))\))?$/.exec(line.trim())
     if (!m) continue
-    const dir = !!m[2]
-    const abs = m[1]
-    files.push({ abs, dir, name: abs.split('/').filter(Boolean).pop() ?? abs })
+    const note = m[3] ?? '', dir = note.startsWith('폴더 — 안의 파일들')
+    const abs = m[1], no = /(?:^| · )이미지 #(\d+)/.exec(note)?.[1], label = /(?:^| · )글 속 @(.+)$/.exec(note)?.[1]
+    files.push({ abs, dir, name: label ?? abs.split('/').filter(Boolean).pop() ?? abs, ...(no ? { no: Number(no) } : {}) })
   }
   return { body, files }
 }

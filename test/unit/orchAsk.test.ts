@@ -48,7 +48,7 @@ describe('orch_ask (BH)', () => {
 
   it('🔴 CS · 사람이 시킨 턴이면 그 세션에서 사람이 친 말을 호스트가 붙이고, 그 요청 턴에서만 폴더 일을 연다', async () => {
     recs.s_human = { id: 's_human', botId: 'b_cfo', turnFrom: 'human' }
-    const t = new Date(2026, 9, 22, 14, 6).getTime()
+    const t = new Date(new Date().getFullYear(), 9, 22, 14, 6).getTime()   // 올해면 연도를 안 적는다 — 2026 으로 박아 두니 해가 바뀌자 빨개졌다(2027-01-01)
     items.s_human = [{ kind: 'user', text: '일단 만들어.', t, from: { device: 'Mac', main: true, tier: 'desktop' } }, { kind: 'assistant', text: '오케스트레이터에게 부탁할게요', t: t + 1 }]
     const r = await call('b_cfo', 's_human', 'orch_ask', { text: 'Dave 가 «만들어» 라고 했다 — 2. Area/마케터 폴더' })
     expect(r.isError).toBe(false); expect(r.text).toMatch(/직접 한 말을 함께 붙였어요/)

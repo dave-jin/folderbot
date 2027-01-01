@@ -2,6 +2,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, type ReactNode } fr
 import { createRoot, type Root } from 'react-dom/client'
 import { findChips } from '../core/chipFind'
 import { moveChip } from '../core/chipMove'
+import { putChips, type Span } from '../core/attachPlace'
 import { CLIP_MIME, decodeClip, encodeClip, planPaste, type ClipChip } from '../core/chipClip'
 import { hide as hidePreview, hoverable, type Target } from './previews'
 
@@ -22,10 +23,17 @@ import { hide as hidePreview, hoverable, type Target } from './previews'
  *  - `preview` 가 있으면 칩에 마우스를 올렸을 때 답 속 파일 칩과 **같은 카드**(`previews.hoverable`)가 뜬다. 종전에는 브라우저 말풍선(경로 글자)뿐이었다.
  *  - `thumb` 는 칩 머리의 작은 그림 — 그림 첨부는 아이콘 대신 그 그림이 선다.
  */
-export interface ChipInfo { abs: string; dir?: boolean; folder?: string; busy?: boolean; icon: ReactNode; preview?: Target; thumb?: string }
+export interface ChipInfo { /** AP2 · 이름 대신 보일 말 — 그림은 «이미지 #1» */ label?: string; abs: string; dir?: boolean; folder?: string; busy?: boolean; icon: ReactNode; preview?: Target; thumb?: string }
 /** DX · 끌고 있는 칩 — 다른 데서 온 끌기(파일·트리)와 가른다 */
 const CHIP_MIME = 'application/x-fb-chip'
-export interface InlineInputHandle { focus: () => void; setSelection: (pos: number) => void; el: () => HTMLDivElement | null }
+export interface InlineInputHandle {
+  focus: () => void; setSelection: (pos: number) => void; el: () => HTMLDivElement | null
+  /** AP2 · 칩을 글 속에 세운다. 자리를 안 주면 커서(고른 글이 있으면 그 글을 갈아 끼움), 커서를 둔 적이 없으면 글 끝 */
+  insert: (names: string[], at?: Span | null, focus?: boolean) => void
+  /** AP2 · 바깥 파일을 끄는 동안 — 놓일 자리에 커서를 세우고 그 자리를 돌려준다. 칸 밖이면 가까운 줄로 당긴다 */
+  aim: (x: number, y: number) => Span | null
+  unaim: () => void
+}
 interface Props {
   value: string
   chips: Record<string, ChipInfo>
@@ -157,6 +165,19 @@ function revealCaret(el: HTMLElement): void {
   else if (rect.top < box.top + pad) el.scrollTop -= box.top + pad - rect.top
 }
 
+/** AP2 · 접힌 범위의 화면 자리 — 빈 칸 · 줄 머리 · 칩 옆처럼 크롬이 자리를 안 주는 곳은 옆 글자나 칩에서 얻는다 */
+function caretRect(el: HTMLElement, r: Range): { x: number; top: number; h: number } {
+  const own = Array.from(r.getClientRects()).find((q) => q.height > 0); if (own) return { x: own.left, top: own.top, h: own.height }
+  const n = r.startContainer, off = r.startOffset, kid = (i: number) => el.childNodes[i] as ChildNode | undefined
+  const side = (c: Node | undefined, end: boolean) => {
+    if (!c) return null
+    const q = document.createRange(); q.selectNodeContents(c); const l = (c instanceof HTMLElement ? [c.getBoundingClientRect()] : Array.from(q.getClientRects())).filter((v) => v.height > 0), b = end ? l[l.length - 1] : l[0]
+    return b ? { x: end ? b.right : b.left, top: b.top, h: b.height } : null
+  }
+  const hit = n === el ? side(kid(off), false) ?? side(kid(off - 1), true) : side(n, off > 0); if (hit) return hit
+  const b = el.getBoundingClientRect(), cs = getComputedStyle(el); return { x: b.left + parseFloat(cs.paddingLeft), top: b.top + parseFloat(cs.paddingTop), h: parseFloat(cs.lineHeight) || 20 }
+}
+
 /** 글 → 자식 목록(구조 비교용). `@이름` 이 칩 목록에 있으면 칩, 아니면 글자 그대로 */
 function tokens(value: string, chips: Record<string, ChipInfo>): { t: 'text' | 'chip'; s: string }[] {
   const out: { t: 'text' | 'chip'; s: string }[] = []
@@ -220,16 +241,47 @@ export const InlineInput = forwardRef<InlineInputHandle, Props>(function InlineI
 
   useImperativeHandle(ref, () => ({
     focus: () => el.current?.focus({ preventScroll: true }),   // P-4 · Safari 가 포커스 때 문서를 밀지 않게
-    setSelection: (pos) => { const e = el.current; if (!e) return; e.focus({ preventScroll: true }); placeCaret(e, pos); revealCaret(e) },
-    el: () => el.current
+    setSelection: (pos) => { const e = el.current; if (!e) return; e.focus({ preventScroll: true }); placeCaret(e, pos); revealCaret(e); last.current = { s: pos, e: pos } },
+    el: () => el.current,
+    insert: (names, at, focus = true) => {
+      const e = el.current; if (!e || !names.length) return
+      // 지금 글 = 화면에 있는 글. 같은 틱에 두 번 부르면(연달아 붙이기) 아직 안 그려진 앞의 것 위에 얹는다
+      const live = selSpan() ?? (document.activeElement === e ? ((p) => ({ s: p, e: p }))(caretOf(e)) : null)
+      const now = pendingVal.current ?? (latest.current.value === lastEmitted.current ? serialize(e) : latest.current.value)
+      const spot = at ?? (pendingVal.current !== null && wantCaret.current !== null ? { s: wantCaret.current, e: wantCaret.current } : live ?? last.current ?? { s: now.length, e: now.length })
+      const r = putChips(now, names, spot)
+      composing.current = false   // 조합이 덜 끝난 채 칩이 들어오면 조합 끝의 되읽기가 칩을 지운다
+      pendingVal.current = r.text; wantCaret.current = r.caret; last.current = { s: r.caret, e: r.caret }; reveal.current = true
+      if (focus) e.focus({ preventScroll: true })
+      latest.current.onChange(r.text, r.caret)
+    },
+    aim: (x, y) => {
+      const e = el.current; if (!e) return null
+      const b = e.getBoundingClientRect(), at = posAtPoint(Math.min(Math.max(x, b.left + 1), b.right - 1), Math.min(Math.max(y, b.top + 3), b.bottom - 3)); if (!at) return null
+      showDrop(at.range); return { s: at.pos, e: at.pos }
+    },
+    unaim: () => hideDrop()
   }), [])
+  /** AP2 · 마지막으로 커서가 있던 자리 — 파일 고르기 창이나 썸네일을 누르느라 칸을 떠나도 그 자리에 붙는다. 글이 바깥에서 바뀌면 잊는다 */
+  const last = useRef<Span | null>(null)
+  const pendingVal = useRef<string | null>(null)
+  const reveal = useRef(false)
+  const bar = useRef<HTMLDivElement | null>(null)
+  /** 놓일 자리의 커서 — 글(contenteditable) 안에 넣으면 글이 되므로 화면 맨 위에 따로 세운다 */
+  const showDrop = (r: Range) => {
+    const e = el.current; if (!e) return
+    if (!bar.current) { bar.current = document.createElement('div'); bar.current.className = 'dropcaret'; bar.current.setAttribute('aria-hidden', 'true'); document.body.appendChild(bar.current) }
+    const q = caretRect(e, r), st = bar.current.style; st.display = 'block'; st.left = `${Math.round(q.x) - 1}px`; st.top = `${q.top}px`; st.height = `${q.h}px`
+  }
+  const hideDrop = () => { if (bar.current) bar.current.style.display = 'none' }
+  useEffect(() => () => { bar.current?.remove(); bar.current = null }, [])
 
   /** 글 → DOM. 구조가 이미 같으면 손대지 않는다(캐럿·IME 보호) */
   const render = () => {
     const e = el.current; if (!e || composing.current) return
     const want = tokens(latest.current.value, latest.current.chips)
     const domChips = Array.from(e.querySelectorAll<HTMLElement>('[data-chip]'))
-    const chipsChanged = domChips.some((c) => { const info = latest.current.chips[c.dataset.chip ?? '']; return !info || c.dataset.busy !== (info.busy ? '1' : '') || (c.dataset.th ?? '') !== (info.thumb ?? '') })
+    const chipsChanged = domChips.some((c) => { const info = latest.current.chips[c.dataset.chip ?? '']; return !info || c.dataset.busy !== (info.busy ? '1' : '') || (c.dataset.th ?? '') !== (info.thumb ?? '') || (c.dataset.lb ?? '') !== (info.label ?? '') })
     // TP-1 · 내가 보낸 값이 그대로 돌아왔고 칩도 그대로면 끝 — 자리표도 떼지 않는다(지우기 다음 넣기 사이에 옆 노드가 바뀌면 키보드가 낡은 자리에 쓴다).
     //   끝이 줄바꿈인데 자리표가 없을 때만 붙인다(그래야 빈 끝 줄이 보인다) — 붙이기는 커서 옆 노드를 바꾸지 않는다
     if (!chipsChanged && latest.current.value === lastEmitted.current && domChips.length === want.filter((t) => t.t === 'chip').length) {
@@ -238,7 +290,8 @@ export const InlineInput = forwardRef<InlineInputHandle, Props>(function InlineI
       return
     }
     if (!chipsChanged && same(structure(e), want)) { e.dataset.value = latest.current.value; ensureTail(e); return }
-    const want2 = wantCaret.current; wantCaret.current = null
+    const want2 = wantCaret.current; wantCaret.current = null; pendingVal.current = null
+    if (want2 === null && latest.current.value !== lastEmitted.current && latest.current.value !== e.dataset.value) last.current = null
     const pos = want2 ?? (document.activeElement === e ? caretOf(e) : -1)
     // 마우스가 올라간 칩을 갈아끼우면 그 칩의 미리보기 카드가 주인을 잃고 남는다 — 먼저 닫는다
     if (Array.from(e.querySelectorAll('[data-chip]')).some((c) => c.matches(':hover'))) hidePreview()
@@ -249,7 +302,7 @@ export const InlineInput = forwardRef<InlineInputHandle, Props>(function InlineI
       const info = latest.current.chips[t.s]
       const span = document.createElement('span')
       span.className = `ichip ${info.dir ? 'dir' : ''} ${info.busy ? 'busy' : ''}`
-      span.contentEditable = 'false'; span.dataset.chip = t.s; span.dataset.busy = info.busy ? '1' : ''; span.dataset.th = info.thumb ?? ''
+      span.contentEditable = 'false'; span.dataset.chip = t.s; span.dataset.busy = info.busy ? '1' : ''; span.dataset.th = info.thumb ?? ''; span.dataset.lb = info.label ?? ''
       // 미리보기 카드가 있으면 브라우저 말풍선(경로)은 뺀다 — 둘이 겹쳐 떴다
       if (info.preview) hoverable(span, info.preview); else span.title = info.abs
       span.onclick = () => latest.current.onChipClick?.(t.s)
@@ -262,9 +315,9 @@ export const InlineInput = forwardRef<InlineInputHandle, Props>(function InlineI
         ev.dataTransfer.effectAllowed = 'move'
         span.classList.add('dragging')
       }
-      span.ondragend = () => { span.classList.remove('dragging'); e.classList.remove('chipdrop') }
+      span.ondragend = () => { span.classList.remove('dragging'); e.classList.remove('chipdrop'); hideDrop() }
       const root = createRoot(span); roots.current.set(span, root)
-      root.render(<>{info.busy && !info.thumb ? <span className="spin" /> : info.thumb ? <img className="ith" src={info.thumb} alt="" draggable={false} /> : info.icon}<span className="nm">{t.s}{info.dir ? '/' : ''}</span>{info.folder ? <span className="fb">{info.folder}</span> : null}{info.busy && info.thumb ? <span className="spin" /> : null}</>)
+      root.render(<>{info.busy && !info.thumb ? <span className="spin" /> : info.thumb ? <img className="ith" src={info.thumb} alt="" draggable={false} /> : info.icon}<span className="nm">{info.label ?? t.s}{info.dir ? '/' : ''}</span>{info.folder ? <span className="fb">{info.folder}</span> : null}{info.busy && info.thumb ? <span className="spin" /> : null}</>)
       e.appendChild(span)
     }
     // 끝이 줄바꿈이거나 칩이면 크롬이 빈 줄·뒤 자리를 안 그린다 — 자리표 <br>
@@ -272,6 +325,7 @@ export const InlineInput = forwardRef<InlineInputHandle, Props>(function InlineI
     if (!lastKid || (lastKid.nodeType === Node.TEXT_NODE && (lastKid.textContent ?? '').endsWith('\n'))) e.appendChild(document.createElement('br'))
     e.dataset.value = latest.current.value
     if (pos >= 0) placeCaret(e, Math.min(pos, latest.current.value.length))
+    if (reveal.current) { reveal.current = false; revealCaret(e) }
   }
   useEffect(render, [value, chips])
   /*
@@ -335,7 +389,7 @@ export const InlineInput = forwardRef<InlineInputHandle, Props>(function InlineI
     wantCaret.current = at.s
     latest.current.onChange(v.slice(0, at.s) + v.slice(at.e), at.s)
   }
-  const emit = () => { const e = el.current; if (!e) return; const t = serialize(e); e.dataset.value = t; lastEmitted.current = t; latest.current.onChange(t, caretOf(e)) }
+  const emit = () => { const e = el.current; if (!e) return; const t = serialize(e); e.dataset.value = t; lastEmitted.current = t; const c = caretOf(e); last.current = { s: c, e: c }; latest.current.onChange(t, c) }
   const insertText = (s: string) => {
     const e = el.current; if (!e) return
     const sel = window.getSelection(); if (!sel || !sel.rangeCount || !e.contains(sel.getRangeAt(0).startContainer)) { e.focus(); placeCaret(e, serialize(e).length) }
@@ -365,15 +419,15 @@ export const InlineInput = forwardRef<InlineInputHandle, Props>(function InlineI
       if (!ev.dataTransfer.types.includes(CHIP_MIME)) return
       ev.preventDefault(); ev.stopPropagation(); ev.dataTransfer.dropEffect = 'move'
       const at = posAtPoint(ev.clientX, ev.clientY); const e = el.current
-      // 놓일 자리에 캐럿을 보여 준다 — 손을 놓기 전에 어디로 갈지 안다
-      if (at && e) { e.classList.add('chipdrop'); const sel = window.getSelection(); sel?.removeAllRanges(); sel?.addRange(at.range) }
+      // 놓일 자리에 커서를 보여 준다 — 손을 놓기 전에 어디로 갈지 안다(바깥 파일을 끌 때와 같은 커서 · AP2)
+      if (at && e) { e.classList.add('chipdrop'); showDrop(at.range) }
     }}
-    onDragLeave={(ev) => { if (ev.currentTarget.contains(ev.relatedTarget as Node | null)) return; el.current?.classList.remove('chipdrop') }}
+    onDragLeave={(ev) => { if (ev.currentTarget.contains(ev.relatedTarget as Node | null)) return; el.current?.classList.remove('chipdrop'); hideDrop() }}
     onDrop={(ev) => {
       const raw = ev.dataTransfer.getData(CHIP_MIME); if (!raw) return
       ev.preventDefault(); ev.stopPropagation()
       const e = el.current; if (!e) return
-      e.classList.remove('chipdrop')
+      e.classList.remove('chipdrop'); hideDrop()
       let d: { name?: string; i?: number } = {}; try { d = JSON.parse(raw) } catch { return }
       const at = posAtPoint(ev.clientX, ev.clientY); if (!at || !d.name) return
       const r = moveChip(latest.current.value, Object.keys(latest.current.chips), d.name, d.i ?? 0, at.pos)
@@ -384,10 +438,10 @@ export const InlineInput = forwardRef<InlineInputHandle, Props>(function InlineI
     }}
     onCompositionStart={() => { composing.current = true }}
     onCompositionEnd={() => { composing.current = false; emit(); if (nlAfterCompose.current) { nlAfterCompose.current = false; insertText('\n') } requestAnimationFrame(render) }}
-    onKeyUp={() => { const e = el.current; if (e) latest.current.onCaret(caretOf(e)) }}
-    onClick={() => { const e = el.current; if (e) latest.current.onCaret(caretOf(e)) }}
+    onKeyUp={() => { const e = el.current; if (e) { const c = caretOf(e); last.current = selSpan() ?? { s: c, e: c }; latest.current.onCaret(c) } }}
+    onClick={() => { const e = el.current; if (e) { const c = caretOf(e); last.current = selSpan() ?? { s: c, e: c }; latest.current.onCaret(c) } }}
     onFocus={onFocus}
-    onBlur={onBlur}
+    onBlur={() => { hideDrop(); onBlur?.() }}
     onKeyDown={(e) => {
       onKeyDown?.(e)
       // 조합 중의 ⇧⏎ — IME 가 키를 먹고 조합만 확정한다. 줄은 compositionend 에서 우리가 넣는다(브라우저 기본 삽입은 막는다 — 두 번 들어간다)
