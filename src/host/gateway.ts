@@ -672,7 +672,7 @@ export class Gateway {
           case 'add': {
             const at = typeof b.at === 'number' ? b.at : NaN, day = b.day === null ? null : DUE_RE.test(s('day')) ? s('day') : undefined
             const r = D.add(s('text'), s('to') || undefined, s('qid').slice(0, 64), { day, ...(Number.isInteger(at) && at >= 0 && at < 1440 ? { at } : {}), someday: b.someday === true })
-            note = v || b.list === true ? `${r.folder} · ${r.sched ? (r.sched === today ? '오늘' : dueText(r.sched)) : b.someday === true ? '언젠가' : '날짜 없이'} 적었어요` : r.sched === today || !r.sched ? '' : `${dueText(r.sched)} 할 일로 적었어요`; break
+            note = v || b.list === true ? `${r.folder} · ${r.sched ? (r.sched === today ? '오늘' : dueText(r.sched)) : b.someday === true ? '언젠가' : '날짜 없이'} 적었어요` : r.sched === today || !r.sched ? '' : `${dueText(r.sched)} 할 일로 적었어요`; key = `${r.botId}|${r.title}`; break
           }
           // EV · 시간표의 빈 곳이나 ＋ 에서 창으로 만든 할 일. key 는 되돌릴 때(지우기) 쓸 줄이다
           case 'new': {

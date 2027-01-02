@@ -192,6 +192,8 @@ export class DayService {
    * `def` 는 글에 할 날이 없을 때 — «오늘» 화면은 오늘(기본), «할 일» 화면은 보던 목록을 따른다(null 은 날짜 없이).
    */
   add(text: string, toId = INBOX_ID, qid = '', def: { day?: string | null; at?: number; someday?: boolean } = {}): { sched?: string; folder: string; title: string; botId: string } {
+    // OT · 첫 줄이 이름이고 나머지 줄은 내용이다
+    const cut = text.trim().search(/\r?\n/), body = cut < 0 ? '' : text.trim().slice(cut).trim(); if (cut > 0) text = text.trim().slice(0, cut)
     const now = new Date(this.d.now?.() ?? Date.now()), today = ymd(now), r = readTask(text, now)
     const tagged = r.tag ? findFolders(this.d.bots(), r.tag, 1)[0] : undefined; if (r.tag && !tagged) r.text = `${r.text} #${r.tag}`
     const p = this.place(tagged?.id ?? toId) ?? this.place(INBOX_ID); if (!p) throw new DayError(404, '적을 곳을 찾지 못했어요')
@@ -206,7 +208,9 @@ export class DayService {
     if (r.min) desc = setMin(desc, r.min)
     if (!existsSync(p.abs)) ensureDir(p.abs)
     this.d.noteTitle(this.botOf(p), t)
-    this.sent(p, todoAdd(p.abs, t, desc, 'me', '', { ...(sched ? { sched } : {}), ...(sched && at !== undefined ? { at: toHhmm(at), id: newTodoId() } : {}), ...(r.due ? { due: r.due } : {}), ...(someday ? { someday } : {}), ...(g.tags.length ? { tags: g.tags } : {}), ...(r.rep && sched ? { rep: formatRule(anchor(parseRule(r.rep)!, sched)) } : {}) }))
+    const id = body || (sched && at !== undefined) ? newTodoId() : undefined
+    const items = todoAdd(p.abs, t, desc, 'me', '', { ...(sched ? { sched } : {}), ...(sched && at !== undefined ? { at: toHhmm(at) } : {}), ...(id ? { id } : {}), ...(r.due ? { due: r.due } : {}), ...(someday ? { someday } : {}), ...(g.tags.length ? { tags: g.tags } : {}), ...(r.rep && sched ? { rep: formatRule(anchor(parseRule(r.rep)!, sched)) } : {}) }); this.sent(p, items)
+    if (body) { const row = items.find((i) => i.id === id); if (row) this.save(p.id, row.line, row.title, { body }) }
     if (qid) this.seen = [...this.seen, qid].slice(-200)
     this.sync.kick()
     return out

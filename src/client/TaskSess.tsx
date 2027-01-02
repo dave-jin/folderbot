@@ -7,6 +7,7 @@ import { Float, anchorOf, type Anchor } from './Float'
 import { askConfirm, type Say } from './Sheets'
 import { errText } from './errText'
 import { FolderPop, keyOf, lineOf } from './dayParts'
+import { stateLine } from './Work'
 import { INBOX_ID } from '../core/day'
 import { plainTitle } from '../core/docTodo'
 import { STATE_LABEL, live, nowLine, stateOf, taskSessions, type TaskState } from '../core/taskSess'
@@ -88,9 +89,9 @@ export function SessRow({ x, bot, on, phone, task, pick }: { x: SessionInfo; bot
 }
 export function Dot({ k, title }: { k: TaskState; title?: string }) { return <i className={`sdot k-${k}`} role={title ? 'img' : undefined} aria-label={title} title={title} aria-hidden={title ? undefined : true} /> }
 /** 상태와 지금 하는 일 한 줄 — 할 일 아래에 붙는다. 누르면 그 대화로 */
-export function SessLine({ x, n = 1 }: { x: SessionInfo; /** 이 할 일의 세션 수 */ n?: number }) {
-  const g = useGive(), k = stateOf(x), t = nowLine(x) || `마지막 ${fmtTime(x.lastActivity)}`
-  return <button className={`sl k-${k}`} data-sid={x.id} data-state={k} title={`${t} — 세션 보기`} onClick={(e) => { e.stopPropagation(); g?.see(x) }} onDoubleClick={(e) => e.stopPropagation()}><Dot k={k} /><b>{STATE_LABEL[k]}</b><span className="el">{t}</span>{n > 1 ? <span className="c">세션 {n}</span> : null}</button>
+export function SessLine({ x }: { x: SessionInfo }) {
+  const g = useGive(), k = stateOf(x), t = stateLine(x)
+  return <button className={`sl k-${k}`} data-sid={x.id} data-state={k} title={`${t} — 세션 보기`} onClick={(e) => { e.stopPropagation(); g?.see(x) }} onDoubleClick={(e) => e.stopPropagation()}><span className="el">{t}</span></button>
 }
 /** 시간표 칸 · 폴더의 할 일 줄에는 점 하나 */
 export function TaskDot({ t }: { t: Pick<T, 'id'> }) { const x = useSessOf(t)[0]; if (!x) return null; const k = stateOf(x); return k === 'idle' ? null : <Dot k={k} title={`세션 ${STATE_LABEL[k]}`} /> }

@@ -212,7 +212,7 @@ export function HabitBoard({ w, phone, go, say, openFile }: { w: number; phone?:
 
 // ───────── 오늘 화면 ─────────
 const right = (h: HabitView): string => (h.per !== 'day' ? `${h.per === 'week' ? '주' : '달'} ${h.value}/${amount(h, h.goal)}` : h.goal > 1 || h.unit === 'min' ? (h.value && !h.done ? `${h.value}/${amount(h, h.goal)}` : amount(h, h.goal)) : '')
-export function TodayHabits({ a, phone, say, go, open }: { a: Acts; phone?: boolean; say: Say; go: Go; open: () => void }) {
+export function TodayHabits({ a, phone, say, go, open, chips }: { a: Acts; phone?: boolean; say: Say; go: Go; open: () => void; /** OT · «오늘» 맨 위 — 이름만 한 줄로 늘어놓고 누르면 체크한다 */ chips?: boolean }) {
   const { habits, habitIdle: idle = 0, day } = a.d, free = useFocusIdle() && !phone
   const put = (l: { key: string; n: number; small: boolean }[]) => a.c.act({ act: 'habit-put', days: l.map((x) => ({ ...x, d: day })) }), was = (h: HabitView & { key: string }) => ({ key: h.key, n: h.today, small: h.small })
   const undo = (l: (HabitView & { key: string })[]) => ({ label: '되돌리기', run: async () => { await put(l.map(was)) } })
@@ -222,6 +222,7 @@ export function TodayHabits({ a, phone, say, go, open }: { a: Acts; phone?: bool
   }
   const row = (h: HabitView & { key: string }) => <div key={h.key} className={`hb-tr ${h.done ? 'fin' : ''}`} data-habit={h.key}><Tick h={h} on={h.done} small={h.small && h.value < h.goal} size={phone ? 16 : 12} tap={() => void tap(h)} /><button className="nm el" onClick={() => void tap(h)}>{h.name}</button>
     {free && h.unit === 'min' && !h.done ? <button className="btn sm" onClick={() => void startHabit(h.key, (id) => goOf(go, id), say)}><Icon n="play" size={12} />집중</button> : null}<span className="rt num">{right(h)}</span></div>
+  if (chips) return habits.length ? <div className="hb-chs" data-g="t-hab" role="group" aria-label="오늘 습관">{habits.map((h) => <button key={h.key} className={`hb-ch ${h.done ? 'on' : ''}`} data-habit={h.key} aria-pressed={h.done} title={`${h.name} · ${right(h)}`} onClick={() => void tap(h)}><i aria-hidden /><span className="el">{h.name}</span></button>)}</div> : null
   const groups = [...new Set(habits.map((h) => h.group).filter((x): x is string => !!x))]
   return <section className="hb-td" data-g="t-hab">
     <div className="td-sec"><button className="go" onClick={open}><b>습관</b><Icon n="chev" size={phone ? 12 : 10} /></button><span className="sp" />{habits.length || idle ? null : <button className="btn ghost sm" onClick={open}>습관 더하기</button>}</div>

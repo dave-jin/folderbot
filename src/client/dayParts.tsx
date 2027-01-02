@@ -116,7 +116,7 @@ export function FolderPop({ at, onClose, onPick, inbox, cands, head, onStart, ti
     {head && !sheet ? <div className="h">{head}</div> : null}
     <input autoFocus={!sheet} value={q} onChange={(e) => setQ(e.target.value)} placeholder="폴더 찾기" aria-label="폴더 찾기" onKeyDown={(e) => { if (e.key !== 'Enter' || e.nativeEvent.isComposing) return; if (hits[0]) onPick(hits[0].id, hits[0].displayName || hits[0].name); else if (more[0]) onStart?.(more[0].rel, more[0].name) }} />
     {boss ? <button data-give-loose onClick={() => onPick(boss.id, '프로젝트 없음')}><Icon n="chat" size={18} /><span className="el">프로젝트 없이</span></button> : null}
-    {inbox && !q.trim() ? <button onClick={() => onPick(INBOX_ID, '인박스')}><Icon n="inbox" size={13} />인박스</button> : null}
+    {inbox && !q.trim() ? <button data-no-folder onClick={() => onPick(INBOX_ID, '프로젝트 없음')}><Icon n="inbox" size={13} />프로젝트 없음</button> : null}
     {hits.map((b) => <button key={b.id} onClick={() => onPick(b.id, b.displayName || b.name)}><Icon n="folder" size={13} /><span className="el">{b.orchestrator ? '오케스트레이터' : b.displayName || b.name}</span></button>)}
     {more.map((c) => <button key={c.rel} data-rel={c.rel} title={c.rel} onClick={() => onStart?.(c.rel, c.name)}><Icon n="fplus" size={13} /><span className="el">{c.name}</span><span className="k">시작 전</span></button>)}
     {!hits.length && !more.length ? <div className="h">맞는 폴더가 없어요</div> : null}

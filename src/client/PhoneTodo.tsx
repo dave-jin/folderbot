@@ -13,6 +13,7 @@ import { useEvent } from './EventEdit'
 import { TodayHabits } from './Habits'
 import { Proposals } from './Today'
 import { Dot, SessLine, useGive, useSessOf } from './TaskSess'
+import { Face, GroupHd } from './Work'
 import type { Say } from './Sheets'
 import type { Ctx } from './TaskKit'
 import type { RowP } from './Planner'
@@ -32,19 +33,19 @@ import { bucketOf, isLate, whenOf, type PlanGroup, type TaskRow } from '../core/
  * - 셈은 `core/phoneTodo`, 고치는 길은 맥과 같은 `Ctx` 다. 여기는 폰의 모양만 안다.
  * - 쓸기로 되는 것은 상세나 정리 화면의 단추로도 된다.
  */
-const nameOf = (t: Pick<TaskRow, 'botId' | 'folder'>) => (t.botId === INBOX_ID ? '인박스' : t.folder)
+const nameOf = (t: Pick<TaskRow, 'botId' | 'folder'>) => (t.botId === INBOX_ID ? '' : t.folder)
 const md = (k: string) => `${Number(k.slice(5, 7))}/${Number(k.slice(8))}`
 
 // ───────── 줄 ─────────
 /** 제목이 먼저다 — 두 줄까지 폭을 다 쓰고, 날짜 · 폴더 · 시간은 아래 작은 줄로. 태그는 상세에서만 보인다 */
-export function PhoneRow({ x, t, id, folder, choose, chosen, onPick, onEdit }: RowP) {
-  const { d } = x, el = useRef<HTMLDivElement>(null), g = useGive(), ss = useSessOf(t), [cfg] = usePlanSwipe(), [pop, setPop] = useState<Anchor | null>(null)
+export function PhoneRow({ x, t, id, on, folder, choose, chosen, onPick }: RowP) {
+  const { s } = useStore(), { d } = x, el = useRef<HTMLDivElement>(null), g = useGive(), ss = useSessOf(t), [cfg] = usePlanSwipe(), [pop, setPop] = useState<Anchor | null>(null)
   const s0 = ss[0], k = s0 && !t.done ? stateOf(s0) : undefined, live = k && k !== 'idle' && !choose
   const w = t.done ? t.doneAt : whenOf(t), late = isLate(t, d.day), today = t.sched === d.day && !t.done
   const when = today ? (t.at !== undefined ? hm(t.at) : '') : late && t.sched && t.sched < d.day ? `${md(t.sched)}에 하려던 일` : w && (t.done || t.sched) ? `${dayWord(w, d.day)}${!t.done && !late && t.at !== undefined ? ` ${hm(t.at)}` : ''}` : ''
   const small = [
-    when ? <span key="d" className="dy">{when}</span> : null,
-    folder ? <span key="f" className="f el">{nameOf(t)}{t.rel ? ` · ${docName(t.rel)}` : ''}</span> : t.rel ? <span key="f" className="f el">{docName(t.rel)}</span> : null,
+    when && (t.done || late) ? <span key="d" className="dy">{when}</span> : null,
+    folder && (nameOf(t) || t.rel) ? <span key="f" className="f el">{[nameOf(t), t.rel ? docName(t.rel) : ''].filter(Boolean).join(' · ')}</span> : t.rel ? <span key="f" className="f el">{docName(t.rel)}</span> : null,
     hasMin(t.desc) && !t.done ? <span key="m" className="mi">{minText(t.min)}</span> : null,
     t.due && !t.done ? <Due key="u" due={t.due} /> : null,
     t.done ? null : t.rep ? <Rep key="r" rule={t.rep} size={14} /> : null,
@@ -53,12 +54,13 @@ export function PhoneRow({ x, t, id, folder, choose, chosen, onPick, onEdit }: R
     t.flag ? <span key="i" className="mk-i" role="img" aria-label="중요"><Icon n="imp" size={14} /></span> : null,
     t.has && (t.has.text || t.has.links || t.has.files) ? <Marks key="h" t={t} size={14} /> : null
   ].filter(Boolean)
-  const act = (a: SwipeAct) => { if (a === 'today') void x.toDay(t, d.day); else if (a === 'day') setPop(anchorOf(el.current!)); else if (a === 'someday') void (t.someday ? x.toDay(t, null) : x.someday(t)); else if (a === 'done') void x.done(t); else if (a === 'delegate') g?.give(t, el.current); else if (a === 'delete') void x.remove(t) }
-  const row = <div ref={el} className={`pl-row pt-row ${t.done ? 'fin' : ''}`} data-id={id} data-bot={t.botId}>
+  const act = (a: SwipeAct) => { if (a === 'done') buzz(cfg.haptics); if (a === 'today') void x.toDay(t, d.day); else if (a === 'day') setPop(anchorOf(el.current!)); else if (a === 'someday') void (t.someday ? x.toDay(t, null) : x.someday(t)); else if (a === 'done') void x.done(t); else if (a === 'delegate') g?.give(t, el.current); else if (a === 'delete') void x.remove(t) }
+  const row = <div ref={el} className={`pl-row pt-row ${on ? 'on' : ''} ${t.done ? 'fin' : ''}`} data-id={id} data-bot={t.botId}>
     {choose ? <span className="hit"><span className={`rnd ${chosen ? 'on' : ''}`} aria-hidden>{chosen ? <Icon n="check" size={14} /> : null}</span></span>
-      : <label className="hit"><input type="checkbox" className="chk" checked={t.done} onChange={() => { if (!t.done) buzz(cfg.haptics); void x.done(t) }} aria-label={`«${t.title}» 끝냄`} /></label>}
-    <div className="bx"><button className="b" aria-pressed={choose ? !!chosen : undefined} onClick={(e) => (choose ? onPick(e) : onEdit(el.current!))}><span className="n">{plainTitle(t.title)}</span>{small.length ? <span className="m">{small}</span> : null}</button>
-      {live ? <SessLine x={s0} n={ss.length} /> : null}</div>
+      : t.done ? <label className="hit"><input type="checkbox" className="chk" checked onChange={() => void x.done(t)} aria-label={`«${t.title}» 끝냄`} /></label> : <span className="hit" aria-hidden><Face bot={s.bots.find((b) => b.id === t.botId)} state={k} size={24} /></span>}
+    <div className="bx"><button className="b" aria-pressed={choose ? !!chosen : undefined} onClick={onPick}><span className="n">{plainTitle(t.title)}</span>{small.length ? <span className="m">{small}</span> : null}</button>
+      {live ? <SessLine x={s0} /> : null}</div>
+    {choose || t.done || live ? null : <button className={`dt ${late ? 'late' : ''}`} onClick={(e) => setPop(anchorOf(e.currentTarget, { right: true }))} aria-label="날짜 정하기">{today ? when || '오늘' : w && !late ? when : <Icon n="cal" size={18} />}</button>}
   </div>
   if (choose || t.done) return row
   // 오늘 할 일로 고른 것을 또 «오늘로» 보낼 수는 없다 — 그쪽은 비워 둔다
@@ -72,52 +74,48 @@ function Line({ icon, name, n, hot, open, children, onClick }: { icon: Parameter
 }
 
 // ───────── 오늘 ─────────
-/** 하루를 한 줄로 — 누르면 캘린더. 지금 어떤 틈에 있는지는 말로 적는다 */
-function DayStrip({ a, onWhole }: { a: Acts; onWhole: () => void }) {
-  const l = blocksOf(a.d.todos, a.d.cal.events), { from, to } = spanOf(l), g = gapOf(l, a.now), at = (m: number) => `${(Math.min(Math.max(m, from), to) - from) / (to - from) * 100}%`
-  const word = g.k === 'busy' ? `${g.title}, ${clockWord(g.to)}에 끝나요` : g.k === 'free' ? `${clockWord(g.at)} ${g.title} 전까지 ${minText(g.min)} 비어요` : g.any ? '오늘 남은 일정이 없어요' : '오늘은 시간을 정한 일이 없어요'
-  return <button className="pt-day" onClick={onWhole} aria-label={`${word}. 캘린더 보기`}>
-    <span className="ln" aria-hidden><em style={{ width: at(a.now) }} />{l.map((b) => <i key={b.id} className={b.ev ? '' : 'td'} style={{ left: at(b.from), width: `calc(${at(b.to)} - ${at(b.from)})` }} />)}{a.now >= from && a.now <= to ? <u style={{ left: at(a.now) }} /> : null}</span>
-    <span className="hrs" aria-hidden>{Array.from({ length: (to - from) / 180 + 1 }, (_, i) => <span key={i}>{(from + i * 180) / 60}시</span>)}</span>
-    <span className="w">{word}</span>
-  </button>
+/** 하루를 한 마디로 — 지금 어떤 틈에 있는지. 누르면 시간표 */
+export function DayLine({ a, onWhole }: { a: Acts; onWhole: () => void }) {
+  const g = gapOf(blocksOf(a.d.todos, a.d.cal.events), a.now)
+  const word = g.k === 'busy' ? <><b>{g.title}</b> {clockWord(g.to)}에 끝나요</> : g.k === 'free' ? <><b>{clockWord(g.at)} {g.title}</b> 전까지 {minText(g.min)} 비어요</> : g.any ? '오늘 남은 일정이 없어요' : '오늘은 시간을 정한 일이 없어요'
+  return <button className="pt-day" onClick={onWhole} title="시간표 보기"><span className="w el">{word}</span></button>
 }
-export function TodayPhone({ a, x, say, go, row, peek, moved, onEdit, onWhole, onPlan, onNote, onHab, onTidy }: {
+export function TodayPhone({ a, x, say, go, left, fin, row, groups, after, busy, peek, moved, onEdit, onWhole, onPlan, onNote, onHab, onTidy }: {
   a: Acts; x: Ctx; say: Say; go: Go
+  /** 오늘 할 것과 오늘 끝낸 것 — 위 묶음에 선 일은 빠져 있다 */
+  left: TaskRow[]; fin: TaskRow[]
   row: (t: TaskRow) => ReactNode
+  /** 답을 기다려요 · 하는 중 · 확인할 것 */
+  groups: ReactNode; after: ReactNode; busy: boolean
   /** 오늘 노트의 첫 글 */
   peek?: string
   /** 날이 바뀌어 옮겨진 일 알림 */
   moved: ReactNode
-  onEdit: (key: string, el?: HTMLElement | null) => void; onWhole: () => void; onPlan: () => void; onNote: (() => void) | null; onHab: () => void; onTidy: () => void
+  onEdit: (key: string) => void; onWhole: () => void; onPlan: () => void; onNote: () => void; onHab: () => void; onTidy: () => void
 }) {
-  const { s } = useStore(), { d } = x, { cal, habits, proposals } = a.d, [skip, setSkip] = useState(0), [pop, setPop] = useState<Anchor | null>(null), [hab, setHab] = useKept<'0' | '1'>('fb:pt-hab', '0'), [pro, setPro] = useKept<'0' | '1'>('fb:pt-pro', '0'), [fin, setFin] = useState(false)
+  const { d } = x, { cal, habits, proposals } = a.d, [pro, setPro] = useKept<'0' | '1'>('fb:pt-pro', '0'), [done, setDone] = useState(false)
   const login = useLogin(cal, say), ev = useEvent(true), days = cal.events.filter((e) => e.allDay), quiet = cal.state === 'none' || (cal.state === 'ok' && !cal.out && !cal.by && !cal.login?.wait)
-  const mine = a.d.todos.filter((v) => !isLate(v, a.d.day)), left = leftCount(mine), late = d.todos.filter((t) => isLate(t, d.day)).length, full = (t: { botId: string; title: string }) => d.todos.find((v) => keyOf(v) === keyOf(t))
-  const now = s.focus ? null : nowTodo(mine, a.now, skip), rest = Array.from({ length: Math.max(0, left - (now ? 1 : 0)) }, (_, i) => nowTodo(mine, a.now, skip + i + (now ? 1 : 0))!).map(full).filter((t): t is TaskRow => !!t), done = mine.filter((t) => t.done).map(full).filter((t): t is TaskRow => !!t), picks = now || left ? [] : nearPicks(d.todos, d.day)
+  const late = d.todos.filter((t) => isLate(t, d.day)).length, picks = left.length || busy ? [] : nearPicks(d.todos, d.day)
   return <>
     {moved}
-    <DayStrip a={a} onWhole={onWhole} />
+    <TodayHabits a={a} phone say={say} go={go} open={onHab} chips />
+    <DayLine a={a} onWhole={onWhole} />
     {quiet ? null : <CalLine a={a} say={say} login={login} />}<Asks a={a} login={login} />{login.ui}
     {days.length ? <div className="td-days">{days.map((e) => <button key={e.id} className="el" onClick={(v) => ev.show(a, { k: 'ev', e, day: a.d.day }, v.currentTarget)}>{e.title}</button>)}</div> : null}{ev.ui}
-    {now ? <section className="pt-now" data-now="idle" data-id={keyOf(now)}>
-      <button className="t" onClick={(e) => onEdit(keyOf(now), e.currentTarget)}><span className="n">{plainTitle(now.title)}</span><span className="m"><span className="f el">{nameOf(now)}</span>{now.at !== undefined ? <span>{hm(now.at)}</span> : null}<span>{minText(now.min)}</span><Due due={now.due} /></span></button>
-      {now.first ? <p><small>첫 행동</small>{now.first}</p> : null}
-      <div className="a"><button className="btn primary" onClick={() => a.done(now)}>끝냈어요</button><button className="btn" onClick={(e) => { if (left > 1) setSkip((n) => n + 1); else setPop(anchorOf(e.currentTarget)) }}>다음에 하기</button></div>
-    </section> : left ? null : <section className="pt-now none" data-now="empty">
-      <h3>{mine.length ? '오늘 할 일을 다 했어요' : '오늘 할 일을 골라 볼까요?'}</h3>
-      {picks.length ? <p>{mine.length ? '더 하고 싶다면 날짜가 가까운 일부터 골라 보세요.' : '마감과 날짜가 가까운 일부터 골랐어요.'}</p> : null}
-      {picks.map((t) => <div key={keyOf(t)} className="pk" data-id={keyOf(t)}><button className="t" onClick={(e) => onEdit(keyOf(t), e.currentTarget)}><span className="n">{plainTitle(t.title)}</span><span className="m">{t.sched && t.sched !== d.day ? <span>{t.sched < d.day ? `${md(t.sched)}에 하려던 일` : dayWord(t.sched, d.day)}</span> : null}<span className="f el">{nameOf(t)}</span><Due due={t.due} /></span></button><button className="btn" onClick={() => void x.toDay(t, d.day)}>오늘로</button></div>)}
-      <button className="btn ghost pl-go" onClick={onPlan}>계획에서 고르기</button>
+    {groups}
+    {left.length ? <section className="wg" data-g="t-loose"><GroupHd name="오늘 할 것" n={left.length} />{left.map(row)}</section> : busy ? null : <section className="pt-now none" data-now="empty">
+      <h3>{fin.length ? '오늘 할 일을 다 했어요' : '오늘 할 일을 골라 볼까요?'}</h3>
+      {picks.length ? <p>{fin.length ? '더 하고 싶다면 날짜가 가까운 일부터 골라 보세요.' : '마감과 날짜가 가까운 일부터 골랐어요.'}</p> : null}
+      {picks.map((t) => <div key={keyOf(t)} className="pk" data-id={keyOf(t)}><button className="t" onClick={() => onEdit(keyOf(t))}><span className="n">{plainTitle(t.title)}</span><span className="m">{t.sched && t.sched !== d.day ? <span>{t.sched < d.day ? `${md(t.sched)}에 하려던 일` : dayWord(t.sched, d.day)}</span> : null}<span className="f el">{nameOf(t)}</span><Due due={t.due} /></span></button><button className="btn" onClick={() => void x.toDay(t, d.day)}>오늘로</button></div>)}
+      <button className="btn ghost pl-go" onClick={onPlan}>모든 일에서 고르기</button>
     </section>}
-    {pop && now ? <DayPop at={pop} day={a.d.day} cur={a.d.day} title="언제 할까요?" none="날짜 빼기" onClose={() => setPop(null)} onPick={(k) => { const t = full(now); setPop(null); if (t) void x.toDay(t, k) }} /> : null}
-    {rest.length ? <section data-g="t-loose"><h4 className="pt-h">{now ? '이어서 할 일' : '오늘 할 일'}<small>{rest.length}</small></h4>{rest.map(row)}</section> : null}
+    {after}
     <div className="pt-ls">
       {late ? <Line icon="cal" name="밀린 일 하나씩 정하기" n={`${late}건`} hot onClick={onTidy} /> : null}
-      {done.length ? <Line icon="check" name="오늘 끝낸 일" n={`${done.length}건`} open={fin} onClick={() => setFin(!fin)}>{done.map(row)}</Line> : null}
-      <Line icon="task" name="오늘 습관" n={habits.length ? `${habits.filter((h) => h.done).length} / ${habits.length}` : ''} open={habits.length ? hab === '1' : undefined} onClick={() => (habits.length ? setHab(hab === '1' ? '0' : '1') : onHab())}><TodayHabits a={a} phone say={say} go={go} open={onHab} /></Line>
+      {fin.length ? <Line icon="check" name="오늘 끝낸 일" n={`${fin.length}건`} open={done} onClick={() => setDone(!done)}>{fin.map(row)}</Line> : null}
+      {habits.length ? null : <Line icon="task" name="습관 더하기" onClick={onHab} />}
       {proposals.length ? <Line icon="chat" name="봇이 제안한 할 일" n={`${proposals.length}건`} open={pro === '1'} onClick={() => setPro(pro === '1' ? '0' : '1')}><Proposals a={a} /></Line> : null}
-      {onNote ? <Line icon="doc" name={peek ? `오늘 노트 · ${peek}` : '오늘 노트'} onClick={onNote} /> : null}
+      <Line icon="doc" name={peek ? `오늘 노트 · ${peek}` : '오늘 노트'} onClick={onNote} />
     </div>
   </>
 }

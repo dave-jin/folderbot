@@ -42,10 +42,10 @@ const SHOW = 5
 const TEXTS = 6
 const FLASH_MS = 1700
 
-export function Search({ go, onClose, openHit }: { go: (botId: string, sid?: string) => void; onClose: () => void; openHit: OpenHit }) {
+export function Search({ go, onClose, openHit, q0 = '' }: { /** OT · 적는 칸에서 이어서 찾는 말 */ q0?: string; go: (botId: string, sid?: string) => void; onClose: () => void; openHit: OpenHit }) {
   useEsc(onClose)
   const { s } = useStore()
-  const [q, setQ] = useState('')
+  const [q, setQ] = useState(q0)
   const [selKey, setSelKey] = useState('')
   const [open, setOpen] = useState<string | null>(null)     // 펼친 폴더
   const [aopen, setAopen] = useState<string | null>(null)   // 쉬는 세션을 편 움직이는 세션 줄
@@ -249,7 +249,7 @@ export function Search({ go, onClose, openHit }: { go: (botId: string, sid?: str
           if (e.key === 'ArrowLeft' && e.currentTarget.selectionStart === 0) { if (fold()) e.preventDefault(); return }
           if (e.key === 'Enter') { e.preventDefault(); pick(cur, e.metaKey || e.ctrlKey) }
         }} />
-      <span className="k">⌘K</span></div>
+      <span className="k">⌘⇧K</span></div>
     <div className="plist" ref={listRef}>
       {rows.map((r, n) => {
         const firstHit = r.kind === 'hit' && rows[n - 1]?.kind !== 'hit'

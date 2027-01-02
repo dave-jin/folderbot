@@ -35,6 +35,7 @@ import { localBridge, openOnThisDevice } from './localOpen'
 import { errText } from './errText'
 import { GoCtx, OrchTasks } from './OneThread'
 import { OrchTopics } from './SessionStrip'
+import { Seg } from './Modal'
 
 interface Node { name: string; rel: string; dir: boolean; mtime: number; size?: number; harness?: boolean; botId?: string }
 
@@ -53,14 +54,17 @@ type ToolPop = { k: 'rt' | 'cmd' | 'more'; at: Anchor }
  */
 /** UN · 할 일 칸을 어떻게 볼까 — 목록 · 하루 시간표 · 둘 다 */
 export type TodoLook = 'list' | 'cal' | 'both'
+/** OT · 프로젝트의 탭 셋 (2027-01-02 시안) — 정보는 루틴 · 봇이 읽는 것 · 폴더 */
+export type PanelTab = 'todo' | 'files' | 'info'
+const TABS = [['todo', '할 일'], ['files', '파일'], ['info', '정보']] as const
 const LOOKS: { k: TodoLook; icon: Parameters<typeof Icon>[0]['n']; name: string }[] = [{ k: 'list', icon: 'list', name: '목록' }, { k: 'cal', icon: 'cal', name: '시간표' }, { k: 'both', icon: 'both', name: '목록과 시간표' }]
-export function Panel({ look = 'list', setLook, onAll, time, onTask, bot, sessions, sessionId, go, onOverview, onOpenFile, onTalk, onTodo, onAttach, onStartAt, touched, filesTick, onCollapse, say, refresh, activeDoc, focusSec, phone, onBack, only }: { onTask: (t: TodoItem, el: HTMLElement | null, pick?: boolean) => void; look?: TodoLook; setLook?: (k: TodoLook) => void; /** 모든 폴더의 할 일로 */ onAll?: () => void; /** 하루 시간표 — 볼 때만 만든다 */ time?: () => React.ReactNode; bot: Bot; sessions: SessionInfo[]; sessionId?: string; go: (b: string, sid?: string) => void; /** 폴더 개요 한 장을 문서 칸에 연다 */ onOverview?: () => void; onOpenFile: (rel: string, pin?: boolean) => void; onTalk: (t: string) => void; /** TP-5 · 할 일을 채팅 칸으로 불러온다(칩·사진·프롬프트) — 없으면 예전처럼 글로 */ onTodo?: (t: TodoItem) => void; onAttach: (rel: string, dir?: boolean) => void; onStartAt: (vaultRel: string, botId?: string) => void; phone?: boolean; onBack?: () => void;
+export function Panel({ look = 'list', setLook, onAll, time, onTask, bot, sessions, sessionId, go, onOverview, onOpenFile, onTalk, onTodo, onAttach, onStartAt, touched, filesTick, onCollapse, say, refresh, activeDoc, focusSec, phone, onBack, only, tab, top, foot }: { /** OT · 프로젝트 — 머리에 이름과 할 일 · 파일 · 정보를 세운다 */ tab?: { name: string; set: (v: PanelTab) => void }; /** OT · 할 일 탭 맨 위 — 답을 기다리는 일 · 하는 중 · 확인할 것 */ top?: React.ReactNode; /** OT · 할 일 탭 맨 아래 — 이 프로젝트의 대화 */ foot?: React.ReactNode;  onTask: (t: TodoItem, el: HTMLElement | null, pick?: boolean) => void; look?: TodoLook; setLook?: (k: TodoLook) => void; /** 모든 폴더의 할 일로 */ onAll?: () => void; /** 하루 시간표 — 볼 때만 만든다 */ time?: () => React.ReactNode; bot: Bot; sessions: SessionInfo[]; sessionId?: string; go: (b: string, sid?: string) => void; /** 폴더 개요 한 장을 문서 칸에 연다 */ onOverview?: () => void; onOpenFile: (rel: string, pin?: boolean) => void; onTalk: (t: string) => void; /** TP-5 · 할 일을 채팅 칸으로 불러온다(칩·사진·프롬프트) — 없으면 예전처럼 글로 */ onTodo?: (t: TodoItem) => void; onAttach: (rel: string, dir?: boolean) => void; onStartAt: (vaultRel: string, botId?: string) => void; phone?: boolean; onBack?: () => void;
   /**
    * AD · **폰의 「할 일」 탭과 「폴더」 탭은 다른 화면이다** (2026-09-23 Dave: *«투두랑 폴더를 클릭했을 때 사실상
    * 똑같은 메뉴가 나오는데 그러면 의미가 없잖아»*). `only` 를 주면 그 화면만 보인다 —
    * 「할 일」 탭은 할 일 하나, 「폴더」 탭은 개요 · 파일 · 도구 막대(루틴 · ⋯). 명령·스킬은 폰에서 볼 일이 없어 뺀다(9/23).
    */
-  only?: 'todo' | 'files'; touched: string[]; filesTick?: number; onCollapse: () => void; say: Say; refresh: () => Promise<void>; activeDoc: string | null; focusSec?: { sec: string; n: number } | null }) {
+  only?: PanelTab; touched: string[]; filesTick?: number; onCollapse: () => void; say: Say; refresh: () => Promise<void>; activeDoc: string | null; focusSec?: { sec: string; n: number } | null }) {
   const { s, loadTodo } = useStore()
   const [open, setOpen] = useState<Record<string, boolean>>(() => { try { return JSON.parse(localStorage.getItem(`fb:secs:${bot.id}`) ?? '') } catch { return { todo: true, files: true } } })
   useEffect(() => { try { setOpen(JSON.parse(localStorage.getItem(`fb:secs:${bot.id}`) ?? '')) } catch { setOpen({ todo: true, files: true }) } }, [bot.id])
@@ -80,24 +84,39 @@ export function Panel({ look = 'list', setLook, onAll, time, onTask, bot, sessio
   const unreadAny = sessions.some((x) => sessionUnread(x.lastReplyAt, x.readAt))
   const readAll = async () => { const r = await api<{ read: number }>(`/bots/${bot.id}/read-all`, { body: {} }); say(r.read ? `${r.read}개 세션을 읽음으로 했어요` : '안 읽은 세션이 없어요') }
   /** UN · 맥의 폴더 화면 — 파일은 왼쪽 폴더 아래(`RailFiles`)로 갔고, 이 칸은 할 일만 맡는다 */
-  const split = !only && !bot.orchestrator && !!setLook, showList = !split || look !== 'cal', showTime = split && look !== 'list'
-  const docs = useDocRows(bot.id, !bot.orchestrator && only !== 'files')
+  const split = (!only || only === 'todo') && !bot.orchestrator && !!setLook, showList = !split || look !== 'cal', showTime = split && look !== 'list'
+  const docs = useDocRows(bot.id, !bot.orchestrator && only !== 'files' && only !== 'info')
   /** FA · 이 폴더의 할 일에서 집중을 시작한다 — 폰에는 없다. 집중하는 동안 단추를 숨기는 일은 `FocusGo` 가 한다 */
   const begin = phone ? undefined : (t: TodoItem, rel?: string) => void startFocus(bot, { line: t.line, title: t.title, rel }, go, say)
   const back = useDrop((t) => book.unplace?.(t), (t) => showTime && t.at !== undefined && !t.done)
-  return <div className={`col side panel ${split ? `lk-${look}` : ''}`} style={{ width: '100%' }}>
-    <div className="hdr">{phone ? <button className="rb glassb" onClick={onBack} title="봇 목록"><Icon n="list" size={20} /></button> : null}{split ? <div className="lk-t"><b>이 폴더</b><button onClick={onAll} title="모든 폴더의 할 일 보기">전체</button></div> : <span className="ttl">{only === 'todo' ? '할 일' : only === 'files' ? '폴더' : bot.orchestrator ? '이 볼트에서' : '이 폴더에서'}</span>}<span className="sp" />
+  const rtRows = <>
+      {/* CF-4 · 줄을 누르면 그 루틴이 골라진 채 열린다 · cron 원문 대신 사람 말 */}
+      {bot.routines.map((r) => <button key={r.name} className="kv" onClick={() => setRoutines(r.name)}><Icon n="clock" size={12} color={r.lastError ? 'var(--err)' : 'var(--t3)'} /><span className="n">{r.name}</span><span className="rwhen">{r.enabled === false ? '꺼짐' : `${describeCron(r.cron)}${onceDone(r.cron) ? (r.lastError ? ' · 놓침' : ' · 끝남') : ''}`}</span></button>)}
+      {bot.routines.length ? <hr className="shr" /> : null}
+      <button className="kv" onClick={() => setRoutines(true)}><Icon n="plus" size={12} /><span className="n">{bot.routines.length ? '루틴 고치기' : '루틴 추가'}</span></button>
+  </>
+  const moreRows = <>
+      {unreadAny ? <button onClick={() => void readAll()}><Icon n="check" size={13} /><span>모두 읽음</span></button> : null}
+      {bot.orchestrator ? null : <>
+        <button onClick={() => pickColor(bot)}><span className="csdot" style={{ background: bot.color }} /><span style={{ flex: 1 }}>색 바꾸기</span></button>
+        <button onClick={async () => { await api(`/bots/${bot.id}/stop`, { body: {} }); say(`${bot.name} 을 목록에서 뺐어요`); await refresh(); go('orch') }}><Icon n="x" size={13} /><span style={{ flex: 1 }}>목록에서 빼기</span><span className="k">폴더 유지</span></button>
+        <button className="warn" onClick={async () => { if (!(await askConfirm({ title: `${bot.name} 봇을 은퇴시킬까요?`, body: '폴더를 Archive 로 옮기고 봇을 쉬게 해요. 세션 기록은 보관돼요.', ok: '은퇴', danger: true }))) return; try { await api(`/bots/${bot.id}/retire`, { body: {} }); say('옮기고 은퇴했어요'); await refresh(); go('orch') } catch (e) { say(errText('못 은퇴시켰어요', e)) } }}><Icon n="archive" size={13} /><span style={{ flex: 1 }}>은퇴 (Archive 로)</span></button>
+      </>}
+  </>
+  return <div className={`col side panel ${tab ? 'pj' : ''} ${split ? `lk-${look}` : ''}`} style={{ width: '100%' }}>
+    <div className="hdr">{phone ? <button className="rb glassb" onClick={onBack} title={tab ? '프로젝트 목록' : '봇 목록'} aria-label={tab ? '프로젝트 목록' : '봇 목록'}><Icon n={tab ? 'back' : 'list'} size={20} /></button> : null}{tab ? <span className="ttl pj-n"><FolderBot color={bot.color} size={18} mono mood="idle" /><span className="el">{tab.name}</span></span> : split ? <div className="lk-t"><b>이 폴더</b><button onClick={onAll} title="모든 폴더의 할 일 보기">전체</button></div> : <span className="ttl">{only === 'todo' ? '할 일' : only === 'files' ? '폴더' : bot.orchestrator ? '이 볼트에서' : '이 폴더에서'}</span>}<span className="sp" />
       {split ? <div className="lkseg" role="group" aria-label="할 일 보기">{LOOKS.map((l) => <button key={l.k} className={`ib ${look === l.k ? 'on' : ''}`} data-look={l.k} aria-pressed={look === l.k} aria-label={l.name} title={l.name} onClick={() => setLook?.(l.k)}><Icon n={l.icon} size={14} /></button>)}</div> : null}
       {!phone ? <div className="acts"><button className="ib on" onClick={onCollapse} title="패널 접기 (⌘⇧B)"><Icon n="panelr" size={14} /></button></div> : null}</div>
+    {tab ? <div className="pj-s"><Seg label="프로젝트에서 볼 것" cls="pj-v" value={only ?? 'todo'} options={TABS} onChange={tab.set} /></div> : null}
     {/* 개요 — 이 폴더가 어디까지 왔나. 오케스트레이터(«이 볼트에서»)는 자리를 비운다(볼트 요약을 둘지는 미정) · 폰 「할 일」 탭에는 없다 */}
-    {!bot.orchestrator && only !== 'todo' && (!split || look === 'list') ? <OverviewCard bot={bot} sessions={sessions} todos={todos} filesTick={filesTick} onPage={onOverview} onOpenFile={onOpenFile} onTalk={onTalk} go={go} showTodo={() => setOpen((o) => ({ ...o, todo: true }))} /> : null}
+    {!bot.orchestrator && only !== 'todo' && (tab ? only === 'info' : !split || look === 'list') ? <OverviewCard bot={bot} sessions={sessions} todos={todos} filesTick={filesTick} onPage={onOverview} onOpenFile={onOpenFile} onTalk={onTalk} go={go} showTodo={() => setOpen((o) => ({ ...o, todo: true }))} /> : null}
     {/* ON · 오케스트레이터 «작업» — 내 답을 기다림 · 지금 도는 일 · 오늘 끝남 + 지난 주제(2026-12-03 Dave «가안»). 폰은 대화 위 «작업» 칩이 같은 목록을 시트로 연다 */}
     {bot.orchestrator && !only ? <div className="sec orchsec"><GoCtx.Provider value={go}><OrchTasks fromSid={sessionId} extra={<OrchTopics bot={bot} sessions={sessions} sessionId={sessionId} go={go} say={say} />} /></GoCtx.Provider></div> : null}
     {/* 할 일 / Inbox — `only='todo'` 면 이 절 하나가 화면을 다 쓴다. 그 밖에는 내용만큼(최대 45%) · 잘리면 «＋N 더» */}
-    {only === 'files' || !showList ? null : <div className={`tdwrap ${back.over ? 'over' : ''}`} {...(split ? back.props : {})}><div className="sec grow">
+    {only === 'files' || only === 'info' || !showList ? null : <div className={`tdwrap ${back.over ? 'over' : ''}`} {...(split ? back.props : {})}>{top}<div className="sec grow">
       {bot.orchestrator ? <InboxSec open={secOn('todo')} tog={() => tog('todo')} onSend={onTalk} /> : <TodoSec bot={bot} docs={split ? docs : undefined} say={say} items={todos} loading={!s.todos[bot.id]} open={secOn('todo')} tog={() => tog('todo')} onDelegate={(t) => (onTodo ? onTodo(t) : onTalk(`${t.title}${t.desc ? ` — ${t.desc}` : ''}`))} onOpenFile={onOpenFile} reload={() => loadTodo(bot.id)} phone={phone} onFocus={begin} onTask={onTask} />}
       {!bot.orchestrator && secOn('todo') ? <DocTodoList bot={bot} phone={phone} loose={split} rows={docs} onOpen={onOpenFile} onFocus={begin} say={say} /> : null}
-    </div>{back.over ? <div className="tk-dz">여기에 놓으면 시간을 빼요</div> : null}</div>}
+    </div>{foot}{back.over ? <div className="tk-dz">여기에 놓으면 시간을 빼요</div> : null}</div>}
     {showTime ? time?.() : null}
     {/* 파일 — 남는 높이를 다 쓴다 */}
     {only !== 'files' ? null : <div className="sec grow">
@@ -109,7 +128,12 @@ export function Panel({ look = 'list', setLook, onAll, time, onTask, bot, sessio
      * 🔴 **명령 · 스킬은 폰에서 뺀다** (2026-09-23 Dave: *«하네스나 스킬 같은 건 모바일에서 보고 쓸 일이 없으니 제외»*) — 11/13 목업의 폰 그림에는 있었지만 날짜를 박아 정한 쪽을 따랐다.
      * 🔴 **AD · 「지우기 · 은퇴」는 폴더 탭 아래에만 작게** (2026-09-23 Dave) — ⋯ 안에 있다.
      */}
-    {only === 'todo' ? null : <div className={`pfoot ptools ${only ? 'sm' : ''}`}>
+    {only === 'info' ? <div className="pj-i">
+      <section data-g="p-rt"><div className="wg-h"><span>이 프로젝트의 루틴</span></div>{rtRows}</section>
+      <section data-g="p-read"><div className="wg-h"><span>봇이 읽는 것</span></div>{onOverview ? <button className="kv" data-links onClick={onOverview}><Icon n="link" size={13} /><span className="n">이어진 폴더</span><span className="rwhen">개요 한 장에서</span></button> : null}<HarnessList bot={bot} onOpenFile={onOpenFile} say={say} filesTick={filesTick} close={() => undefined} /></section>
+      <section data-g="p-folder"><div className="wg-h"><span>폴더</span></div>{moreRows}</section>
+    </div> : null}
+    {only === 'todo' || tab ? null : <div className={`pfoot ptools ${only ? 'sm' : ''}`}>
       <button className={`tb rt ${pop?.k === 'rt' ? 'on' : ''}`} title="이 폴더의 루틴" {...tb('rt')}>루틴 <b className={rtBad ? 'bad' : ''}>{bot.routines.length}</b></button>
       {!bot.orchestrator && !only ? <button className={`tb cmd ${pop?.k === 'cmd' ? 'on' : ''}`} title="이 폴더에서 쓸 수 있는 명령 · 에이전트 · 스킬 · 커넥터" {...tb('cmd')}>명령 · 스킬</button> : null}
       <span className="sp" />
@@ -117,19 +141,11 @@ export function Panel({ look = 'list', setLook, onAll, time, onTask, bot, sessio
       {bot.orchestrator && !unreadAny ? null : <button className={`tb more ${pop?.k === 'more' ? 'on' : ''}`} title={bot.orchestrator ? '이 봇 — 모두 읽음' : '이 봇 — 모두 읽음 · 색 · 빼기 · 은퇴'} aria-label="이 봇" {...tb('more', true)}><Icon n="more" size={14} /></button>}
     </div>}
     {pop?.k === 'rt' ? <Float at={pop.at} onClose={() => setPop(null)} className="spop rtpop" width={260}><div onClick={() => setPop(null)} style={{ display: 'contents' }}>
-      {/* CF-4 · 줄을 누르면 그 루틴이 골라진 채 열린다 · cron 원문 대신 사람 말 */}
-      {bot.routines.map((r) => <button key={r.name} className="kv" onClick={() => setRoutines(r.name)}><Icon n="clock" size={12} color={r.lastError ? 'var(--err)' : 'var(--t3)'} /><span className="n">{r.name}</span><span className="rwhen">{r.enabled === false ? '꺼짐' : `${describeCron(r.cron)}${onceDone(r.cron) ? (r.lastError ? ' · 놓침' : ' · 끝남') : ''}`}</span></button>)}
-      {bot.routines.length ? <hr className="shr" /> : null}
-      <button className="kv" onClick={() => setRoutines(true)}><Icon n="plus" size={12} /><span className="n">{bot.routines.length ? '루틴 고치기' : '루틴 추가'}</span></button>
+      {rtRows}
     </div></Float> : null}
     {pop?.k === 'cmd' ? <Float at={pop.at} onClose={() => setPop(null)} className="spop cmdpop" width={300}><HarnessList bot={bot} onOpenFile={(rel) => { setPop(null); onOpenFile(rel) }} say={say} filesTick={filesTick} close={() => setPop(null)} /></Float> : null}
     {pop?.k === 'more' ? <Float at={pop.at} onClose={() => setPop(null)}><div onClick={() => setPop(null)} style={{ display: 'contents' }}>
-      {unreadAny ? <button onClick={() => void readAll()}><Icon n="check" size={13} /><span>모두 읽음</span></button> : null}
-      {bot.orchestrator ? null : <>
-        <button onClick={() => pickColor(bot)}><span className="csdot" style={{ background: bot.color }} /><span style={{ flex: 1 }}>색 바꾸기</span></button>
-        <button onClick={async () => { await api(`/bots/${bot.id}/stop`, { body: {} }); say(`${bot.name} 을 목록에서 뺐어요`); await refresh(); go('orch') }}><Icon n="x" size={13} /><span style={{ flex: 1 }}>목록에서 빼기</span><span className="k">폴더 유지</span></button>
-        <button className="warn" onClick={async () => { if (!(await askConfirm({ title: `${bot.name} 봇을 은퇴시킬까요?`, body: '폴더를 Archive 로 옮기고 봇을 쉬게 해요. 세션 기록은 보관돼요.', ok: '은퇴', danger: true }))) return; try { await api(`/bots/${bot.id}/retire`, { body: {} }); say('옮기고 은퇴했어요'); await refresh(); go('orch') } catch (e) { say(errText('못 은퇴시켰어요', e)) } }}><Icon n="archive" size={13} /><span style={{ flex: 1 }}>은퇴 (Archive 로)</span></button>
-      </>}
+      {moreRows}
     </div></Float> : null}
     {routines ? <RoutineSheet bot={bot} pick={typeof routines === 'string' ? routines : undefined} onClose={() => setRoutines(false)} /> : null}
   </div>

@@ -28,7 +28,7 @@ export interface TodayCtl extends Ctl {
   d: TodayData | null
   /** 못 읽은 까닭 — `old` 는 메인이 아직 옛 판 */
   err: '' | 'old' | string
-  add: (text: string, to: string, /** NT · 이 날의 노트에 */ day?: string, def?: AddTo) => Promise<void>
+  add: (text: string, to: string, /** NT · 이 날의 노트에 */ day?: string, def?: AddTo, /** OT · 부르는 쪽이 알린다 */ quiet?: boolean) => Promise<{ note: string; /** 적힌 줄의 열쇠(`bareKey`) */ key?: string } | null>
   /** 끊긴 사이 적어 둔 것 — 이어지면 보낸다 */
   held: Held[]
   /** PL · 플래너의 «모든 할 일» 자료(`useTodo`)와 답 하나를 나눠 쓴다 */
@@ -69,14 +69,14 @@ export function useToday(say: Say): TodayCtl {
       if (!quiet) say(e instanceof ApiError ? e.message : errText('못 바꿨어요', e)); return null
     }
   }
-  const send = async (h: Held): Promise<string> => {
-    if (h.day) { await api('/note', { body: { act: 'add', day: h.day, text: h.text, qid: h.qid } }); return '오늘 노트에 적었어요' }
-    const v = share.current?.view, r = await api<{ today: TodayData; tasks?: TasksData; note: string }>('/today', { body: { act: 'add', qid: h.qid, text: h.text, to: h.to, ...(h.def ? { ...h.def, list: true } : {}), ...(v ? { view: v } : {}) } }); gen.current++; setD(r.today); if (r.tasks) share.current?.take(r.tasks); return r.note
+  const send = async (h: Held): Promise<{ note: string; key?: string }> => {
+    if (h.day) { await api('/note', { body: { act: 'add', day: h.day, text: h.text, qid: h.qid } }); return { note: '오늘 노트에 적었어요' } }
+    const v = share.current?.view, r = await api<{ today: TodayData; tasks?: TasksData; note: string; key?: string }>('/today', { body: { act: 'add', qid: h.qid, text: h.text, to: h.to, ...(h.def ? { ...h.def, list: true } : {}), ...(v ? { view: v } : {}) } }); gen.current++; setD(r.today); if (r.tasks) share.current?.take(r.tasks); return { note: r.note, key: r.key }
   }
-  const add: TodayCtl['add'] = async (text, to, day, def) => {
+  const add: TodayCtl['add'] = async (text, to, day, def, quiet) => {
     const h = { qid: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`, text, to, ...(day ? { day } : {}), ...(def ? { def } : {}) }
-    try { const note = await send(h); if (note) say(note) }
-    catch (e) { if (e instanceof ApiError) { say(e.message); return } setHeld([...heldRef.current, h]); say('적어 뒀어요 — 이어지면 보내요') }
+    try { const r = await send(h); if (r.note && !quiet) say(r.note); return r }
+    catch (e) { if (e instanceof ApiError) { say(e.message); return null } setHeld([...heldRef.current, h]); say('적어 뒀어요 — 이어지면 보내요'); return null }
   }
   const flushing = useRef(false)
   useEffect(() => {
