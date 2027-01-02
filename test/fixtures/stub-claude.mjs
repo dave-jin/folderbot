@@ -67,6 +67,11 @@ if (at('--output-format') === 'text') {
       setTimeout(() => { process.stdout.write(`지시문만 씁니다.\n<지시문>«${t}»에 필요한 자료를 이 폴더에서 먼저 찾아 읽어 줘. 빠진 것이 있으면 알려 주고, 정리가 끝나면 바뀐 점을 짧게 보여 줘.</지시문>\n`); process.exit(0) }, 800)
       return
     }
+    // OT · 어느 프로젝트의 일인가(`host/placeGuess`) — 첫마디에 폴더 이름이 있으면 그 폴더(92), «애매» 면 60, 없으면 0
+    if (inp.startsWith('[폴더 목록]')) {
+      const [list, first = ''] = inp.split('\n\n[첫마디]\n'), hit = list.split('\n').slice(1).map((l) => /^(\d+)\. (.+?)(?: — .*)?$/.exec(l)).find((x) => x && first.includes(x[2].replace(/^[\d-]+_/, '')))
+      process.stdout.write(JSON.stringify(hit ? { n: Number(hit[1]), c: /애매/.test(first) ? 60 : 92, why: `«${hit[2].replace(/^[\d-]+_/, '')}» 이야기가 나와요` } : { n: 0, c: 0, why: '' }) + '\n'); process.exit(0)
+    }
     const q =(/\[질문\] (.*)/.exec(inp)?.[1] ?? '').slice(0, 8)
     if (/제목실패/.test(inp)) { process.stderr.write('boom\n'); process.exit(1) }
     process.stdout.write(`제목: “요약 ${q}”\n`); process.exit(0)

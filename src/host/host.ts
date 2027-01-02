@@ -8,7 +8,7 @@ import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'n
 import { execFile, execFileSync } from 'node:child_process'
 import { hostname } from 'node:os'
 import { join, relative, resolve, sep } from 'node:path'
-import { TODO_RULES_PROMPT, asksTodo, lastHumanText, parseTodo, setMetaLine } from '../core/todo'
+import { TODO_RULES_PROMPT, asksTodo, lastHumanText, newTodoId, parseTodo, setMetaLine } from '../core/todo'
 import type { AuthState, Bot, Frame, PermissionMode, PermissionRequest, RoutineDef, SessionState, TodoItem } from '../core/types'
 import { STATE_LABEL, stripRuntime } from '../core/types'
 import type { TurnFrom } from '../core/turnGuard'
@@ -32,6 +32,8 @@ import { live } from '../core/taskSess'
 import { INBOX_ID } from '../core/day'
 import { LOOSE_RULES_MD } from '../core/loose'
 import { plainTitle } from '../core/docTodo'
+import type { GuessDid } from '../core/placeGuess'
+import { GuessBook, askPlace } from './placeGuess'
 import { headSum, turnReply } from '../core/oneThread'
 import { llmTodoPrompt } from './todoPromptLLM'
 import { NoteService } from './note'
@@ -82,6 +84,8 @@ export class Host {
   readonly clashes = new ConflictBook()
   /** DR · 입력창 초안 — 기기를 건너 같은 세션에서 이어 쓴다(앱 데이터 · Dropbox 밖) */
   readonly drafts = new DraftStore(dataDir())
+  /** OT · 프로젝트 제안과 누른 결과 */
+  readonly guesses = new GuessBook(join(dataDir(), 'place-guess.jsonl'))
   /** FT · 집중 타이머 — 호스트 하나가 하나만 든다(`host/focusStore.ts`) */
   readonly focus: FocusStore
   /** DY · «오늘» — 할 날 · 시각 · 습관 · 구글 캘린더(`host/day.ts`) */
@@ -261,6 +265,7 @@ export class Host {
       if (draft && from !== r.botId) this.broadcast({ ev: 'draft', botId: r.botId, sid: r.id, draft, by: 'move' })
       this.broadcast({ ev: 'moved', sid: r.id, from, to: r.botId, ...(r.loose ? { loose: true } : {}) })
     })
+    this.sessions.on('place', (r: SessionRec, first: string) => { void this.guessPlace(r, first).catch((e) => this.log(`프로젝트를 못 가렸어요 · ${r.id} · ${(e as Error).message}`)) })
     this.sessions.on('chat', (sessionId: string, item, replace: boolean) => this.broadcast({ ev: 'chat', sessionId, item, replace }))
     this.sessions.on('files', (botId: string) => this.broadcast({ ev: 'files', botId }))
     this.sessions.on('task', (r: SessionRec, task: BgTask) => this.broadcast({ ev: 'task', sessionId: r.id, botId: r.botId, task }))   // EA · 맡긴 일 한 줄
@@ -410,6 +415,45 @@ export class Host {
     const from = r.loose ? INBOX_ID : r.botId, hit = !only && r.task && to !== ORCH_ID ? this.day.byTask(r.task) : null
     if (hit && !hit.rel && hit.botId === from && from !== to) { this.day.assign(hit.t.line, hit.t.title, to, from); return { how: r.moving ? 'later' : 'moved', from, task: true } }
     return { how: this.sessions.moveTo(sid, bot, loose), from, task: false }
+  }
+  /**
+   * OT · 할 일을 알고 시작하는 대화. 제목과 내용은 첫 말 앞에 워커에게만 붙는다.
+   * `after` 는 «새로 시작» — 그 대화와 같은 할 일의 새 대화가 되고 앞의 것은 지난 대화가 된다. 아직 할 일로 안 남긴 대화면 번호를 그때 붙여 둘을 잇는다.
+   */
+  tagTalk(x: { task?: string; after?: string }): { task?: string; name?: string; prelude?: string } {
+    const old = x.after ? this.sessions.get(x.after) : undefined
+    if (old && !old.task) this.sessions.setTask(old.id, newTodoId())
+    const task = old?.task ?? x.task; if (!task || !/^[a-z0-9]{4,16}$/.test(task)) return {}
+    const hit = this.day.byTask(task), name = hit ? plainTitle(hit.t.title) : old?.name
+    const body = hit?.note.body.trim().slice(0, 4000)
+    return { task, name, prelude: [
+      hit ? `[앱 안내] 이 대화는 할 일 «${plainTitle(hit.t.title)}» 을 하는 대화다. 할 일은 ${hit.at} 에 있다.${hit.t.due ? ` 마감은 ${hit.t.due} 이다.` : ''}${body ? `\n할 일에 적힌 내용:\n${body}` : ''}` : '',
+      old ? `[앱 안내] 사람이 같은 일을 새 대화로 다시 시작했다. 앞의 대화 «${old.name}» 의 내용은 이 대화에 들어 있지 않다.` : ''
+    ].filter(Boolean).join('\n\n') }
+  }
+  /** OT · 대화를 할 일로 남긴다 — 그 프로젝트(없으면 인박스)의 todo.md 에 적고 번호로 잇는다. 이미 할 일이면 날짜만 바꾼다 */
+  keepTalk(sid: string, day?: string | null): { task: string; folder: string; title: string; made: boolean } {
+    const r = this.sessions.get(sid); if (!r) throw new Error('세션을 찾지 못했어요')
+    if (r.channel || r.comm || r.routine || (r.botId === ORCH_ID && !r.loose)) throw new Error('이 대화는 할 일로 남길 수 없어요')
+    const hit = r.task ? this.day.byTask(r.task) : null
+    if (hit) { if (day !== undefined) this.day.plan(hit.rel ? `${hit.botId}|${hit.rel}` : hit.botId, hit.t.line, hit.t.title, day, null); return { task: r.task!, folder: hit.botId, title: hit.t.title, made: false } }
+    const id = r.task ?? newTodoId(), m = this.day.make(r.loose ? INBOX_ID : r.botId, { title: r.name, id, ...(day ? { day } : {}) })
+    this.sessions.setTask(sid, id); return { task: id, folder: m.folder, title: m.title, made: true }
+  }
+  /** OT · 어느 프로젝트의 일인지 첫 답 뒤에 한 번 — 문서에 적은 할 일은 그 문서와 함께 있어야 하니 묻지 않는다 */
+  private async guessPlace(r: SessionRec, first: string): Promise<void> {
+    if (r.task && this.day.byTask(r.task)?.rel) return
+    const g = await askPlace(this.registry.bots(), first, this.sessions.bin), now = this.sessions.get(r.id)
+    if (!g || !now?.loose || now.moving || now.guess?.did || !this.registry.bot(g.to)) return
+    this.sessions.setGuess(r.id, g); this.guesses.write({ t: Date.now(), sid: r.id, to: g.to, c: g.c })
+  }
+  /** OT · 제안에 답했다 — `put` 은 그 프로젝트로, `other` 는 고른 곳으로, `left` 는 두고 다시 묻지 않는다, `undone` 은 넣었다가 되돌림 */
+  answerGuess(sid: string, did: GuessDid, to?: string): { how: 'moved' | 'later' | 'same'; to?: string } {
+    const r = this.sessions.get(sid), g = r?.guess; if (!r || !g?.to) throw new Error('제안이 없어요')
+    const go = did === 'put' ? g.to : did === 'other' ? to : did === 'undone' ? INBOX_ID : undefined; if (did === 'other' && !go) throw new Error('옮길 프로젝트를 골라 주세요')
+    const how = go ? this.moveSession(sid, go).how : 'same'
+    this.sessions.setGuess(sid, { did }); this.guesses.write({ t: Date.now(), sid, to: go && did === 'other' ? go : g.to, c: g.c ?? 0, did })
+    return { how, ...(go ? { to: go } : {}) }
   }
   /** BE · 봇당 4개 — 쉬는 워커가 있으면 재우고 자리를 낸다. 전부 일하는 중이면 까닭을 돌려준다 */
   private noRoom(botId: string): string | null {
@@ -815,7 +859,7 @@ export class Host {
     if (n !== this.lastInbox) { this.lastInbox = n; this.broadcast({ ev: 'inbox', count: n }) }
   }
 
-  todoAdd(bot: Bot, title: string, desc: string, by: 'me' | 'bot', notify = false, section = '', meta: { due?: string; proposed?: boolean } = {}): void {
+  todoAdd(bot: Bot, title: string, desc: string, by: 'me' | 'bot', notify = false, section = '', meta: { due?: string; proposed?: boolean; id?: string } = {}): void {
     const items = todoAdd(bot.abs, title, desc, by, section, meta)
     this.noteTodoTitle(bot.id, title)
     this.todoSent(bot.id, items)

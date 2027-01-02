@@ -155,6 +155,8 @@ export interface SessionInfo {
   delegatedFrom?: string
   /** OS · 오케스트레이터가 맡긴 마지막 턴의 답 요약 — 작업 카드 밑(`core/oneThread`) */
   replySum?: ReplySum
+  /** OT · 권하는 프로젝트 — 사람이 아직 안 골랐을 때만 온다(`core/placeGuess`) */
+  guess?: { to: string; why: string }
   /** OT · 프로젝트 없는 대화 — `botId` 는 오케스트레이터지만 오케스트레이터의 대화가 아니다(`core/loose`) */
   loose?: boolean
   /** OT · 하던 일이 끝나면 옮길 자리 */

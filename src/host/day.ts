@@ -213,13 +213,13 @@ export class DayService {
   }
 
   /** EV · 창에서 칸마다 골라 만든 할 일 — 이름에서 날이나 시각을 읽지 않는다. 지난 날에는 만들지 않는다 */
-  make(toId: string, x: { title: string; day?: string; at?: number; min?: number; due?: string; rule?: string; body?: string }): { botId: string; line: number; title: string; folder: string } {
+  make(toId: string, x: { title: string; day?: string; at?: number; min?: number; due?: string; rule?: string; body?: string; /** OT · 이미 번호가 있는 대화를 할 일로 남길 때 */ id?: string }): { botId: string; line: number; title: string; folder: string } {
     const today = ymd(new Date(this.d.now?.() ?? Date.now())), p = this.place(toId || INBOX_ID); if (!p) throw new DayError(404, '적을 곳을 찾지 못했어요')
     const title = x.title.replace(/<!--|-->/g, '').replace(/\s+/g, ' ').trim().replace(/:/g, '：'); if (!title) throw new DayError(400, '무엇을 할지 적어 주세요')
     if (x.min !== undefined && !(Number.isInteger(x.min) && x.min >= 5 && x.min <= 600)) throw new DayError(400, '걸리는 시간은 10시간까지예요')
     const r = x.rule ? parseRule(x.rule) : null; if (x.rule && !r) throw new DayError(400, '반복을 못 읽었어요')
     if (x.day && x.day < today) throw new DayError(400, '지난 날에는 할 일을 만들 수 없어요')
-    const rule = r ? anchor(r, x.day ?? today) : null, day = rule ? firstDayOf(rule, x.day ?? today) ?? x.day : x.day, id = newTodoId()
+    const rule = r ? anchor(r, x.day ?? today) : null, day = rule ? firstDayOf(rule, x.day ?? today) ?? x.day : x.day, id = x.id ?? newTodoId()
     if (!existsSync(p.abs)) ensureDir(p.abs)
     this.d.noteTitle(this.botOf(p), title)
     const items = todoAdd(p.abs, title, x.min ? setMin('', x.min) : '', 'me', '', { id, ...(day ? { sched: day, ...(x.at !== undefined ? { at: toHhmm(x.at) } : {}) } : {}), ...(x.due ? { due: x.due } : {}), ...(rule ? { rep: formatRule(rule) } : {}) }); this.sent(p, items)

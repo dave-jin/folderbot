@@ -46,6 +46,7 @@ import { readOps } from '../core/todoCli'
 import { DayError } from './day'
 import type { DayPut } from './habits'
 import { INBOX_ID } from '../core/day'
+import { GUESS_DID, type GuessDid } from '../core/placeGuess'
 import { keyOfHabit } from '../core/habit'
 import { findText } from './find'
 import { askTimeoutSec } from '../core/askCli'
@@ -995,7 +996,9 @@ export class Gateway {
           if (v === 'bad') return json(400, { error: '세션 id 를 쓸 수 없어요' })
           if (v === 'same') return json(200, h.sessions.info(h.sessions.get(id)!))
         }
-        const s = h.sessions.create(bot, String(b.name ?? '새 세션'), { permissionMode: isPermMode(b.permissionMode) ? b.permissionMode : undefined, model: b.model ? String(b.model) : undefined, vendor: vd, id, ...(b.loose === true && bot.orchestrator ? { loose: true } : {}) })
+        const tag = b.task !== undefined || b.after !== undefined ? h.tagTalk({ task: b.task ? String(b.task) : undefined, after: b.after ? String(b.after) : undefined }) : {}   // OT
+        const s = h.sessions.create(bot, tag.name ?? String(b.name ?? '새 세션'), { ...(tag.task ? { task: tag.task } : {}), permissionMode: isPermMode(b.permissionMode) ? b.permissionMode : undefined, model: b.model ? String(b.model) : undefined, vendor: vd, id, ...(b.loose === true && bot.orchestrator ? { loose: true } : {}) })
+        if (tag.prelude) h.sessions.setPrelude(s.id, tag.prelude)
         return json(200, h.sessions.info(s))
       }
       if (sub === 'send' && m === 'POST') {
@@ -1505,6 +1508,9 @@ export class Gateway {
         return json(404, { error: 'not found' })
       }
       // OT · 다른 프로젝트로 옮기기 — `to` 는 봇 id · `inbox`(프로젝트 없음) · 오케스트레이터(되돌릴 때). 할 일의 대화면 할 일이 함께 간다(`only` 면 대화만)
+      // OT · 대화를 할 일로 남기기 · 프로젝트 제안에 답하기
+      if (sub === 'keep' && m === 'POST') { const b = await body(), day = b.day === null ? null : /^\d{4}-\d{2}-\d{2}$/.test(String(b.day ?? '')) ? String(b.day) : undefined; try { return json(200, { ok: true, ...h.keepTalk(r.id, day), info: h.sessions.info(r) }) } catch (e) { return json((e as { code?: number }).code ?? 400, { error: (e as Error).message }) } }
+      if (sub === 'guess' && m === 'POST') { const b = await body(); if (!GUESS_DID.includes(b.did as GuessDid)) return json(400, { error: '알 수 없는 답이에요' }); try { return json(200, { ok: true, ...h.answerGuess(r.id, b.did as GuessDid, b.to ? String(b.to) : undefined), info: h.sessions.info(r) }) } catch (e) { return json(400, { error: (e as Error).message }) } }
       if (sub === 'move' && m === 'POST') { const b = await body(); try { return json(200, { ok: true, ...h.moveSession(r.id, String(b.to ?? ''), b.only === true), info: h.sessions.info(r) }) } catch (e) { return json(400, { error: (e as Error).message }) } }
       // CC · 자동화 세션(소통·채널)에 보낸 사람 말은 새 채팅으로 갈라진다 — 화면이 그 세션으로 넘어가게 id 를 돌려준다
       if (sub === 'send' && m === 'POST') { const b = await body(); const sid = h.sendToBot(bot, String(b.text), r.id, undefined, undefined, { client: clientOf(who, b.client) }); return json(200, { ok: true, sessionId: sid }) }

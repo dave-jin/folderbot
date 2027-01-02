@@ -14,7 +14,7 @@ import { relUnder } from '../core/paths'
 import { stripRuntime, type Bot, type RoutineDef } from '../core/types'
 import { WHEN_EXAMPLES, confirmLine, describeCron, formatNext, isOnce, onceDone, parseWhen, sameOnce } from '../core/when'
 import { turnBlock, daveSaidOf, daveSaidLine, ORCH_GRANTABLE } from '../core/turnGuard'
-import { asksTodo, lastHumanText } from '../core/todo'
+import { asksTodo, lastHumanText, newTodoId } from '../core/todo'
 import type { DocReq } from '../core/docReq'
 import { changeWhat } from '../core/routineBoard'
 import { retryOn } from '../core/routineRetry'
@@ -401,7 +401,10 @@ async function callTool(host: Host, botId: string, name: string, a: Record<strin
       const rec = sid ? host.sessions.get(sid) : undefined; const from = rec?.turnFrom
       // 사람이 «할 일로 적어 줘» 한 턴의 todo_add 만 정식 줄 — 나머지는 제안(CK-3 규칙 2와 그 예외)
       const proposed = name === 'todo_propose' || (from !== undefined && !host.routineAdds(rec) && (from !== 'human' || !asksTodo(lastHumanText(rec?.items ?? []))))   // `todo: add` 를 켠 루틴도 바로 넣는다
-      host.todoAdd(b, s('title'), s('desc'), 'bot', !proposed && !!a.for_user, '', { ...(due ? { due } : {}), ...(proposed ? { proposed: true } : {}) })
+      // OT · 프로젝트 없는 대화가 남긴 첫 할 일은 그 대화의 할 일이다 — 번호로 잇는다
+      const own = rec?.loose && !rec.task ? newTodoId() : undefined
+      host.todoAdd(b, s('title'), s('desc'), 'bot', !proposed && !!a.for_user, '', { ...(due ? { due } : {}), ...(proposed ? { proposed: true } : {}), ...(own ? { id: own } : {}) })
+      if (own) host.sessions.setTask(sid, own)
       return proposed ? `제안으로 올렸어요 — 사람이 «제안» 칸에서 [넣기] 하면 할 일이 돼요${name === 'todo_add' ? ' (사람이 «할 일로 적어 줘» 한 턴이 아니라 제안으로 내렸어요)' : ''}` : '추가했어요'
     }
   }

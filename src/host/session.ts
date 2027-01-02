@@ -29,6 +29,7 @@ import { DOOR_SERVER } from '../core/doorApps'
 import { compactReason, rotateReason } from '../core/compact'
 import { autoKind, extraComms, forkHandover, migrateArea, takeoverMode } from '../core/autoArea'
 import { movedPrelude, type MoveTo } from '../core/loose'
+import type { TalkGuess } from '../core/placeGuess'
 import { askAdd, askClose, askSeen, type AskMark } from '../core/askMark'
 import { atomicWrite, dataDir, ensureDir } from './paths'
 import { rewindPoint } from '../core/rewind'
@@ -439,6 +440,8 @@ export interface SessionRec {
   routine?: string
   /** PO · 맡은 할 일의 번호 */
   task?: string
+  /** OT · 어느 프로젝트의 일 같은지 — 첫 답 뒤 한 번 가린다. `asked` 만 있으면 가렸지만 권할 곳이 없었다 */
+  guess?: TalkGuess
   /** GD · 할 일을 넘겨 열었지만 아직 안 보냈다(`SessionInfo.unsent`) — 첫 말이 가면 지운다 */
   unsent?: 'fill' | 'ready'
   permissionMode?: PermissionMode
@@ -493,6 +496,8 @@ export interface ManagerEvents {
   sessions: (botId: string) => void
   /** OT · 대화가 다른 봇으로 옮겨 갔다 — 초안 · 보류된 말 · 화면 주소가 따라간다 */
   moved: (s: SessionRec, fromBot: string) => void
+  /** OT · 프로젝트 없는 대화의 첫 답이 끝났다 — 어느 프로젝트의 일인지 한 번 가린다 */
+  place: (s: SessionRec, first: string) => void
   files: (botId: string) => void
   /** EA · 맡긴 일 한 줄이 생기거나 바뀌었다 */
   task: (s: SessionRec, t: BgTask) => void
@@ -594,7 +599,7 @@ export class SessionManager extends EventEmitter {
   }
   info(r: SessionRec): SessionInfo {
     const w = this.workers.get(r.id)
-    return { id: r.id, botId: r.botId, name: r.name, vendor: r.vendor, state: r.state, cliSessionId: r.cliSessionId, createdAt: r.createdAt, lastActivity: r.lastActivity, inflight: r.inflight, lastReplyAt: r.lastReplyAt, readAt: r.readAt, alive: !!w?.alive, hibernated: !w && !!r.cliSessionId, bg: bgRunCount(r.tasks, r.items), pending: w ? [...w.pending.values()] : [], lastError: r.lastError, routine: r.routine, ...(r.comm ? { comm: true } : {}), ...(r.loose ? { loose: true } : {}), ...(r.moving ? { moving: r.moving } : {}), ...(r.task ? { task: r.task } : {}), ...(r.unsent ? { unsent: r.unsent } : {}), ...(r.channel ? { channel: r.channel } : {}), ...(r.delegatedFrom && !r.comm ? { delegated: true } : {}), ...(r.delegatedFrom ? { delegatedFrom: r.delegatedFrom } : {}), ...(r.adopted ? { adopted: true } : {}), ...(r.exChannel ? { exChannel: true } : {}), ...(r.exComm ? { exComm: true } : {}), ...(r.queue?.length ? { queue: r.queue } : {}), ...(r.held ? { held: true } : {}), ...(r.stopped ? { stopped: r.stopped } : {}), activity: r.activity, turnStartedAt: r.turnStartedAt, ...(r.docReq ? { docReq: r.docReq } : {}), model: r.model, effort: r.effort, permissionMode: r.permissionMode, ...(this.liveModeOf(r, w) ? { liveMode: this.liveModeOf(r, w) } : {}), ...(r.modeApplied ? { modeApplied: r.modeApplied } : {}), ctx: r.ctx, restartPending: r.restartPending, ...(r.slash?.length ? { slashN: r.slash.length } : {}), ...(r.asks?.length ? { asks: r.asks } : {}), ...(r.replySum ? { replySum: r.replySum } : {}) }
+    return { id: r.id, botId: r.botId, name: r.name, vendor: r.vendor, state: r.state, cliSessionId: r.cliSessionId, createdAt: r.createdAt, lastActivity: r.lastActivity, inflight: r.inflight, lastReplyAt: r.lastReplyAt, readAt: r.readAt, alive: !!w?.alive, hibernated: !w && !!r.cliSessionId, bg: bgRunCount(r.tasks, r.items), pending: w ? [...w.pending.values()] : [], lastError: r.lastError, routine: r.routine, ...(r.comm ? { comm: true } : {}), ...(r.loose ? { loose: true } : {}), ...(r.moving ? { moving: r.moving } : {}), ...(r.task ? { task: r.task } : {}), ...(r.guess?.to && !r.guess.did ? { guess: { to: r.guess.to, why: r.guess.why ?? '' } } : {}), ...(r.unsent ? { unsent: r.unsent } : {}), ...(r.channel ? { channel: r.channel } : {}), ...(r.delegatedFrom && !r.comm ? { delegated: true } : {}), ...(r.delegatedFrom ? { delegatedFrom: r.delegatedFrom } : {}), ...(r.adopted ? { adopted: true } : {}), ...(r.exChannel ? { exChannel: true } : {}), ...(r.exComm ? { exComm: true } : {}), ...(r.queue?.length ? { queue: r.queue } : {}), ...(r.held ? { held: true } : {}), ...(r.stopped ? { stopped: r.stopped } : {}), activity: r.activity, turnStartedAt: r.turnStartedAt, ...(r.docReq ? { docReq: r.docReq } : {}), model: r.model, effort: r.effort, permissionMode: r.permissionMode, ...(this.liveModeOf(r, w) ? { liveMode: this.liveModeOf(r, w) } : {}), ...(r.modeApplied ? { modeApplied: r.modeApplied } : {}), ctx: r.ctx, restartPending: r.restartPending, ...(r.slash?.length ? { slashN: r.slash.length } : {}), ...(r.asks?.length ? { asks: r.asks } : {}), ...(r.replySum ? { replySum: r.replySum } : {}) }
   }
   /**
    * EB · 이 세션이 **실제로** 도는(돌) 모드 — 살아 있는 워커가 말한 값이 정본이다. 워커가 없거나 아직 말해 주지 않았으면,
@@ -872,6 +877,17 @@ export class SessionManager extends EventEmitter {
       this.persist(r); this.emit('sessions', r.botId)
     }).catch(() => {})
   }
+
+  /** OT · 한 대화에 한 번. 사람의 첫마디로 가린다 — 답을 지우거나 옮긴 뒤에는 다시 묻지 않는다 */
+  private askPlace(r: SessionRec): void {
+    if (!r.loose || r.moving || r.guess || r.routine || r.channel || r.comm) return
+    const q = r.items.find((i) => i.kind === 'user' && !(i as { from?: string }).from) as { text?: string } | undefined; if (!q?.text) return
+    r.guess = { asked: Date.now() }; this.persist(r); this.emit('place', r, q.text)
+  }
+  /** OT · 권할 곳이 나왔다(`to`) · 사람이 눌렀다(`did`) */
+  setGuess(id: string, x: Partial<TalkGuess>): void { const r = this.recs.get(id); if (!r) return; r.guess = { asked: Date.now(), ...r.guess, ...x }; this.persist(r); this.emit('sessions', r.botId) }
+  /** OT · 첫 말 앞에 워커에게만 붙일 글 */
+  setPrelude(id: string, text: string): void { const r = this.recs.get(id); if (r) { r.prelude = text; this.persist(r) } }
 
   /**
    * OS · 오케스트레이터가 맡긴 턴이 끝나면 답 요약 — 앞 세 줄을 바로 세우고(`wait`) Haiku 가 줄이면 바꾼다(`llm`), 실패면 앞 세 줄(`head`).
@@ -1668,6 +1684,7 @@ export class SessionManager extends EventEmitter {
       this.persist(r); this.emit('sessions', r.botId)
       if (!line.is_error) this.llmRetitle(r)
       if (!line.is_error && !humanStop) this.taskSum(r)
+      if (!line.is_error && !humanStop) this.askPlace(r)
     }
   }
 
