@@ -24,7 +24,7 @@ const api = async (p, body) => { const r = await fetch(base + '/api' + p, { meth
 for (let i = 0; i < 40; i++) { try { await fetch(base + '/api/health'); break } catch { await wait(250) } }
 const bot = await api('/bots/start', { rel: '3. Area/제품_Rondo' })
 const club = await api('/bots/start', { rel: '3. Area/모임_독서' })
-const a = await api(`/bots/${bot.id}/sessions`, { name: '보는 세션' })
+const a = await api(`/bots/${bot.id}/sessions`, { name: '보는 대화' })
 const runs = []
 for (const n of ['일 하나', '일 둘']) runs.push(await api(`/bots/${bot.id}/sessions`, { name: n }))
 runs.push(await api(`/bots/${club.id}/sessions`, { name: '발제 정리' }))

@@ -183,7 +183,7 @@ export function routineTarget(reg: Registry, callerId: string, a: Record<string,
   if (callerId !== ORCH_ID) throw new Error('다른 폴더의 루틴은 오케스트레이터만 고칠 수 있어요 — 필요하면 orch_ask 로 부탁하세요')
   // 작은 지적 · id·폴더 경로가 먼저 · 이름이 같은 봇이 둘이면 첫 봇을 고르지 않고 거절한다(엉뚱한 폴더 루틴을 고치지 않게)
   const all = reg.bots(), exact = all.find((x) => x.id === q || x.rel === q)
-  const named = exact ? [exact] : all.filter((x) => x.name === q || x.name.toLowerCase() === q.toLowerCase())
+  const named = exact ? [exact] : all.filter((x) => x.name === q || x.name.toLowerCase() === q.toLowerCase() || (x.id === ORCH_ID && q === '오케스트레이터'))   /* OT · 옛 이름으로도 부른다 — 볼트 지침과 다른 봇이 그렇게 적어 두었다 */
   if (named.length > 1) throw new Error(`«${q}» 이라는 봇이 ${named.length}개예요 — 폴더 경로로 골라 주세요: ${named.map((x) => x.rel).join(' · ')}`)
   const b = named[0]
   if (!b) throw new Error(`«${q}» 이라는 봇이 없어요 — bots_list 로 이름을 보세요`)
@@ -207,7 +207,7 @@ function followNote(moved: BotMoved[] | undefined): string {
 async function callTool(host: Host, botId: string, name: string, a: Record<string, unknown>, sid = ''): Promise<unknown> {
   const reg: Registry = host.registry
   const s = (k: string) => (typeof a[k] === 'string' ? (a[k] as string) : '')
-  const findBot = (q: string) => reg.bots().find((b) => b.id === q || b.name === q || b.rel === q || b.name.toLowerCase() === q.toLowerCase())
+  const findBot = (q: string) => reg.bots().find((b) => b.id === q || b.name === q || (b.id === ORCH_ID && q === '오케스트레이터') || b.rel === q || b.name.toLowerCase() === q.toLowerCase())
   switch (name) {
     case 'bots_list': return reg.bots().map((b, i) => { const ss = host.sessions.list(b.id); return { id: b.id, name: b.name, displayName: b.displayName, rel: b.rel, ...(b.orchestrator ? {} : { order: i - 1, orderedBy: b.orderedBy ?? null }), sessions: ss.length, awaiting: ss.filter((x) => x.state === 'awaiting_input').length, running: ss.filter((x) => x.state === 'running').length, lastActivity: ss[0]?.lastActivity ?? null } })
     case 'bots_candidates': return reg.candidates().map((c) => ({ rel: c.rel, section: c.section, harness: c.harness, active: c.active, modified: new Date(c.mtime).toISOString() }))

@@ -48,9 +48,9 @@ export async function leftRail({ br, check, port = 7487, shots = '' }) {
     must(up, '검사 전제 깨짐 — 호스트가 안 떴다 ' + out.slice(-200))
     const bots = []; for (const r of RELS) bots.push(await api('/bots/start', { rel: r }))
     const [hack, , rondo, cfo, biz] = bots
-    const s1 = await api(`/bots/${rondo.id}/sessions`, { name: '첫 세션' })
+    const s1 = await api(`/bots/${rondo.id}/sessions`, { name: '첫 대화' })
     // 안 읽은 답 하나 — 보지 않는 폴더의 세션이 답을 끝낸다
-    const sb = await api(`/bots/${biz.id}/sessions`, { name: '자문 세션' })
+    const sb = await api(`/bots/${biz.id}/sessions`, { name: '자문 대화' })
     await api(`/sessions/${sb.id}/send`, { text: '안녕' })
     await until(async () => ['done', 'idle'].includes((await api(`/sessions/${sb.id}/chat`)).info.state) && !!(await api(`/sessions/${sb.id}/chat`)).info.lastReplyAt, '스텁 답이 안 끝난다')
     const hostNums = async () => {
@@ -84,7 +84,7 @@ export async function leftRail({ br, check, port = 7487, shots = '' }) {
     await check('L1 데스크톱 — 플래너 · 찾기 → 지금 폴더 → 사이 선 → 폴더 찾기 → 모든 폴더 → 상황판 한 줄 → 숫자 줄 → 발', async () => {
       const o = await rail()
       must(JSON.stringify(o.nav) === JSON.stringify(['플래너', '찾기']), '맨 위 줄 ' + JSON.stringify(o.nav))
-      must(!o.band, '기다리는 세션이 없는데 띠가 섰다')
+      must(!o.band, '기다리는 대화가 없는데 띠가 섰다')
       must(o.cur && o.spl && o.navB.t < o.cur.t && o.cur.b <= o.spl.t + 1 && o.spl.b <= o.find.t + 1 && o.find.b <= o.list.t + 1 && o.list.b <= o.line.t + 1 && o.line.b <= o.nums.t + 1 && o.nums.b <= o.foot.t + 1, '순서 ' + JSON.stringify(o))
       must(o.curId === rondo.id && o.curOn, '지금 폴더가 위에 없다 ' + JSON.stringify({ cur: o.curId, on: o.curOn }))
       must(o.ids.length === 5 && o.ids.filter((x) => x === rondo.id).length === 1 && o.listOn === rondo.id, '🔴 LS: 지금 폴더가 아래 목록에서 빠졌거나 표시가 없다 ' + JSON.stringify({ ids: o.ids, on: o.listOn }))
@@ -96,9 +96,9 @@ export async function leftRail({ br, check, port = 7487, shots = '' }) {
 
     await check('L2 숫자 줄 — 숫자가 호스트와 같다 · 0 이면 숫자가 없다 · 칸마다 그 창이 열린다', async () => {
       const h = await hostNums()
-      must(h.sess === 1 && h.note >= 1, '검사 전제 — 안 읽은 세션 1 · 알림 1 이상이어야 한다 ' + JSON.stringify(h))
+      must(h.sess === 1 && h.note >= 1, '검사 전제 — 안 읽은 대화 1 · 알림 1 이상이어야 한다 ' + JSON.stringify(h))
       const ui = () => pg.evaluate(() => Object.fromEntries([...document.querySelectorAll('.side.left .numrow .ncell')].map((c) => [c.querySelector('.l').textContent, { n: c.querySelector('.v b')?.textContent ?? null, icon: !!c.querySelector('.v svg'), h: Math.round(c.getBoundingClientRect().height), aria: c.getAttribute('aria-label') }])))
-      await until(async () => { const u = await ui(); return !u['세션'] && u['알림'].n === String(h.note) && !u['할 일'] }, '숫자가 호스트와 다르다 ' + JSON.stringify({ h, ui: await ui() }))
+      await until(async () => { const u = await ui(); return !u['대화'] && u['알림'].n === String(h.note) && !u['할 일'] }, '숫자가 호스트와 다르다 ' + JSON.stringify({ h, ui: await ui() }))
       const u = await ui()
       must(u['루틴'].n === null && u['루틴'].icon && u['설정'].n === null && u['설정'].icon, '0 인 칸에 숫자가 섰다 ' + JSON.stringify(u))
       must(u['루틴'].aria === '루틴', '읽어 주는 이름 ' + JSON.stringify(u))
@@ -261,7 +261,7 @@ export async function leftRail({ br, check, port = 7487, shots = '' }) {
         must(a.plan > 0 && a.plan < a.band && a.band < a.cur && a.cur < a.find && a.find < a.firstRow, '순서 ' + JSON.stringify(a))
         must(a.seen >= 2 && a.rows === 6 && a.firstRow < a.barT, '첫 화면에 보이는 봇 줄 ' + JSON.stringify({ seen: a.seen, rows: a.rows }))
         must(a.line > 0 && a.line < a.nums && Math.abs(a.barB - a.vh) <= 1, '바닥 묶음 ' + JSON.stringify(a))
-        must(JSON.stringify(a.cells.map((c) => c.l).slice(0, 4)) === JSON.stringify(['세션', '알림', '플래너', '루틴']) && a.cells.every((c) => c.h >= 44 && c.w >= 44) && !a.cells.some((c) => c.l === '설정'), '숫자 줄 칸(폰의 설정은 머리줄 ⚙ 가 연다) ' + JSON.stringify(a.cells))
+        must(JSON.stringify(a.cells.map((c) => c.l).slice(0, 4)) === JSON.stringify(['대화', '알림', '플래너', '루틴']) && a.cells.every((c) => c.h >= 44 && c.w >= 44) && !a.cells.some((c) => c.l === '설정'), '숫자 줄 칸(폰의 설정은 머리줄 ⚙ 가 연다) ' + JSON.stringify(a.cells))
         must(a.bandRow.every((x) => x >= 44) && a.bandBtn.every((x) => x >= 32) && a.sortH >= 44 && a.findH >= 44, '손가락 크기 — 띠 줄 44 · 줄 안 단추 32 · 정렬 · 찾기 44 ' + JSON.stringify({ findH: a.findH, bandRow: a.bandRow, bandBtn: a.bandBtn, sortH: a.sortH }))
         must(!a.old.length && a.sw <= a.vw, '옛 것이 남았거나 가로 넘침 ' + JSON.stringify(a))
         // 굴려도 찾기 칸은 위에 붙어 있다

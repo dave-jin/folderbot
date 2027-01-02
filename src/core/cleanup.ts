@@ -36,7 +36,7 @@ export function sessLocked(x: Pick<SessionInfo, 'state' | 'lastReplyAt' | 'readA
 }
 
 export type CleanFilter = 'old' | 'bot' | 'routine' | 'done' | 'all'
-export const CLEAN_FILTER_LABEL: Record<CleanFilter, string> = { old: '7일 넘게 안 씀', bot: '봇끼리 세션', routine: '루틴', done: '끝남', all: '모든 세션' }
+export const CLEAN_FILTER_LABEL: Record<CleanFilter, string> = { old: '7일 넘게 안 씀', bot: '봇끼리 대화', routine: '루틴', done: '끝남', all: '모든 대화' }
 /** 처음 열 때 골라 두는 거름 — 시안 B */
 export const CLEAN_DEFAULT: CleanFilter[] = ['old', 'bot']
 

@@ -31,7 +31,7 @@ export interface SteerVerdict {
 }
 
 export const STEER_WHY: Record<SteerBlock, string> = {
-  codex: 'Codex 세션은 일하는 중에 말을 받지 못해요 — [지금 보내기] 는 하던 단계를 멈추고 보내요',
+  codex: 'Codex 대화는 일하는 중에 말을 받지 못해요 — [지금 보내기] 는 하던 단계를 멈추고 보내요',
   idle: '지금 도는 턴이 없어요 — 바로 보내면 돼요',
   card: '승인·질문 카드에 먼저 답해 주세요 — 카드가 걸린 동안에는 끼워 넣지 않아요',
   notHuman: '다른 봇의 말·편지·보고는 끼워 넣지 않아요 — 제 차례에 따로 돌아야 해요'

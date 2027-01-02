@@ -11,7 +11,7 @@ export function CiteChip({ at, hold, onUnhold }: { at: CiteAt; hold?: DocRef | n
   const sel = r.kind === 'sel'
   return <div className={`cref${sel ? ' sel' : ''}`} role="group" aria-label={sel ? '문서에서 고른 글을 함께 보내요' : '보고 있는 문서를 함께 알려요'} title={sel ? r.text : r.abs}>
     <Icon n={sel ? 'list' : 'doc'} size={12} /><b>{r.name}</b><span>{sel ? `«${flat(r.text ?? '').slice(0, 200)}»` : r.sec ?? ''}</span>
-    <button className="x" aria-label={sel ? '고른 글 떼기' : '이 세션에서 문서 떼기'} title={sel ? '고른 글 떼기' : '이 세션에서 떼기'} onMouseDown={(e) => e.preventDefault()} onClick={() => (hold === undefined ? dropCite(at) : onUnhold())}><Icon n="x" size={11} /></button>
+    <button className="x" aria-label={sel ? '고른 글 떼기' : '이 대화에서 문서 떼기'} title={sel ? '고른 글 떼기' : '이 대화에서 떼기'} onMouseDown={(e) => e.preventDefault()} onClick={() => (hold === undefined ? dropCite(at) : onUnhold())}><Icon n="x" size={11} /></button>
   </div>
 }
 

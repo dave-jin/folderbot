@@ -36,5 +36,5 @@ export function cutAskNote(pending: { ask?: boolean; displayName: string; input:
       lines.push(`· ${String(q.question ?? '')}${opts.length ? `\n  고를 것: ${opts.join(' / ')}` : ''}`)
     }
   }
-  return ['답을 기다리던 중에 세션이 끊겨 카드가 닫혔어요 — 아래에 글로 답해 주시면 이어서 할게요.', ...lines].join('\n')
+  return ['답을 기다리던 중에 대화가 끊겨 카드가 닫혔어요 — 아래에 글로 답해 주시면 이어서 할게요.', ...lines].join('\n')
 }

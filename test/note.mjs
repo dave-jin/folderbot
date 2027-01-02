@@ -27,7 +27,7 @@ const host = spawn('node', ['bin/folderbot.mjs', 'start', '--port', String(PORT)
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 const api = async (p, body) => { const r = await fetch(base + '/api' + p, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }); return r.json().catch(() => null) }
 for (let i = 0; i < 40; i++) { try { await fetch(base + '/api/health'); break } catch { await wait(250) } }
-const lec = await api('/bots/start', { rel: L }); await api(`/bots/${lec.id}/sessions`, { name: '보는 세션' })
+const lec = await api('/bots/start', { rel: L }); await api(`/bots/${lec.id}/sessions`, { name: '보는 대화' })
 writeFileSync(join(root, `.folderbot/ops/runs-${today.slice(0, 7)}.jsonl`), ['아침 뉴스', '영수증', '메일 훑기', '주간 표'].flatMap((n, i) => [{ ts: `${today}T00:0${i}:00`, event: 'start', botId: lec.id, bot: '강의', routine: n, run: `r${i}` }, { ts: `${today}T00:0${i}:30`, event: 'end', botId: lec.id, bot: '강의', routine: n, run: `r${i}`, ok: i !== 1, result: i === 1 ? 'fail' : 'ok' }]).map((x) => JSON.stringify(x)).join('\n') + '\n')
 const { chromium } = await import('playwright-core')
 const br = await chromium.launch({ executablePath: PW_CHROMIUM, args: ['--no-sandbox'] })

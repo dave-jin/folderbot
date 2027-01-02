@@ -49,7 +49,7 @@ export function startSession(o: StartOpts): string {
     o.dispatch({ type: 'unghost', id })
     // 그새 다른 세션으로 옮겨 갔으면 끌어오지 않는다 — 아직 이 세션을 보고 있을 때만 되돌린다
     if (decodeURIComponent(location.hash).includes(id)) o.go(o.bot.id, o.prev)
-    o.say(`새 세션을 못 만들었어요 — ${e.message}`)
+    o.say(`새 대화를 못 만들었어요 — ${e.message}`)
   })
   return id
 }

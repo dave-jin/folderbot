@@ -309,7 +309,7 @@ export class Registry extends EventEmitter {
     this.emit('bots', this.bots(), meta)
   }
   bots(): Bot[] {
-    const orch: Bot = { id: ORCH_ID, rel: '', abs: this.root, name: '오케스트레이터', displayName: '오케스트레이터', section: '관제', color: ORCH_COLOR, orchestrator: true, startedAt: 0, vendor: 'claude', routines: this.orchRoutines() }
+    const orch: Bot = { id: ORCH_ID, rel: '', abs: this.root, name: '관리자', displayName: '관리자', section: '관제', color: ORCH_COLOR, orchestrator: true, startedAt: 0, vendor: 'claude', routines: this.orchRoutines() }
     const rest = this.active.map((a) => this.toBot(a)).filter((b): b is Bot => !!b)
     return [orch, ...rest]
   }

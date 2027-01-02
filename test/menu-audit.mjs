@@ -69,17 +69,17 @@ try {
   same('맥 바꾸기', await pg.$$eval('.macpop .mact', (l) => l.map((b) => b.textContent.trim())), ['맥 추가 · 관리…'])
   await pg.click('.macpop .mact'); same('맥 추가 · 관리 → 관리 창', await pg.evaluate(() => window.__managed), 1)
   await pg.evaluate(() => { location.hash = 'bot=orch&full=1' }); await wait(900)
-  same('오케스트레이터 ⋯ — 안 읽은 것이 없으면 없다', await pg.$$eval('.panel .ptools .tb.more', (l) => l.length), 0)
+  same('관리자 ⋯ — 안 읽은 것이 없으면 없다', await pg.$$eval('.panel .ptools .tb.more', (l) => l.length), 0)
   await pg.click('.composer .cin'); await pg.click('.cbar button[title="첨부"]'); await pg.waitForSelector('.cpop.plus'); await wait(150)
-  same('오케스트레이터 +', await plus(pg), ['파일 올리기', '볼트에서 고르기'])
+  same('관리자 +', await plus(pg), ['파일 올리기', '볼트에서 고르기'])
   await pg.keyboard.press('Escape'); await wait(200)
   // 보고 있지 않은 세션에 답이 오면 ⋯ 가 다시 서고, «모두 읽음» 하나가 있고, 누르면 단추째 사라진다
-  const os = await api('/bots/orch/sessions', { name: '안 보는 세션' }); await api(`/sessions/${os.id}/send`, { text: '안녕' })
+  const os = await api('/bots/orch/sessions', { name: '안 보는 대화' }); await api(`/sessions/${os.id}/send`, { text: '안녕' })
   const late = async () => { const x = (await api('/bots/orch/sessions')).find((y) => y.id === os.id); return x && x.state !== 'running' && (x.lastReplyAt ?? 0) > (x.readAt ?? 0) }
   same('검사 전제 · 안 읽은 답이 생겼다', await until(late), true)
-  same('오케스트레이터 ⋯ — 안 읽은 것이 있으면 선다', await until(async () => !!(await pg.$('.panel .ptools .tb.more'))), true)
+  same('관리자 ⋯ — 안 읽은 것이 있으면 선다', await until(async () => !!(await pg.$('.panel .ptools .tb.more'))), true)
   if (await pg.$('.panel .ptools .tb.more')) {
-    await pg.click('.panel .ptools .tb.more'); await pg.waitForSelector('.menu'); await wait(150); same('오케스트레이터 ⋯ 항목', await names(pg), ['모두 읽음'])
+    await pg.click('.panel .ptools .tb.more'); await pg.waitForSelector('.menu'); await wait(150); same('관리자 ⋯ 항목', await names(pg), ['모두 읽음'])
     await pg.locator('.menu button', { hasText: '모두 읽음' }).click(); same('모두 읽으면 ⋯ 가 사라진다', await until(async () => !(await pg.$('.panel .ptools .tb.more')) && !(await pg.$('.menu'))), true)
   }
   same('오류', errs, []); await pg.close()
@@ -99,7 +99,7 @@ try {
   await ph.locator('.composer.ph .cleft .plusb').tap(); await wait(300)
   // 새 세션 메뉴 — «취소» 없이, 마우스 신호가 안 오는 손가락 누름(iPhone 의 빈 곳)으로도 닫힌다
   await ph.locator('[data-phone-new]').first().tap(); await ph.waitForSelector('.menu'); await wait(200)
-  same('폰 새 세션', await names(ph), ['Claude Code', 'Codex'])
+  same('폰 새 대화', await names(ph), ['Claude Code', 'Codex'])
   await ph.evaluate(() => document.querySelector('.menu button span').dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', bubbles: true }))); await wait(150)
   same('메뉴 안을 만지면 안 닫힌다', await ph.$$eval('.menu', (l) => l.length), 1)
   await ph.evaluate(() => document.body.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', bubbles: true }))); await wait(200)

@@ -372,7 +372,7 @@ export class Host {
    */
   steerSession(bot: Bot, sessionId: string, text: string, client?: ClientCtx): { how: 'steered' | 'sent'; sessionId: string } {
     const r = this.sessions.get(sessionId)
-    if (!r || r.botId !== bot.id) throw new Error('그런 세션이 없어요')
+    if (!r || r.botId !== bot.id) throw new Error('그런 대화가 없어요')
     const v = this.sessions.steerCheck(r, bot)
     if (!v.ok && !v.sendable) throw new SteerRefused(v.text ?? '지금은 끼워 넣을 수 없어요', v.why ?? 'idle')
     const loggedOut = this.auth.verdict === 'unreadable' || this.auth.verdict === 'loggedout'
@@ -410,7 +410,7 @@ export class Host {
    * 문서에 적은 할 일은 그 문서와 함께 있어야 하므로 대화만 간다.
    */
   moveSession(sid: string, to: string, only = false): { how: 'moved' | 'later' | 'same'; from: string; task: boolean } {
-    const r = this.sessions.get(sid); if (!r) throw new Error('세션을 찾지 못했어요')
+    const r = this.sessions.get(sid); if (!r) throw new Error('대화를 찾지 못했어요')
     const loose = to === INBOX_ID, bot = this.registry.bot(loose ? ORCH_ID : to); if (!bot) throw new Error('옮길 프로젝트를 찾지 못했어요')
     const from = r.loose ? INBOX_ID : r.botId, hit = !only && r.task && to !== ORCH_ID ? this.day.byTask(r.task) : null
     if (hit && !hit.rel && hit.botId === from && from !== to) { this.day.assign(hit.t.line, hit.t.title, to, from); return { how: r.moving ? 'later' : 'moved', from, task: true } }
@@ -433,7 +433,7 @@ export class Host {
   }
   /** OT · 대화를 할 일로 남긴다 — 그 프로젝트(없으면 인박스)의 todo.md 에 적고 번호로 잇는다. 이미 할 일이면 날짜만 바꾼다 */
   keepTalk(sid: string, day?: string | null): { task: string; folder: string; title: string; made: boolean } {
-    const r = this.sessions.get(sid); if (!r) throw new Error('세션을 찾지 못했어요')
+    const r = this.sessions.get(sid); if (!r) throw new Error('대화를 찾지 못했어요')
     if (r.channel || r.comm || r.routine || (r.botId === ORCH_ID && !r.loose)) throw new Error('이 대화는 할 일로 남길 수 없어요')
     const hit = r.task ? this.day.byTask(r.task) : null
     if (hit) { if (day !== undefined) this.day.plan(hit.rel ? `${hit.botId}|${hit.rel}` : hit.botId, hit.t.line, hit.t.title, day, null); return { task: r.task!, folder: hit.botId, title: hit.t.title, made: false } }
@@ -479,7 +479,7 @@ export class Host {
   sendToBot(bot: Bot, text: string, sessionId?: string, name?: string, from?: string, opts: { model?: string; effort?: string; permissionMode?: PermissionMode; vendor?: 'claude' | 'codex'; client?: ClientCtx; grant?: string[] } = {}): string {
     let r = sessionId ? this.sessions.get(sessionId) : undefined
     // 🔴 다른 봇의 세션에 이 봇 신분으로 말을 넣지 않는다 — 잠든 세션이면 이 봇의 MCP·시스템 프롬프트로 깨어나 신분이 섞인다(맥락 상황판 최종 검토 2)
-    if (r && r.botId !== bot.id) throw Object.assign(new Error(`그 세션은 ${this.registry.bot(r.botId)?.name ?? r.botId} 봇의 세션이에요 — 그 봇으로 보내 주세요`), { code: 'wrong-bot' })
+    if (r && r.botId !== bot.id) throw Object.assign(new Error(`그 대화는 ${this.registry.bot(r.botId)?.name ?? r.botId} 봇의 대화예요 — 그 봇으로 보내 주세요`), { code: 'wrong-bot' })
     // 🔴 봇끼리 오가는 말은 받는 봇의 «🤝 소통» 세션 하나로 (2026-10-02 Dave) — 세션을 집어 보냈으면 그 세션으로(답 돌려주기)
     if (!r && from && !name) r = this.sessions.commOf(bot, from)
     if (!r) {

@@ -971,7 +971,7 @@ export class Gateway {
     if (p === '/api/bots/unfix' && m === 'POST') { const b = await body(); try { reg.unfix(String(b.id)) } catch (e) { return json(400, { error: (e as Error).message }) } h.afterBotsChanged(); return json(200, { ok: true }) }
     if (seg[1] === 'bots' && seg[2]) {
       const bot = botOf(seg[2]); const sub = seg[3]
-      if (sub === 'stop' && m === 'POST') { if (bot.orchestrator) throw new Error('오케스트레이터는 정지할 수 없어요'); reg.stop(bot.id); h.afterBotsChanged(); return json(200, { ok: true }) }
+      if (sub === 'stop' && m === 'POST') { if (bot.orchestrator) throw new Error('관리자는 정지할 수 없어요'); reg.stop(bot.id); h.afterBotsChanged(); return json(200, { ok: true }) }
       // CN · 몸 색 고르기 — 판 12색만 · 주황은 오케스트레이터 전용(registry.setColor 가 거절한다)
       // DZ · 마감 바꾸기 (2026-12-02 Dave «A안») — 폴더 이름의 날짜 머리만 바꾼다. 봇·세션은 따라가고, Craft·드라이브 짝 이름은 앱이 못 바꾸니 오케스트레이터에게 알린다
       if (sub === 'due' && m === 'POST') {
@@ -999,11 +999,11 @@ export class Gateway {
         const id = b.id === undefined ? undefined : String(b.id)
         if (id !== undefined) {
           const v = h.sessions.acceptId(id, bot.id)
-          if (v === 'bad') return json(400, { error: '세션 id 를 쓸 수 없어요' })
+          if (v === 'bad') return json(400, { error: '대화 id 를 쓸 수 없어요' })
           if (v === 'same') return json(200, h.sessions.info(h.sessions.get(id)!))
         }
         const tag = b.task !== undefined || b.after !== undefined ? h.tagTalk({ task: b.task ? String(b.task) : undefined, after: b.after ? String(b.after) : undefined }) : {}   // OT
-        const s = h.sessions.create(bot, tag.name ?? String(b.name ?? '새 세션'), { ...(tag.task ? { task: tag.task } : {}), permissionMode: isPermMode(b.permissionMode) ? b.permissionMode : undefined, model: b.model ? String(b.model) : undefined, vendor: vd, id, ...(b.loose === true && bot.orchestrator ? { loose: true } : {}) })
+        const s = h.sessions.create(bot, tag.name ?? String(b.name ?? '새 대화'), { ...(tag.task ? { task: tag.task } : {}), permissionMode: isPermMode(b.permissionMode) ? b.permissionMode : undefined, model: b.model ? String(b.model) : undefined, vendor: vd, id, ...(b.loose === true && bot.orchestrator ? { loose: true } : {}) })
         if (tag.prelude) h.sessions.setPrelude(s.id, tag.prelude)
         return json(200, h.sessions.info(s))
       }
@@ -1481,7 +1481,7 @@ export class Gateway {
       if (sub === 'config' && m === 'PUT') { const b = await body(); const cfg = reg.botConfig(bot.abs); Object.assign(cfg, b); reg.saveBotConfig(bot.abs, cfg); h.afterBotsChanged(); return json(200, { ok: true }) }
     }
     if (seg[1] === 'sessions' && seg[2]) {
-      const r = h.sessions.get(seg[2]); if (!r) return json(404, { error: '그런 세션이 없어요' })
+      const r = h.sessions.get(seg[2]); if (!r) return json(404, { error: '그런 대화가 없어요' })
       const bot = botOf(r.botId); const sub = seg[3]
       if (!sub && m === 'DELETE') { h.dropSession(r.id); return json(200, { ok: true }) }
       if (sub === 'chat') {
@@ -1508,7 +1508,7 @@ export class Gateway {
         }
         if (seg[5] === 'transcript' && m === 'GET') {
           const known = !!task || r.items.some((it) => it.kind === 'subagent' && it.taskId === tid)
-          if (!known) return json(404, { error: '이 세션의 작업이 아니에요' })
+          if (!known) return json(404, { error: '이 대화의 작업이 아니에요' })
           return json(200, await readSubTranscript(subTranscriptFile(r.cwd, task?.cliSid ?? r.cliSessionId, tid)))
         }
         return json(404, { error: 'not found' })

@@ -137,7 +137,7 @@ for (const [label, W, H, phone, lay] of CASES) {
     const foot = document.querySelector('.chat-foot'); if (!foot || document.querySelector('.qlist')) return
     const ic = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M3 13l2-6 6-4 2 2-4 6z"/></svg>'
     const q = document.createElement('div'); q.className = 'qlist'
-    q.innerHTML = '<div class="qhead">대기 1개 · 지금 일이 끝나면 차례로 보내요</div><div class="queue"><div class="qh"><span class="qn">대기 1</span><span class="qwho">🛠 오케스트레이터</span><span style="flex:1"></span>' +
+    q.innerHTML = '<div class="qhead">대기 1개 · 지금 일이 끝나면 차례로 보내요</div><div class="queue"><div class="qh"><span class="qn">대기 1</span><span class="qwho">🛠 관리자</span><span style="flex:1"></span>' +
       `<span class="qacts"><button class="qb send"><span>지금 보내기</span></button><button class="qb ic" aria-label="고치기">${ic}</button><button class="qb ic drop" aria-label="빼기">${ic}</button></span></div>` +
       '<button class="tx">남은 단계는 하지 말고 표만 먼저 고쳐 줘. 길어지면 세 줄에서 접힌다.</button></div>'
     foot.insertBefore(q, foot.firstChild)
@@ -150,7 +150,7 @@ for (const [label, W, H, phone, lay] of CASES) {
     if (document.querySelector('.modal.clean')) return
     const app = document.querySelector('.app'); if (!app) return
     const m = document.createElement('div'); m.className = 'modal clean manage'; m.dataset.fit = '1'
-    m.innerHTML = '<div class="modal-h"><div class="t"><b>세션</b><span class="cnt">전체 128개 · 고른 것 0개</span></div></div>' +
+    m.innerHTML = '<div class="modal-h"><div class="t"><b>대화</b><span class="cnt">전체 128개 · 고른 것 0개</span></div></div>' +
       '<div class="stabs" role="tablist">' + [['all', '전체', 128], ['wait', '내 답 기다림', 12], ['work', '일하는 중', 34], ['unread', '안 읽음', 56], ['rest', '쉼', 26]].map(([k, t, c], i) => `<button class="stab${i === 0 ? ' on' : ''}" data-tab="${k}"><span>${t}</span><span class="c">${c}</span></button>`).join('') + '</div>' +
       '<div class="ctab"></div>'
     app.appendChild(m)

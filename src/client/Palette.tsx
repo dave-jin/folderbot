@@ -92,7 +92,7 @@ export function Palette(p: PaletteProps) {
     if (qq.length < 2) { setHits({ q: '', rows: [] }); return }
     const t = window.setTimeout(() => {
       void api<{ sessionId: string; botId: string; name: string; snippet: string; where: 'name' | 'text'; bot: string }[]>(`/search?q=${encodeURIComponent(qq)}`)
-        .then((l) => setHits({ q: qq, rows: l.map((h) => ({ id: `h-${h.sessionId}`, icon: 'sub', label: h.name, sub: h.where === 'text' ? h.snippet : `${h.bot} · 세션에 쓴 글`, hint: h.where === 'text' ? h.bot : undefined, run: () => p.go(h.botId, h.sessionId) })) }))
+        .then((l) => setHits({ q: qq, rows: l.map((h) => ({ id: `h-${h.sessionId}`, icon: 'sub', label: h.name, sub: h.where === 'text' ? h.snippet : `${h.bot} · 대화에 쓴 글`, hint: h.where === 'text' ? h.bot : undefined, run: () => p.go(h.botId, h.sessionId) })) }))
         .catch(() => setHits({ q: qq, rows: [] }))
     }, 200)
     return () => window.clearTimeout(t)

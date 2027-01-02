@@ -95,7 +95,7 @@ try {
     slow = () => 60000; await open(pg, '반쪽'); await pg.click('.composer .cin'); await pg.keyboard.type('남을 글 '); await paste(pg, 'red'); await wait(700); await pg.reload(); await pg.waitForSelector('.composer .cin'); await wait(900); slow = () => 0
     const l = await look(pg), can = await pg.evaluate(() => !document.querySelector('.composer .sendb').disabled); return { alive, half: l.val, can, ok: alive.length > 0 && alive.every(Boolean) && l.chips.length === 0 && l.val.trim() === '남을 글' && can }
   })
-  await step('11 세션을 오가도', async () => {
+  await step('11 대화를 오가도', async () => {
     slow = () => 1500; const other = (await api(`/bots/${bot.id}/sessions`, { name: '다른 곳' })).id, sid = await open(pg, '오가기'); await pg.click('.composer .cin'); await pg.keyboard.type('앞 지울말 뒤'); await pg.evaluate(() => { const n = document.querySelector('.composer .cin').firstChild, r = document.createRange(); r.setStart(n, 2); r.setEnd(n, 5); const s = getSelection(); s.removeAllRanges(); s.addRange(r) })
     await paste(pg, 'red'); await wait(500); await pg.evaluate((h) => { location.hash = h }, `bot=${bot.id}&s=${other}`); await wait(700); const there = await look(pg); await wait(1100); await pg.evaluate((h) => { location.hash = h }, `bot=${bot.id}&s=${sid}`); const l = await settled(pg, 1) ?? await look(pg); await wait(300)
     await pg.evaluate(() => { document.documentElement.dataset.theme = 'light' }); await wait(200); await shot(pg, '11_라이트'); await pg.evaluate(() => { document.documentElement.dataset.theme = 'dark' }); await pg.click('.composer .sendb'); const s = await sentOf(sid)

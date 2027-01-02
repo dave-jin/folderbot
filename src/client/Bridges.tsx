@@ -186,7 +186,7 @@ export function BridgeThread({ peerId, go, say, phone, onBack, onSide }: { peerI
   if (!t) return <div className="col chat brg-thread"><div className="hdr">{back}<span className="ttl">연결</span></div><div className="empty" style={{ flex: 1 }}>{err ? `편지를 못 읽었어요 — ${err}` : '편지를 읽는 중…'}</div></div>
   const p = t.peer
   const status = (l: LetterView) => l.dir === 'in'
-    ? (l.delivered ? `채널 세션에 들어감 ${tmOnly(l.delivered)}` : l.baseline ? '처음 켤 때 있던 편지라 세션에 넣지 않았어요' : p.owner ? '세션에 넣는 중…' : p.host ? `${p.host} 가 받아요` : '아직 안 들어감')
+    ? (l.delivered ? `채널 대화에 들어감 ${tmOnly(l.delivered)}` : l.baseline ? '처음 켤 때 있던 편지라 대화에 넣지 않았어요' : p.owner ? '대화에 넣는 중…' : p.host ? `${p.host} 가 받아요` : '아직 안 들어감')
     : `${l.wake ? (l.wake.ok ? '깨우기 보냄 · ' : '깨우기 실패 · ') : ''}${l.readAt ? `${p.name} 읽음 ${tmOnly(l.readAt)}` : '아직 안 읽음'}`
   const reLine = (l: LetterView) => { if (!l.re) return ''; const r = byId.get(l.re); return r?.title ? `«${r.title}»에 대한 답` : '앞 편지에 대한 답' }
   const tip = (l: LetterView) => `${l.rel}${l.re ? `\n↩ ${l.re}` : ''}`
@@ -219,8 +219,8 @@ export function BridgeThread({ peerId, go, say, phone, onBack, onSide }: { peerI
       <span className="brg-meta" title={peerTitle(p)}>{peerLine(p)}</span>
       <span className="sp" />
       {filter !== 'all' ? <button className="brg-fpill" onClick={() => setThreadFilter('all')} title="모두 보기로">{filter === 'need' ? '정할 것만' : '주고받은 말만'} <Icon n="x" size={10} /></button> : null}
-      {p.channelSid && !onSide ? <button className="btn ghost" onClick={() => go(p.deliverBot, p.channelSid)}>채널 세션</button> : null}
-      {onSide ? <button className="ib" onClick={onSide} title="세션 · 편지함"><Icon n="panelr" size={phone ? 18 : 14} /></button> : null}
+      {p.channelSid && !onSide ? <button className="btn ghost" onClick={() => go(p.deliverBot, p.channelSid)}>채널 대화</button> : null}
+      {onSide ? <button className="ib" onClick={onSide} title="대화 · 편지함"><Icon n="panelr" size={phone ? 18 : 14} /></button> : null}
     </div>
     <div className="brg-letters" ref={scRef}>
       <div className="brg-col">
@@ -272,11 +272,11 @@ export function BridgeSide({ peerId, go, phone, onBack, onCollapse }: { peerId: 
   return <div className="col side panel brg-side" data-peer={p.id}>
     <div className="hdr">{phone && onBack ? <button className="rb glassb" onClick={onBack} title="편지로"><Icon n="back" size={20} /></button> : null}<span className="ttl">편지함</span><span className="sp" />{!phone && onCollapse ? <div className="acts"><button className="ib on" onClick={onCollapse} title="패널 접기 (⌘⇧B)"><Icon n="panelr" size={14} /></button></div> : null}</div>
     <div className="sec fix">
-      <button className="sech" onClick={() => tog('sess')}><Icon n={sec.sess ? 'chevd' : 'chev'} size={9} /><span>채널 세션</span><span className="c">{sess.length}</span></button>
+      <button className="sech" onClick={() => tog('sess')}><Icon n={sec.sess ? 'chevd' : 'chev'} size={9} /><span>채널 대화</span><span className="c">{sess.length}</span></button>
       {sec.sess ? <div className="secb" style={{ padding: '0 0 6px' }}>
-        {sess.map((x) => <button key={x.id} className="srow" onClick={() => go(p.deliverBot, x.id)} title="이 세션으로 — 편지를 받아 처리한 생각·도구 줄이 여기 있어요">
+        {sess.map((x) => <button key={x.id} className="srow" onClick={() => go(p.deliverBot, x.id)} title="이 대화로 — 편지를 받아 처리한 생각·도구 줄이 여기 있어요">
           <span className={`dot ${x.state === 'running' ? 'run' : x.state === 'awaiting_input' ? 'wait' : x.state === 'error' ? 'err' : 'none'}`} /><span className="n">{x.name}</span><span className="m">{fmtTime(x.lastActivity)}</span></button>)}
-        <div className="brg-hint">{sess.length ? `${p.name}의 편지는 ${deliver ? (deliver.displayName || deliver.name) : p.deliverBot}의 이 세션에 들어가요.` : `${p.name}가 편지를 쓰면 ${deliver ? (deliver.displayName || deliver.name) : p.deliverBot}에 채널 세션이 생겨요.`}</div>
+        <div className="brg-hint">{sess.length ? `${p.name}의 편지는 ${deliver ? (deliver.displayName || deliver.name) : p.deliverBot}의 이 대화에 들어가요.` : `${p.name}가 편지를 쓰면 ${deliver ? (deliver.displayName || deliver.name) : p.deliverBot}에 채널 대화가 생겨요.`}</div>
       </div> : null}
     </div>
     <div className="divy" style={{ cursor: 'default' }} />

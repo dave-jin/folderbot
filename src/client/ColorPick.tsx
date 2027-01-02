@@ -33,7 +33,7 @@ export function ColorHost({ say }: { say: (m: string) => void }) {
       <div className="grip" />
       <div className="cprev"><FolderBot color={cur} size={40} mono /><span><b>{b.displayName || b.name}</b><small>색 바꾸기 — 이 폴더의 .bot.yml 에 저장돼요</small></span></div>
       <div className="cgrid">{PALETTE.map((p) => <button key={p.hex} className={`csw ${cur === p.hex ? 'on' : ''}`} style={{ background: p.hex }} title={p.name} aria-label={p.name} aria-pressed={cur === p.hex} disabled={!!busy} onClick={() => void choose(p.hex)} />)}</div>
-      <div className="clock"><span className="csw" style={{ background: ORCH_COLOR }} aria-hidden="true" />주황은 오케스트레이터 전용이라 고를 수 없어요</div>
+      <div className="clock"><span className="csw" style={{ background: ORCH_COLOR }} aria-hidden="true" />주황은 관리자 전용이라 고를 수 없어요</div>
     </div>
   </>
 }

@@ -43,7 +43,7 @@ export async function rightPanel({ br, check, port = 7485, shots = '' }) {
     must(up, '검사 전제 깨짐 — 호스트가 안 떴다 ' + out.slice(-200))
     const bot = await api('/bots/start', { rel: REL })
     await api(`/bots/${bot.id}/routines`, { routines: [{ name: '아침 정리', cron: '0 9 * * *', prompt: '훑어 줘' }] }, 'PUT')
-    const s1 = await api(`/bots/${bot.id}/sessions`, { name: '첫 세션' })
+    const s1 = await api(`/bots/${bot.id}/sessions`, { name: '첫 대화' })
     const ovw = () => api(`/bots/${bot.id}/overview`)
 
     await check('R1 호스트 — 개요는 폴더에 있는 것만 모은다(«현재 목표» 줄 그대로 · 제안 수 · 가장 이른 마감)', async () => {
@@ -147,8 +147,8 @@ export async function rightPanel({ br, check, port = 7485, shots = '' }) {
       await pg.click('.ptools .tb.more'); must(await closed('body > div > .menu'), '같은 단추로 안 닫힌다(⋯)')
     })
 
-    await check('R7 내 답을 기다리는 세션이 생기면 «답 대기 1» · 누르면 그 세션으로 · 봇이 만든 파일이 «최근 만든 것» 에', async () => {
-      const s2 = await api(`/bots/${bot.id}/sessions`, { name: '승인 세션' })
+    await check('R7 내 답을 기다리는 대화가 생기면 «답 대기 1» · 누르면 그 대화로 · 봇이 만든 파일이 «최근 만든 것» 에', async () => {
+      const s2 = await api(`/bots/${bot.id}/sessions`, { name: '승인 대화' })
       await api(`/sessions/${s2.id}/send`, { text: '승인이 필요한 일 해 줘' })
       await until(async () => (await api(`/sessions/${s2.id}/chat`)).info.state === 'awaiting_input', '승인 대기가 안 된다')
       must((await ovw()).mine.asks === 1, '호스트 답 대기 수 ' + JSON.stringify((await ovw()).mine))
@@ -203,14 +203,14 @@ export async function rightPanel({ br, check, port = 7485, shots = '' }) {
     })
 
     // 2026-12-10 — 오케스트레이터 ⋯ 에는 «모두 읽음» 하나뿐이라 안 읽은 것이 없으면 ⋯ 도 없다(안 읽은 것이 있을 때는 menu-audit 가 잰다)
-    await check('R9 오케스트레이터 패널은 개요 자리를 비운다 · 도구 막대에 명령·스킬이 없다', async () => {
+    await check('R9 관리자 패널은 개요 자리를 비운다 · 도구 막대에 명령·스킬이 없다', async () => {
       const og = await br.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 })
       try {
         await og.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
         await og.goto(`${base}/#bot=orch&full=1`); await og.waitForSelector('.composer', { timeout: 10000 }); await og.waitForSelector('.panel .ptools', { timeout: 5000 }); await wait(500)
         const o = await og.evaluate(() => { const p = document.querySelector('.panel'); return { ttl: p.querySelector('.hdr .ttl')?.textContent, ov: !!p.querySelector('.ovw'), bar: [...p.querySelectorAll('.ptools .tb')].map((b) => (b.textContent ?? '').trim().replace(/\s*\d+$/, '') || b.getAttribute('aria-label')), sech: [...p.querySelectorAll('.sech')].map((e) => (e.querySelector('span')?.textContent ?? '').trim()) } })
-        must(o.ttl === '이 볼트에서' && !o.ov && JSON.stringify(o.bar) === JSON.stringify(['루틴']) && o.sech.includes('Inbox'), '오케스트레이터 패널 ' + JSON.stringify(o))
-        if (shots) await og.screenshot({ path: join(shots, 'rp-9-오케스트레이터-desktop.png') })
+        must(o.ttl === '이 볼트에서' && !o.ov && JSON.stringify(o.bar) === JSON.stringify(['루틴']) && o.sech.includes('Inbox'), '관리자 패널 ' + JSON.stringify(o))
+        if (shots) await og.screenshot({ path: join(shots, 'rp-9-관리자-desktop.png') })
       } finally { await og.close() }
     })
   } finally { host.kill() }

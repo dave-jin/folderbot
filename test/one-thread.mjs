@@ -38,7 +38,7 @@ try {
   // 진짜 bot_send(오케스트레이터 MCP)로 폴더 봇의 소통 세션을 연다 — 글에 «승인» 이 있어 스텁이 승인을 묻는다
   const r = await mcp(orchSid, 'bot_send', { bot: area.id, text: '배포 전 검사 돌려 줘 — 승인 받고 긴답' })
   const sent = r.result?.content?.[0]?.text ?? ''
-  const comm = /세션 (s_[a-z0-9]+)/.exec(sent)?.[1]
+  const comm = /대화 (s_[a-z0-9]+)/.exec(sent)?.[1]
   const waited = await until(async () => (await api(`/bots/${area.id}/sessions`)).some((x) => x.id === comm && x.state === 'awaiting_input'))
   out.send = { sent, comm, waited, ok: !!comm && waited }
   // 오케스트레이터 대화에 그 bot_send 도구 줄이 서게 한다(스텁 트리거 — 실 CLI 가 MCP 를 부른 모양 그대로)
@@ -117,7 +117,7 @@ try {
   if (SHOTS) await ph.screenshot({ path: join(SHOTS, 'one-5-phone-plus.png') })
   await ph.tap('[data-phone-new]')
   const made = await until(async () => (await api(`/bots/${area.id}/sessions`)).length === before + 1)
-  out.phonePlus = { ...p1, made, ok: !!p1 && p1.w >= 44 && p1.h >= 44 && p1.right <= 16 && p1.afterName && p1.label === '새 세션' && p1.syncLeft !== false && p1.sw <= p1.vw && made }
+  out.phonePlus = { ...p1, made, ok: !!p1 && p1.w >= 44 && p1.h >= 44 && p1.right <= 16 && p1.afterName && p1.label === '새 대화' && p1.syncLeft !== false && p1.sw <= p1.vw && made }
   // PO · 오케스트레이터 — «새 주제» 는 오른쪽 위 ⋯ 안, 폴더가 끝낸 일은 «세션» 탭에 선다(«작업» 칩과 시트는 없어졌다)
   await ph.goto(base + `/#bot=orch&s=${orchSid}`); await ph.waitForSelector('[data-orch-more]', { timeout: 10000 }).catch(() => null); await wait(400)
   const p2 = await ph.evaluate(() => { const m = document.querySelector('[data-orch-more]')?.getBoundingClientRect(); return { more: m ? Math.min(m.width, m.height) : 0, hdr: Math.round(document.querySelector('.chat-hdr')?.getBoundingClientRect().bottom ?? 0), chip: !!document.querySelector('[data-task-chip]'), card: !!document.querySelector('.taskcard'), pinTop: Math.round(document.querySelector('.pinq')?.getBoundingClientRect().top ?? 9999), sum: document.querySelector('[data-task-sum]')?.getAttribute('data-task-sum'), sumR: Math.round(document.querySelector('.tsum')?.getBoundingClientRect().right ?? 0), vw: innerWidth, moreH: Math.round(document.querySelector('[data-task-more]')?.getBoundingClientRect().height ?? 0) } })

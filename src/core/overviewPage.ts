@@ -176,12 +176,12 @@ export function verOf(page: Omit<OverviewPage, 'ver'>): string {
 
 export type OvChunk = 'progress' | 'mine' | 'recent' | 'links'
 export const OV_CHUNK_TITLE: Record<OvChunk, string> = { progress: '어디까지 왔나', mine: '내가 나설 곳', recent: '최근 만든 것', links: '이어진 곳' }
-export const OV_CHUNK_SRC: Record<OvChunk, string> = { progress: 'state.md', mine: '세션 · todo.md', recent: '지난 7일 · 이 폴더의 봇이 쓴 파일', links: '연결 지도' }
+export const OV_CHUNK_SRC: Record<OvChunk, string> = { progress: 'state.md', mine: '대화 · todo.md', recent: '지난 7일 · 이 폴더의 봇이 쓴 파일', links: '연결 지도' }
 
 /** [이 부분 묻기] 로 붙는 덩이의 줄 — 화면이 보이는 것과 같은 줄을 봇에게 보낸다 */
 export function chunkLines(page: OverviewPage, c: OvChunk): string[] {
   if (c === 'progress') return [...page.progress.done.map((r) => `✓ ${r.full ?? r.text}`), ...page.progress.doing.map((r) => `● 진행 중 — ${r.full ?? r.text}`), ...page.progress.next.map((r) => `○ 다음 — ${r.full ?? r.text}`)]
-  if (c === 'mine') return [...page.mine.asks.map((a) => `내 답 기다림 — «${a.name}» 세션`), ...page.mine.todos.map((t) => `할 일 — ${t.title}${t.due ? ` (마감 ${t.due})` : ''}`), ...page.mine.waits.map((w) => `${w.tag ?? WAIT_TAG} — ${w.full ?? w.text}`), ...(page.mine.proposed ? [`봇의 제안 ${page.mine.proposed}`] : [])]
+  if (c === 'mine') return [...page.mine.asks.map((a) => `내 답 기다림 — «${a.name}» 대화`), ...page.mine.todos.map((t) => `할 일 — ${t.title}${t.due ? ` (마감 ${t.due})` : ''}`), ...page.mine.waits.map((w) => `${w.tag ?? WAIT_TAG} — ${w.full ?? w.text}`), ...(page.mine.proposed ? [`봇의 제안 ${page.mine.proposed}`] : [])]
   if (c === 'recent') return page.recent.map((r) => r.rel)
   return [...page.links.map((l) => `${l.label} — ${l.why}`), ...page.past.map((p) => `지난 일 — ${p.label}${p.file ? ` · ${p.file}` : ''}`)]
 }

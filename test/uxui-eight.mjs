@@ -45,7 +45,7 @@ export async function uxuiEight({ br, check, port = 7481, shots = '' }) {
     must(up, '검사 전제 깨짐 — 호스트가 안 떴다 ' + out.slice(-200))
     const bot = await api('/bots/start', { rel: '3. Area/제품_Rondo' })
     await api(`/bots/${bot.id}/routines`, { routines: [{ name: '아침 정리', cron: '0 9 * * *', prompt: '훑어 줘' }] }, 'PUT')
-    const s1 = await api(`/bots/${bot.id}/sessions`, { name: '첫 세션' }); await api(`/bots/${bot.id}/sessions`, { name: '둘째 세션' })
+    const s1 = await api(`/bots/${bot.id}/sessions`, { name: '첫 대화' }); await api(`/bots/${bot.id}/sessions`, { name: '둘째 대화' })
     if (!br) return
     // 세션 줄(2026-11-13) — 세션 목록을 여는 단추(`.sstrip > .smore`)는 가려진 탭이나 자동화 세션이 있을 때만 선다(U3).
     // 루틴 세션을 하나 만들어 «자동화 1 ▾» 를 세우고, 그 턴이 끝난 뒤에 화면을 연다(도는 중이면 다른 검사의 화면이 흔들린다)
@@ -53,7 +53,7 @@ export async function uxuiEight({ br, check, port = 7481, shots = '' }) {
     await api(`/bots/${bot.id}/routines/run`, { name: '아침 정리' })
     let autoS = null
     for (let i = 0; i < 80 && !autoS; i++) { autoS = (await api(`/bots/${bot.id}/sessions`)).find(isAuto) ?? null; if (!autoS) await wait(150) }
-    must(autoS, '검사 전제 깨짐 — 루틴 세션이 안 생겼다')
+    must(autoS, '검사 전제 깨짐 — 루틴 대화가 안 생겼다')
     for (let i = 0; i < 100; i++) { const x = (await api(`/bots/${bot.id}/sessions`)).find((y) => y.id === autoS.id); if (x && x.state !== 'running') break; await wait(150) }
 
     // ── 데스크톱 ───────────────────────────────────────────────────────────────
@@ -67,7 +67,7 @@ export async function uxuiEight({ br, check, port = 7481, shots = '' }) {
     const foldersOf = async (p, q) => { await p.click(`${q} .sortb`); await p.waitForSelector('.menu.sortm .lf', { timeout: 3000 }); await wait(250); await p.click('.menu.sortm .lf') }
     // PO(2026-12-26) — 세션 창은 플래너 «세션» 보기의 [세션 정리] 가 연다(맥 왼쪽 숫자 줄의 «세션» 칸은 없어졌다)
     const cleanOf = async (p) => {
-      if (!(await p.$('[data-clean]'))) { if (await p.$('.mhome .t-sess')) await p.click('.mhome .t-sess'); else { await p.click('.side.left .td-nav'); await p.click('.pl-v button:has-text("세션")') } }
+      if (!(await p.$('[data-clean]'))) { if (await p.$('.mhome .t-sess')) await p.click('.mhome .t-sess'); else { await p.click('.side.left .td-nav'); await p.click('.pl-v button:has-text("대화")') } }
       await p.waitForSelector('[data-clean]', { timeout: 6000 }); await wait(250); await p.click('[data-clean]')
     }
     // 세션 창은 플래너 위에서 열린다 — 쓰고 나면 보던 폴더의 세션으로 돌아온다(다음 검사가 폴더 화면에서 시작한다)
@@ -81,7 +81,7 @@ export async function uxuiEight({ br, check, port = 7481, shots = '' }) {
     await check('U1 창은 ⎋ 로 닫힌다 — 초점이 입력칸 밖이어도', async () => {
       const wins = [
         ['알림', () => pg.click('.side.left .numrow .t-note'), '.modal.nmodal'],
-        ['세션', () => cleanOf(pg), '.modal.clean'],
+        ['대화', () => cleanOf(pg), '.modal.clean'],
         ['폴더봇', () => foldersOf(pg, '.side.left .lhead'), '.modal.fsheet'],
         ['설정', () => pg.keyboard.press('Meta+,'), '.modal.setw'],
         ['단축키', () => pg.keyboard.press('Meta+/'), '.modal.keys'],
@@ -132,43 +132,43 @@ export async function uxuiEight({ br, check, port = 7481, shots = '' }) {
 
     // 세션 줄(2026-11-13 Dave 카드) — 머리줄의 세션 이름 ▾(`.hsess`)와 그 메뉴는 없어졌다. 세션은 머리줄 아래 줄의 탭이고,
     // 목록을 여는 단추는 줄 오른쪽 끝의 `.sstrip > .smore`(«자동화 N ▾» · 탭이 넘치면 «＋N ▾»), 목록은 `.spop.sessm` 이다.
-    await check('U3 세션 줄의 목록 — ⎋ · 바깥 누르기 · 같은 단추로 닫힌다 · 다른 창 뒤에 남지 않는다', async () => {
+    await check('U3 대화 줄의 목록 — ⎋ · 바깥 누르기 · 같은 단추로 닫힌다 · 다른 창 뒤에 남지 않는다', async () => {
       const btn = '.sstrip > .smore', menu = '.spop.sessm'
-      must(await pg.$(btn), '세션 줄 오른쪽 끝에 목록 단추(«자동화 N»)가 없다 — 검사 전제')
+      must(await pg.$(btn), '대화 줄 오른쪽 끝에 목록 단추(«자동화 N»)가 없다 — 검사 전제')
       const open = async () => { await pg.click(btn); await pg.waitForSelector(menu, { timeout: 2000 }); await wait(200) }   // ⚠ 목록은 여는 클릭이 바로 닫지 않게 한 박자 뒤부터 바깥 누르기를 듣는다 — 그 전에 누르면 헛준다
       const onName = () => pg.evaluate(() => document.querySelector('.sstrip > .stab.on .n')?.textContent ?? '')
       // 세션은 줄의 탭으로 서 있고, 목록에는 탭이 아닌 것(자동화 묶음)이 있다
       const names = await pg.$$eval('.sstrip > .stab .n', (b) => b.map((x) => x.textContent))
-      must(names.some((n) => /첫 세션/.test(n)) && names.some((n) => /둘째 세션/.test(n)), '세션 줄에 세션이 없다 ' + JSON.stringify(names))
+      must(names.some((n) => /첫 대화/.test(n)) && names.some((n) => /둘째 대화/.test(n)), '대화 줄에 대화가 없다 ' + JSON.stringify(names))
       await open()
-      must(await pg.$(`${menu} .srow.autoh`), '세션 목록에 «자동화» 묶음이 없다')
+      must(await pg.$(`${menu} .srow.autoh`), '대화 목록에 «자동화» 묶음이 없다')
       await esc(); must(await gone(menu), '⎋ 로 안 닫혔다')
       await open(); await pg.mouse.click(700, 500); must(await gone(menu), '바깥을 눌러도 안 닫혔다')
       await open(); await pg.click(btn); await wait(200); must(!(await pg.$(menu)), '같은 단추를 다시 눌렀는데 안 닫혔다(닫혔다 다시 열렸다)')
       await open(); await pg.click('.side.left .numrow .t-note'); await pg.waitForSelector('.modal.nmodal', { timeout: 3000 })
-      must(!(await pg.$(menu)), '알림 창을 열었는데 세션 목록이 뒤에 남았다')
+      must(!(await pg.$(menu)), '알림 창을 열었는데 대화 목록이 뒤에 남았다')
       await esc(); must(await gone('.modal.nmodal'), '알림 창이 안 닫혔다')
       // 목록에서 세션을 고르면 그 세션으로 간다(회귀) — 목록에 든 것은 자동화 세션이다. 묶음을 펼쳐 고른다
       await open(); await pg.click(`${menu} .srow.autoh`); await pg.waitForSelector(`${menu} .srow.auto[data-sid="${autoS.id}"]`, { timeout: 2000 })
       await pg.click(`${menu} .srow.auto[data-sid="${autoS.id}"]`); await wait(400)
-      must((await pg.evaluate(() => location.hash)).includes(autoS.id), '목록에서 고른 세션으로 안 갔다')
-      must(await gone(menu), '세션을 골랐는데 목록이 안 닫혔다')
+      must((await pg.evaluate(() => location.hash)).includes(autoS.id), '목록에서 고른 대화로 안 갔다')
+      must(await gone(menu), '대화를 골랐는데 목록이 안 닫혔다')
       // 줄의 탭을 눌러 채팅 세션으로 돌아온다
-      await pg.click('.sstrip > .stab:has(.n:text-is("둘째 세션"))'); await wait(400)
-      must(/둘째 세션/.test(await onName()), '탭에서 고른 세션으로 안 갔다')
-      await open(); await pg.click(`${menu} .srow.autoh`); await wait(150); await esc(); must(await gone(menu), '세션 목록이 ⎋ 로 안 닫혔다')   // 펼친 «자동화» 묶음의 접힘 기억을 원래대로
+      await pg.click('.sstrip > .stab:has(.n:text-is("둘째 대화"))'); await wait(400)
+      must(/둘째 대화/.test(await onName()), '탭에서 고른 대화로 안 갔다')
+      await open(); await pg.click(`${menu} .srow.autoh`); await wait(150); await esc(); must(await gone(menu), '대화 목록이 ⎋ 로 안 닫혔다')   // 펼친 «자동화» 묶음의 접힘 기억을 원래대로
       // 입력창 팝오버를 연 채 목록 단추를 누르면 팝오버는 닫힌다 — 단추가 누르기를 삼키면 둘이 같이 뜬다(11/13 검토)
       const anyPop = (await pg.evaluateHandle(() => [...document.querySelectorAll('.composer .cbtn')].find((b) => b.getAttribute('title') === '모델') ?? null)).asElement()
       must(anyPop, '입력창에 모델 단추가 없다 — 검사 전제')
       await anyPop.click(); await pg.waitForSelector('.cpop', { timeout: 2000 })
-      await open(); must(await gone('.cpop', 600), '세션 목록 단추를 눌렀는데 입력창 팝오버가 남아 목록과 같이 떴다')
-      await esc(); must(await gone(menu), '세션 목록이 ⎋ 로 안 닫혔다')
+      await open(); must(await gone('.cpop', 600), '대화 목록 단추를 눌렀는데 입력창 팝오버가 남아 목록과 같이 떴다')
+      await esc(); must(await gone(menu), '대화 목록이 ⎋ 로 안 닫혔다')
       // 목록이 화면보다 길면 안에서 스크롤된다 — 그 스크롤로 목록이 닫히면 아래쪽 세션을 못 고른다(11/13 검토)
       // 탭이 넘쳐야 목록이 길어진다 — 세션을 열둘 더 만들어 «＋N» 을 세우고, 재고 나서 지운다
       const extra = []
       for (const n of ['요약 PRD 를 읽고 정리', '릴리스 노트 초안 쓰기', '가격표 비교와 추천', '화면 캡처 정리하기', '디자인 리뷰 반영하기', '폰 푸시 점검하기', '질문 답변 정리하기', '회의록 초안 다듬기', '견적서 항목 맞추기', '공지문 문안 고치기', '설문 결과 훑어보기', '다음 주 일정 맞추기']) extra.push(await api(`/bots/${bot.id}/sessions`, { name: n }))
       let more = ''; for (let t = 0; t < 5000 && !/^＋\d+/.test(more); t += 100) { await wait(100); more = await pg.evaluate((q) => document.querySelector(q)?.textContent ?? '', btn) }
-      must(/^＋\d+/.test(more), '세션을 열둘 더 만들었는데 «＋N» 이 안 섰다 — 검사 전제 · ' + more)
+      must(/^＋\d+/.test(more), '대화를 열둘 더 만들었는데 «＋N» 이 안 섰다 — 검사 전제 · ' + more)
       let scrolled = null
       try {
         for (const h of [260, 200, 150, 110]) {
@@ -188,9 +188,9 @@ export async function uxuiEight({ br, check, port = 7481, shots = '' }) {
         for (const x of extra) await api(`/sessions/${x.id}`, undefined, 'DELETE').catch(() => {})
         for (let t = 0; t < 5000 && (await pg.$$('.sstrip > .stab')).length !== 2; t += 100) await wait(100)
       }
-      must(scrolled !== null, '세션 목록이 화면을 넘치는 높이를 못 만들었다 — 검사 전제')
-      must(scrolled > 0, scrolled < 0 ? '세션 목록 안에서 스크롤하자 목록이 닫혔다' : '세션 목록 안이 스크롤되지 않았다')
-      must(/둘째 세션/.test(await onName()) && (await pg.$$('.sstrip > .stab')).length === 2, '더 만든 세션을 지운 뒤 세션 줄이 원래대로 안 돌아왔다(검사 전제) ' + JSON.stringify(await pg.$$eval('.sstrip > .stab .n', (b) => b.map((x) => x.textContent))))
+      must(scrolled !== null, '대화 목록이 화면을 넘치는 높이를 못 만들었다 — 검사 전제')
+      must(scrolled > 0, scrolled < 0 ? '대화 목록 안에서 스크롤하자 목록이 닫혔다' : '대화 목록 안이 스크롤되지 않았다')
+      must(/둘째 대화/.test(await onName()) && (await pg.$$('.sstrip > .stab')).length === 2, '더 만든 대화를 지운 뒤 대화 줄이 원래대로 안 돌아왔다(검사 전제) ' + JSON.stringify(await pg.$$eval('.sstrip > .stab .n', (b) => b.map((x) => x.textContent))))
     })
 
     await check('U4 모델 팝오버 — «새로고침» 한 줄 · 적힌 숫자 키로 모델이 바뀐다', async () => {
@@ -257,7 +257,7 @@ export async function uxuiEight({ br, check, port = 7481, shots = '' }) {
       ['찾기', () => pg.click('.nav.nsearch'), '.modal.pal.srch', 720, 'noX'],
       ['폴더 선택', () => pg.keyboard.press('Meta+Shift+N'), '.modal.pk', 720],
       ['루틴 편집', () => openRoutineEdit(), '.modal.rted', 720],
-      ['세션', () => cleanOf(pg), '.modal.clean', 1080],
+      ['대화', () => cleanOf(pg), '.modal.clean', 1080],
       ['설정', () => pg.keyboard.press('Meta+,'), '.modal.setw', 1080],
       ['루틴', () => pg.click('.side.left .numrow .t-rt'), '.modal.rt', 1080],
       ['상황판', () => pg.click('.side.left .cx-line'), '.modal.cx', 1080]
@@ -325,7 +325,7 @@ export async function uxuiEight({ br, check, port = 7481, shots = '' }) {
       await api(`/bots/${bot.id}/routines`, { routines: [{ name: '아침 정리', cron: '0 9 * * *', prompt: '훑어 줘' }] }, 'PUT')
     })
 
-    await check('M3 고르기와 체크 — 알림 · 할 일 · 폴더 선택의 거르기는 세그먼트 · 세션 창의 체크는 한 모양 · 루틴 창에 이모지가 없다 · 상황판 «루틴» 은 탭이 아니라 단추', async () => {
+    await check('M3 고르기와 체크 — 알림 · 할 일 · 폴더 선택의 거르기는 세그먼트 · 대화 창의 체크는 한 모양 · 루틴 창에 이모지가 없다 · 상황판 «루틴» 은 탭이 아니라 단추', async () => {
       const bad = []
       const segOf = async (name, open, sel, seg, n) => {
         await open(); await pg.waitForSelector(sel, { timeout: 3000 }); await wait(250)
@@ -339,8 +339,8 @@ export async function uxuiEight({ br, check, port = 7481, shots = '' }) {
       // 세션 창의 체크
       await cleanOf(pg); await pg.waitForSelector('.modal.clean', { timeout: 3000 }); await wait(300)
       const ck = await pg.evaluate(() => [...document.querySelectorAll('.modal.clean input[type=checkbox]')].slice(0, 3).map((c) => { const st = getComputedStyle(c); return { w: st.width, h: st.height, r: st.borderTopLeftRadius, ap: st.appearance || st.webkitAppearance, cls: c.className } }))
-      if (!ck.length || ck.some((c) => c.w !== '16px' || c.h !== '16px' || c.r !== '4px' || c.ap !== 'none')) bad.push('세션 창의 체크가 네모 16 · 둥글기 4 가 아니다 ' + JSON.stringify(ck[0] ?? null))
-      if (shots) await pg.screenshot({ path: join(shots, 'parts2-세션-desktop.png') })
+      if (!ck.length || ck.some((c) => c.w !== '16px' || c.h !== '16px' || c.r !== '4px' || c.ap !== 'none')) bad.push('대화 창의 체크가 네모 16 · 둥글기 4 가 아니다 ' + JSON.stringify(ck[0] ?? null))
+      if (shots) await pg.screenshot({ path: join(shots, 'parts2-대화-desktop.png') })
       await esc(); await gone('.modal.clean')
       // 루틴 창
       await pg.click('.side.left .numrow .t-rt'); await pg.waitForSelector('.modal.rt .rtbar .seg', { timeout: 4000 }); await pg.click('.modal.rt .rtbar .seg button:nth-child(2)'); await pg.waitForSelector('.modal.rt .gh', { timeout: 4000 }); await wait(300)
@@ -391,7 +391,7 @@ export async function uxuiEight({ br, check, port = 7481, shots = '' }) {
         if (shots) await ph.screenshot({ path: join(shots, 'uxui-eight-phone-settings.png') })
       } finally { await ph.close() }
     })
-    await check('M4 폰 — 루틴 편집은 ✕ 44px · [취소][저장] 이 하단 탭 바로 위에 반씩 · 지우기는 본문 맨 아래 / 알림 · 할 일 · 세션 · 폴더봇 창도 화면 안 · ✕ 44px', async () => {
+    await check('M4 폰 — 루틴 편집은 ✕ 44px · [취소][저장] 이 하단 탭 바로 위에 반씩 · 지우기는 본문 맨 아래 / 알림 · 할 일 · 대화 · 폴더봇 창도 화면 안 · ✕ 44px', async () => {
       const ph = await br.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
       try {
         await ph.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
@@ -430,7 +430,7 @@ export async function uxuiEight({ br, check, port = 7481, shots = '' }) {
         // 왼쪽 목록 A안(2026-11-14) — 폰 홈의 네 칸(`.mhome .mcards`)은 바닥 숫자 줄(`.mhome .numrow`)이 됐고, 폴더 현황 창은 정렬 메뉴가 연다
         await p2.goto(base + '/'); await p2.waitForSelector('.mhome .numrow .t-note', { timeout: 10000 }); await wait(400)
         // DY(2026-12-21) — 폰의 «할 일» 칸은 창이 아니라 «오늘» 화면이 됐다. 그 화면은 `test/today.mjs` 가 잰다
-        for (const [name, tile, sel] of [['알림', '.numrow .t-note', '.modal.nmodal'], ['폴더봇', '.mfbar', '.modal.fsheet'], ['세션', '.numrow .t-sess', '.modal.clean']]) {
+        for (const [name, tile, sel] of [['알림', '.numrow .t-note', '.modal.nmodal'], ['폴더봇', '.mfbar', '.modal.fsheet'], ['대화', '.numrow .t-sess', '.modal.clean']]) {
           if (tile === '.mfbar') await foldersOf(p2, '.mhome .mfbar'); else if (tile === '.numrow .t-sess') await cleanOf(p2); else await p2.click('.mhome ' + tile)
           try { await p2.waitForSelector(sel, { timeout: 4000 }) } catch { badp.push(`${name}: 창이 안 열렸다`); continue }
           await wait(350)

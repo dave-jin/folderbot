@@ -33,6 +33,6 @@ describe('날짜 창', () => {
   })
   it('왜 여기 있나', () => {
     const f = (d: string) => d.slice(5)
-    expect(tidyWhy(row('ㄱ', { sched: '2026-12-25' }), D, f)).toBe('12-25에 하기로 했던 일이에요'); expect(tidyWhy(row('ㄱ', { due: '2026-12-25' }), D, f)).toBe('12-25이 마감이었어요'); expect(tidyWhy(row('ㄱ', { botId: 'inbox' }), D, f)).toBe('인박스에 적어 둔 일이에요')
+    expect(tidyWhy(row('ㄱ', { sched: '2026-12-25' }), D, f)).toBe('12-25에 하기로 했던 일이에요'); expect(tidyWhy(row('ㄱ', { due: '2026-12-25' }), D, f)).toBe('12-25이 마감이었어요'); expect(tidyWhy(row('ㄱ', { botId: 'inbox' }), D, f)).toBe('프로젝트 없이 적어 둔 일이에요')
   })
 })

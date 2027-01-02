@@ -81,12 +81,12 @@ export async function presentView({ br, check, port = 7493, shots = '' }) {
 
     const D = await open({ width: 1440, height: 900 }, false); const pg = D.pg; const p = P(pg)
 
-    await check('P1 켜기 — 머리줄 [보여 주기] 를 누르면 왼쪽 목록 · 오른쪽 패널 · 세션 줄이 사라지고, 화면 글에 다른 폴더 이름이 없다', async () => {
+    await check('P1 켜기 — 머리줄 [보여 주기] 를 누르면 왼쪽 목록 · 오른쪽 패널 · 대화 줄이 사라지고, 화면 글에 다른 폴더 이름이 없다', async () => {
       // 전제 — 평소에는 다 보인다
       const t0 = await p.text()
       must(t0.includes(OTHER), '검사 전제 — 평소 화면에 다른 폴더 이름이 없다(왼쪽 목록이 안 보인다)')
-      must(await p.vis('.col.side.left') === 1 && await p.vis('.rpwrap') === 1 && await p.vis('.sstrip, .sesstrip, .col.chat.has-strip') >= 1, '검사 전제 — 평소 화면에 왼쪽 목록 · 오른쪽 패널 · 세션 줄이 없다')
-      must(t0.includes('대관 확인'), '검사 전제 — 평소 화면에 다른 세션 이름이 없다')
+      must(await p.vis('.col.side.left') === 1 && await p.vis('.rpwrap') === 1 && await p.vis('.sstrip, .sesstrip, .col.chat.has-strip') >= 1, '검사 전제 — 평소 화면에 왼쪽 목록 · 오른쪽 패널 · 대화 줄이 없다')
+      must(t0.includes('대관 확인'), '검사 전제 — 평소 화면에 다른 대화 이름이 없다')
       // DZ · 생각과 도구는 «과정» 한 줄 안에 접혀 있다 — 펼쳐 놓고 재야 «보여 주기» 가 펼친 것까지 숨기는지 본다
       await pg.evaluate(() => document.querySelectorAll('.chat-body .proc .mach:not(.open)').forEach((b) => b.click())); await wait(150)
       const pre = { tl: await p.vis('.chat-body .grp'), think: await p.vis('.chat-body .meta.think'), sub: await p.vis('.chat-body .sub'), todow: await p.vis('.chat-body .todow'), cmd: await p.vis('.card[data-kind="perm"] .cmd'), cbtn: await p.vis('.composer .cbtn:not(.cplus)'), cfoot: await p.vis('.cfoot') }
@@ -99,10 +99,10 @@ export async function presentView({ br, check, port = 7493, shots = '' }) {
       must(await p.vis('.col.side') === 0 && await p.vis('.rpwrap') === 0 && await p.vis('.cols > .strip') === 0 && await p.vis('.cols > .divx') === 0, '🔴 보여 주는 중인데 왼쪽 목록 · 오른쪽 패널 · 띠가 보인다')
       const t = await p.text()
       must(!t.includes(OTHER), '🔴 보여 주는 중인데 화면 글에 다른 폴더 이름이 있다')
-      must(!t.includes('대관 확인'), '🔴 보여 주는 중인데 화면 글에 다른 세션 이름이 있다')
+      must(!t.includes('대관 확인'), '🔴 보여 주는 중인데 화면 글에 다른 대화 이름이 있다')
       must(!(await p.tips()).includes(OTHER), '🔴 보여 주는 중인데 말풍선 글에 다른 폴더 이름이 있다')
       const h = await pg.evaluate(() => document.querySelector('.chat-hdr').innerText.replace(/\s+/g, ' ').trim())
-      must(/제품_Rondo|Rondo/.test(h) && h.includes('슬라이드 4부') && h.includes('보여 주기 끝내기'), '머리줄이 «폴더 이름 · 세션 이름 · [보여 주기 끝내기]» 가 아니다 — ' + h)
+      must(/제품_Rondo|Rondo/.test(h) && h.includes('슬라이드 4부') && h.includes('보여 주기 끝내기'), '머리줄이 «폴더 이름 · 대화 이름 · [보여 주기 끝내기]» 가 아니다 — ' + h)
       if (shots) await pg.screenshot({ path: join(shots, 'pv-1-보여-주기-desktop.png') })
     })
 
@@ -185,7 +185,7 @@ export async function presentView({ br, check, port = 7493, shots = '' }) {
     await D.ctx.close()
 
     const M = await open({ width: 390, height: 844 }, true); const ph = M.pg; const q = P(ph)
-    await check('P9 폰 — 세션 목록 시트 맨 아래에서 켠다 · 하단 탭과 봇 목록 단추가 사라진다 · [끝내기] 는 44px · 글자 17 · 끄면 탭이 돌아온다', async () => {
+    await check('P9 폰 — 대화 목록 시트 맨 아래에서 켠다 · 하단 탭과 봇 목록 단추가 사라진다 · [끝내기] 는 44px · 글자 17 · 끄면 탭이 돌아온다', async () => {
       must(await q.vis('.chat-foot .cchips') === 1 && await q.vis('.chat-foot .cbtn') >= 2 && await q.vis('.chat-body .grp') >= 1, 'PRE9 ' + JSON.stringify({ chips: await q.vis('.chat-foot .cchips'), cbtn: await q.vis('.chat-foot .cbtn'), grp: await q.vis('.chat-body .grp') }))
       must(await q.vis('.tabbar') === 1 && await q.vis('.chat-hdr .hb-menu') === 1, '검사 전제 — 폰 평소 화면에 하단 탭 · 봇 목록 단추가 없다')
       must(await q.fs('.chat-body .amsg') === '16px', '검사 전제 — 폰 평소 답의 글자가 16px 이 아니다 ' + await q.fs('.chat-body .amsg'))
@@ -197,7 +197,7 @@ export async function presentView({ br, check, port = 7493, shots = '' }) {
       await ph.tap('.tsheet.sesssheet .srow.spres'); await wait(600)
       must(await q.on(), '폰에서 «보여 주기» 를 눌렀는데 안 켜졌다')
       must(await q.vis('.tsheet') === 0, '켠 뒤에도 시트가 남아 있다')
-      must(await q.vis('.tabbar') === 0 && await q.vis('.chat-hdr .hb-menu') === 0 && await q.vis('.chat-hdr .hnb') === 0, '🔴 폰에서 보여 주는 중인데 하단 탭 · 봇 목록 단추 · 세션 고르기가 보인다')
+      must(await q.vis('.tabbar') === 0 && await q.vis('.chat-hdr .hb-menu') === 0 && await q.vis('.chat-hdr .hnb') === 0, '🔴 폰에서 보여 주는 중인데 하단 탭 · 봇 목록 단추 · 대화 고르기가 보인다')
       must(await q.vis('.chat-foot .cchips') === 0 && await q.vis('.chat-foot .cbtn') === 0 && await q.vis('.chat-foot .ring') === 0, '🔴 폰에서 보여 주는 중인데 모드 · 모델 줄이 보인다')
       must(await q.vis('.chat-body .grp') === 0 && await q.vis('.chat-body .meta.think') === 0 && await q.vis('.chat-body .sub') === 0, '🔴 폰에서 보여 주는 중인데 도구 줄이 보인다')
       const end = await ph.evaluate(() => { const b = document.querySelector('.chat-hdr [data-present-end]'); const r = b.getBoundingClientRect(); return { h: Math.round(r.height), w: Math.round(r.width), t: b.innerText.trim(), right: Math.round(innerWidth - r.right) } })

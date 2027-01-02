@@ -41,7 +41,7 @@ export class NoteService {
   records(day: string): NoteRecord[] {
     const bots = new Map(this.d.bots().map((b) => [b.id, b]))
     return pairRuns(this.d.events()).filter((r) => r.end && r.result !== 'skip' && ymd(new Date(r.end)) === day && bots.has(r.botId))
-      .map((r) => { const b = bots.get(r.botId)!; return { botId: r.botId, ...(this.d.hasSession(r.run) ? { sid: r.run } : {}), name: r.routine, folder: b.orchestrator ? '오케스트레이터' : b.displayName || b.name, at: r.end!, ok: r.result !== 'fail' && r.result !== 'timeout' } })
+      .map((r) => { const b = bots.get(r.botId)!; return { botId: r.botId, ...(this.d.hasSession(r.run) ? { sid: r.run } : {}), name: r.routine, folder: b.orchestrator ? '관리자' : b.displayName || b.name, at: r.end!, ok: r.result !== 'fail' && r.result !== 'timeout' } })
       .sort((a, b) => b.at - a.at)
   }
   data(v: unknown = ymd(new Date())): NoteData {

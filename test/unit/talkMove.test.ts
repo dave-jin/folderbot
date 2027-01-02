@@ -70,6 +70,12 @@ describe('프로젝트 없는 대화', () => {
     const sm = mk(), r = sm.create(bots[0], 'x', { loose: true }); expect(ofOrch(sm.info(r))).toBe(false); sm.moveTo(r.id, bots[1]); expect(r.loose).toBeUndefined(); sm.moveTo(r.id, bots[0], true); expect(r.loose).toBe(true)
     sm.moveTo(r.id, bots[0]); expect(ofOrch(sm.info(r))).toBe(true)
   })
+  it('🔴 첫 답이 끝나면 프로젝트를 한 번만 묻는다 — 보낸 기기가 적힌 사람 말도 사람 말이다 · 프로젝트에 든 대화는 묻지 않는다', async () => {
+    const sm = mk(), got: string[] = []; sm.on('place', (r, first) => got.push(`${r.name}|${first}`)); const ph = { origin: 'remote', device: 'iPhone', tier: 'phone', touch: true, canOpenOnDevice: false, openMode: '' } as never
+    const r = sm.create(bots[0], 'x', { loose: true }); sm.send(r, bots[0], '이사 견적 봐 줘', ph); await until(() => r.state === 'done'); expect(got.map((x) => x.split('|')[1])).toEqual(['이사 견적 봐 줘'])
+    sm.send(r, bots[0], '둘째 말', ph); await until(() => r.items.filter((i) => i.kind === 'result').length === 2); expect(got).toHaveLength(1)
+    const k = sm.create(bots[1], 'y'); sm.send(k, bots[1], '강의 일', ph); await until(() => k.state === 'done'); expect(got).toHaveLength(1)
+  })
   it('상황판은 프로젝트 없는 대화를 조각내지 않는다', () => { expect(cardChannel({ botId: 'orch' })).toBe('orch'); expect(cardChannel({ botId: 'orch', loose: true })).toBe('folder') })
   it('옮겼다는 글에는 두 자리의 이름과 경로가 든다', () => { const t = movedPrelude({ name: '강의', abs: '/v/강의' }, { name: '이사', abs: '/v/이사' }); for (const x of ['«강의»', '/v/강의', '«이사»', '/v/이사']) expect(t).toContain(x) })
 })

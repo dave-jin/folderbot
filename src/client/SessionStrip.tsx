@@ -56,7 +56,7 @@ export function useSessionOps(bot: Bot, sessions: SessionInfo[], sessionId: stri
   const newSession = (vendor?: ProviderId) => {
     setPick(null)
     // 누르는 순간 그 세션으로 간다 — 만들기는 뒤에서, 실패하면 되돌리고 알린다(`newSession.ts`)
-    startSession({ bot, name: `${bot.orchestrator ? '주제' : '세션'} ${sessions.filter((x) => sessArea(x) === 'chat').length + 1}`, vendor: vendor ?? provs[0]?.id, defaults: s.defaults, dispatch, go, prev: sessionId, say, after: () => void refreshModels() })
+    startSession({ bot, name: `${bot.orchestrator ? '주제' : '대화'} ${sessions.filter((x) => sessArea(x) === 'chat').length + 1}`, vendor: vendor ?? provs[0]?.id, defaults: s.defaults, dispatch, go, prev: sessionId, say, after: () => void refreshModels() })
   }
   /** 새 세션 단추 — 에이전트가 둘 이상이면 고르게 하고, 하나면 바로 만든다 */
   const askNew = (el: HTMLElement) => { if (provs.length > 1) setPick(anchorOf(el)); else newSession() }
@@ -74,7 +74,7 @@ export function useSessionOps(bot: Bot, sessions: SessionInfo[], sessionId: stri
     const wasCur = x.id === sessionId
     try {
       await deleteSession(x, say, () => { const left = sessions.filter((y) => y.id !== x.id && sessArea(y) === 'chat'); if (wasCur) go(bot.id, left[0]?.id) }, () => { if (wasCur) go(bot.id, x.id) })
-    } catch (e) { say(errText('세션을 못 지웠어요', e)) }
+    } catch (e) { say(errText('대화를 못 지웠어요', e)) }
   }
   const pickEl = pick ? <Float at={pick} onClose={() => setPick(null)}>{provs.map((pv) => <button key={pv.id} onClick={() => newSession(pv.id)}><Mark id={pv.id} size={14} /><span>{PROVIDER_LABEL[pv.id]}</span></button>)}</Float> : null
   return { provs, lifted, chat, auto, askHl, askNow, newSession, askNew, ren, setRen, saveRen, del, pickEl }
@@ -113,11 +113,11 @@ export function SessionRows({ bot, ops, rows, lifts = [], sessionId, go, onPicke
   const liftRow = ({ s: x, b }: Lift) => <button key={x.id} data-sid={x.id} className={`srow asklift ${b.state} ${x.id === sessionId ? 'on' : ''}`} onClick={() => { if (b.state === 'answered') askOpened(x.id); pickS(x.id) }}><span className={`dot ${b.state === 'asking' ? (x.state === 'awaiting_input' ? 'wait' : 'run') : b.err ? 'err' : 'unread'}`} style={{ marginTop: 6 }} /><span className="n">{askLabel(b, askNow)}<small>{x.name}</small></span><span className="m">{fmtTime(b.state === 'asking' ? b.at : b.doneAt ?? b.at)}</span></button>
   const row = (x: SessionInfo) => ops.ren?.id === x.id
     ? <div key={x.id} className="srow edit"><span className="dot none" />{renInput(ops)}</div>
-    : <button key={x.id} data-sid={x.id} className={`srow ${x.id === sessionId ? 'on' : ''} ${sessionUnread(x.lastReplyAt, x.readAt) ? 'unread' : ''} ${autoKind(x) ? 'auto' : ''} ${askHl.has(x.id) ? 'askhl' : ''}`} onClick={() => pickS(x.id)} onDoubleClick={(e) => { e.stopPropagation(); ops.setRen({ id: x.id, v: x.name }) }}><span className={`dot ${dotOf(x)}`} /><span className="n">{x.name}</span>{autoKind(x) ? <span className="ak">{autoKind(x)}</span> : null}<VendorMark vendor={x.vendor} size={11} /><span className="m">{x.state === 'running' ? <Ticking from={x.turnStartedAt} /> : x.hibernated ? '절전' : fmtTime(x.lastActivity)}</span><span className="ib ren" title="이름 바꾸기 (두 번 누르기)" onClick={(e) => { e.stopPropagation(); ops.setRen({ id: x.id, v: x.name }) }}><Icon n="edit" size={11} /></span><span className="ib del" title="세션 지우기" onClick={(e) => { e.stopPropagation(); void ops.del(x) }}><Icon n="x" size={11} /></span></button>
+    : <button key={x.id} data-sid={x.id} className={`srow ${x.id === sessionId ? 'on' : ''} ${sessionUnread(x.lastReplyAt, x.readAt) ? 'unread' : ''} ${autoKind(x) ? 'auto' : ''} ${askHl.has(x.id) ? 'askhl' : ''}`} onClick={() => pickS(x.id)} onDoubleClick={(e) => { e.stopPropagation(); ops.setRen({ id: x.id, v: x.name }) }}><span className={`dot ${dotOf(x)}`} /><span className="n">{x.name}</span>{autoKind(x) ? <span className="ak">{autoKind(x)}</span> : null}<VendorMark vendor={x.vendor} size={11} /><span className="m">{x.state === 'running' ? <Ticking from={x.turnStartedAt} /> : x.hibernated ? '절전' : fmtTime(x.lastActivity)}</span><span className="ib ren" title="이름 바꾸기 (두 번 누르기)" onClick={(e) => { e.stopPropagation(); ops.setRen({ id: x.id, v: x.name }) }}><Icon n="edit" size={11} /></span><span className="ib del" title="대화 지우기" onClick={(e) => { e.stopPropagation(); void ops.del(x) }}><Icon n="x" size={11} /></span></button>
   return <>
     {lifts.map(liftRow)}{rows.map(row)}
-    {withNew ? <button className="srow sadd" onClick={(e) => { ops.askNew(e.currentTarget as HTMLElement); if (ops.provs.length <= 1) onPicked?.() }}><Icon n="plus" size={11} color="var(--t3)" /><span className="n">새 세션</span></button> : null}
-    {withAuto && auto.length ? <>{rows.length || lifts.length || withNew ? <hr className="shr" /> : null}<button className="srow autoh" onClick={togAuto} aria-expanded={autoOpen} title="소통·연결 채널·루틴처럼 봇이 스스로 쓰는 세션 — 오래된 것은 저절로 정리돼요"><Icon n={autoOpen ? 'chevd' : 'chev'} size={9} color="var(--t3)" /><span className="n">자동화</span>{autoDot ? <span className={`dot ${autoDot}`} /> : null}<span className="m">{auto.length}</span></button>{autoOpen ? (foldPast ? auto.filter((x) => !past.includes(x)) : auto).map(row) : null}{autoOpen && foldPast ? <><button className="srow autoh" data-past onClick={() => setPastSet(!pastOpen)} aria-expanded={pastOpen} disabled={pastForced} title="새 세션으로 넘어가고 남은 옛 채널 — 7일 지나면 저절로 정리돼요"><Icon n={pastOpen ? 'chevd' : 'chev'} size={9} color="var(--t3)" /><span className="n">지난 채널</span><span className="m">{past.length}</span></button>{pastOpen ? past.map(row) : null}</> : null}</> : null}
+    {withNew ? <button className="srow sadd" onClick={(e) => { ops.askNew(e.currentTarget as HTMLElement); if (ops.provs.length <= 1) onPicked?.() }}><Icon n="plus" size={11} color="var(--t3)" /><span className="n">새 대화</span></button> : null}
+    {withAuto && auto.length ? <>{rows.length || lifts.length || withNew ? <hr className="shr" /> : null}<button className="srow autoh" onClick={togAuto} aria-expanded={autoOpen} title="소통·연결 채널·루틴처럼 봇이 스스로 쓰는 대화 — 오래된 것은 저절로 정리돼요"><Icon n={autoOpen ? 'chevd' : 'chev'} size={9} color="var(--t3)" /><span className="n">자동화</span>{autoDot ? <span className={`dot ${autoDot}`} /> : null}<span className="m">{auto.length}</span></button>{autoOpen ? (foldPast ? auto.filter((x) => !past.includes(x)) : auto).map(row) : null}{autoOpen && foldPast ? <><button className="srow autoh" data-past onClick={() => setPastSet(!pastOpen)} aria-expanded={pastOpen} disabled={pastForced} title="새 대화로 넘어가고 남은 옛 채널 — 7일 지나면 저절로 정리돼요"><Icon n={pastOpen ? 'chevd' : 'chev'} size={9} color="var(--t3)" /><span className="n">지난 채널</span><span className="m">{past.length}</span></button>{pastOpen ? past.map(row) : null}</> : null}</> : null}
   </>
 }
 
@@ -168,16 +168,16 @@ export function SessionStrip({ bot, sessions, sessionId, go, say }: { bot: Bot; 
     return <button key={x.id} data-sid={measure ? undefined : x.id} tabIndex={measure ? -1 : undefined} className={`stab ${x.id === sessionId ? 'on' : ''} ${d === 'unread' ? 'unread' : ''} ${lift ? `asklift ${lift.b.state}` : ''}`} title={lift ? `${askLabel(lift.b, askNow)} · ${x.name}` : x.name}
       onClick={measure ? undefined : () => { if (lift?.b.state === 'answered') askOpened(x.id); go(bot.id, x.id) }} onDoubleClick={measure ? undefined : (e) => { e.stopPropagation(); ops.setRen({ id: x.id, v: x.name }) }}>
       {d !== 'none' ? <span className={`dot ${d}`} /> : null}<span className="n">{lift ? askLabel(lift.b, askNow) : x.name}</span><VendorMark vendor={x.vendor} size={11} />{x.state === 'running' ? <span className="m"><Ticking from={x.turnStartedAt} /></span> : null}
-      {measure ? null : <span className="ib del" title="세션 지우기" onClick={(e) => { e.stopPropagation(); void ops.del(x) }}><Icon n="x" size={10} /></span>}
+      {measure ? null : <span className="ib del" title="대화 지우기" onClick={(e) => { e.stopPropagation(); void ops.del(x) }}><Icon n="x" size={10} /></span>}
     </button>
   }
   const moreLabel = (n: number) => (n ? `＋${n}` : `자동화 ${auto.length}`)
-  return <div className="sstrip" ref={wrap} role="tablist" aria-label="세션">
+  return <div className="sstrip" ref={wrap} role="tablist" aria-label="대화">
     {tabs.length ? shown.map((i) => tabs[i]).filter(Boolean).map((t) => tabEl(t))
-      : <button className="stab sempty" onClick={(e) => ops.askNew(e.currentTarget as HTMLElement)}><Icon n="plus" size={11} /><span className="n">{ops.provs.length > 1 ? 'Claude 나 ChatGPT 로 시작' : '세션 시작'}</span></button>}
-    {tabs.length ? <button className="splus" title="새 세션 (⌘N)" aria-label="새 세션" onClick={(e) => ops.askNew(e.currentTarget as HTMLElement)}><Icon n="plus" size={12} /></button> : null}
+      : <button className="stab sempty" onClick={(e) => ops.askNew(e.currentTarget as HTMLElement)}><Icon n="plus" size={11} /><span className="n">{ops.provs.length > 1 ? 'Claude 나 ChatGPT 로 시작' : '대화 시작'}</span></button>}
+    {tabs.length ? <button className="splus" title="새 대화 (⌘N)" aria-label="새 대화" onClick={(e) => ops.askNew(e.currentTarget as HTMLElement)}><Icon n="plus" size={12} /></button> : null}
     <span className="gap" />
-    {hidden.length || auto.length ? <button className={`smore ${menu ? 'on' : ''} ${hidden.length ? 'more' : 'auto'}`} aria-expanded={!!menu} aria-haspopup="menu" title={hidden.length ? `가려진 세션 ${hidden.length}개` : '자동화 세션'}
+    {hidden.length || auto.length ? <button className={`smore ${menu ? 'on' : ''} ${hidden.length ? 'more' : 'auto'}`} aria-expanded={!!menu} aria-haspopup="menu" title={hidden.length ? `가려진 대화 ${hidden.length}개` : '자동화 대화'}
       onMouseDown={() => { menuDown.current = !!menu }} onClick={(e) => { const was = e.detail === 0 ? !!menu : menuDown.current; setMenu(was ? null : anchorOf(e.currentTarget, { right: true, gap: 6 })) }}>
       <span>{moreLabel(hidden.length)}</span>{hd ? <span className={`dot ${hd}`} /> : null}<Icon n="chevd" size={9} /></button> : null}
     {menu ? <Float at={menu} onClose={() => setMenu(null)} className="spop sessm" width={268}><SessionRows bot={bot} ops={ops} rows={hidden.filter((t) => !t.lift).map((t) => t.x)} lifts={hidden.filter((t) => t.lift).map((t) => t.lift as Lift)} sessionId={sessionId} go={go} onPicked={() => setMenu(null)} withAuto /></Float> : null}
@@ -194,12 +194,12 @@ export function SessionSheet({ bot, sessions, sessionId, go, say, onClose, onPre
   useEsc(onClose)
   return <>
     <div className="backdrop" onClick={onClose} />
-    <div className="tsheet sesssheet" role="dialog" aria-modal="true" aria-label="세션">
+    <div className="tsheet sesssheet" role="dialog" aria-modal="true" aria-label="대화">
       <div className="grip" />
-      <div className="ssh"><b>세션</b><span className="c">{ops.chat.length + ops.lifted.length}</span><button className="ib mx" onClick={onClose} title="닫기" aria-label="닫기"><Icon n="x" size={14} /></button></div>
+      <div className="ssh"><b>대화</b><span className="c">{ops.chat.length + ops.lifted.length}</span><button className="ib mx" onClick={onClose} title="닫기" aria-label="닫기"><Icon n="x" size={14} /></button></div>
       <div className="ssb"><SessionRows bot={bot} ops={ops} rows={ops.chat} lifts={ops.lifted} sessionId={sessionId} go={go} onPicked={onClose} withAuto /></div>
       {/* 새 세션은 목록 밖 발에 둔다 — 세션이 많아 목록이 밀려도 늘 보인다 */}
-      <div className="ssf"><button className="srow sadd" onClick={(e) => { ops.askNew(e.currentTarget as HTMLElement); if (ops.provs.length <= 1) onClose() }}><Icon n="plus" size={12} color="var(--t2)" /><span className="n">새 세션</span></button>
+      <div className="ssf"><button className="srow sadd" onClick={(e) => { ops.askNew(e.currentTarget as HTMLElement); if (ops.provs.length <= 1) onClose() }}><Icon n="plus" size={12} color="var(--t2)" /><span className="n">새 대화</span></button>
         {/* 보여 주기 보기 — 폰은 여기서 켠다(머리줄에 단추를 하나 더 세우지 않는다 · 2026-11-15 목업). 끄는 자리는 머리줄 오른쪽의 [끝내기] */}
         {onPresent ? <button className="srow spres" onClick={onPresent}><Icon n="eye" size={12} color="var(--t2)" /><span className="n">보여 주기</span><span className="spd">말과 답만 크게</span></button> : null}</div>
       {ops.pickEl}
@@ -213,7 +213,7 @@ export function SessionSheet({ bot, sessions, sessionId, go, say, onClose, onPre
  * 에이전트가 하나면 바로 새 세션, 둘 이상이면 작은 목록에서 고른다. 시트 발의 «＋ 새 세션» 은 그대로 둔다.
  * 오케스트레이터(한 줄기)에서는 «새 주제» 가 된다 — 같은 줄기에 구분선을 넣고 새 CLI 세션으로 넘어간다.
  */
-export function PhoneNewBtn({ bot, sessions, sessionId, go, say, label = '새 세션' }: { bot: Bot; sessions: SessionInfo[]; sessionId?: string; go: Go; say: Say; label?: string }) {
+export function PhoneNewBtn({ bot, sessions, sessionId, go, say, label = '새 대화' }: { bot: Bot; sessions: SessionInfo[]; sessionId?: string; go: Go; say: Say; label?: string }) {
   const ops = useSessionOps(bot, sessions, sessionId, go, say)
   return <>
     <button className="rb glassb hb-new" data-phone-new aria-label={label} title={label} onClick={(e) => ops.askNew(e.currentTarget)}><Icon n="plus" size={20} /></button>

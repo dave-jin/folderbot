@@ -135,7 +135,7 @@ export function Search({ go, onClose, openHit, q0 = '' }: { /** OT · 적는 칸
       const due = dueShort(b.due)
       const lv = liveOfBot(b.id)
       const sub = lv ? `${lv.x.name} · ${lv.v.text}`
-        : b.orchestrator ? `볼트 전체 · 세션 ${ss.length}`
+        : b.orchestrator ? `볼트 전체 · 대화 ${ss.length}`
           : marked ? (para ? `${secOf(b)}${para === 'P' && due ? ` · ${due}` : ''}` : b.rel)
             : para === 'P' && due ? `${due} 마감` : para ? '' : b.rel
       out.push({ key: `b-${b.id}`, kind: 'bot', botId: b.id, label: nameOf(b), sub: sub || undefined, color: b.color, para: marked ? para : null, v: lv?.v, tm: lv ? lv.v.tm : b.orchestrator ? undefined : agoShort(readOf(b.id), now), head: heads.get(b.id), n: ss.length })
@@ -145,7 +145,7 @@ export function Search({ go, onClose, openHit, q0 = '' }: { /** OT · 적는 칸
       const list = [...hit, ...ss.filter((x) => !hit.includes(x))]
       const shown = more === b.id ? list : list.slice(0, Math.max(SHOW, hit.length))
       for (const x of shown) out.push(sessRow(b, x, 'sess', b.id))
-      if (shown.length < list.length) out.push({ key: `m-${b.id}`, kind: 'more', botId: b.id, grp: b.id, label: `세션 ${list.length - shown.length}개 더 보기…` })
+      if (shown.length < list.length) out.push({ key: `m-${b.id}`, kind: 'more', botId: b.id, grp: b.id, label: `대화 ${list.length - shown.length}개 더 보기…` })
     }
     for (const b of orch) folder(b)
     if (!qq) {
@@ -154,7 +154,7 @@ export function Search({ go, onClose, openHit, q0 = '' }: { /** OT · 적는 칸
       for (const { b, x, v } of live.list) {
         const k = `l-${x.id}`, ft = flashRef.current.get(x.id)
         out.push({ key: k, kind: 'live', botId: b.id, sid: x.id, label: x.name, v, routine: !!x.routine, flash: ft != null && now - ft < FLASH_MS,
-          chip: { name: nameOf(b), para: paraOf(b.rel), color: b.color }, head: first ? recHead : undefined, sh: first ? '지금 일하는 중인 세션' : undefined })
+          chip: { name: nameOf(b), para: paraOf(b.rel), color: b.color }, head: first ? recHead : undefined, sh: first ? '지금 일하는 중인 대화' : undefined })
         first = false
         if (aopen === k) for (const y of sessOf(b.id)) if (!live.list.some((e) => e.x.id === y.id)) out.push(sessRow(b, y, 'idle', 'a'))
       }
@@ -226,15 +226,15 @@ export function Search({ go, onClose, openHit, q0 = '' }: { /** OT · 적는 칸
   }
 
   const foot = !cur ? null
-    : cur.kind === 'live' ? <><span>⏎ 이 세션으로</span><span>→ 같은 폴더의 쉬는 세션</span><span>↑↓ 고르기</span></>
-      : cur.kind === 'sess' || cur.kind === 'idle' ? <><span>⏎ 이 세션으로</span><span>← 접기</span><span>↑↓ 세션 사이</span></>
-        : cur.kind === 'bot' ? ((cur.n ?? 0) <= 1 ? <><span>↑↓ 폴더</span><span>⏎ {cur.n ? '세션이 하나라 바로 들어가기' : '들어가기'}</span></>
-          : <><span>↑↓ 폴더</span><span>→ · ⏎ 세션 펼치기</span><span>⌘⏎ · 두 번 클릭 폴더째 들어가기</span></>)
+    : cur.kind === 'live' ? <><span>⏎ 이 대화로</span><span>→ 같은 폴더의 쉬는 대화</span><span>↑↓ 고르기</span></>
+      : cur.kind === 'sess' || cur.kind === 'idle' ? <><span>⏎ 이 대화로</span><span>← 접기</span><span>↑↓ 대화 사이</span></>
+        : cur.kind === 'bot' ? ((cur.n ?? 0) <= 1 ? <><span>↑↓ 폴더</span><span>⏎ {cur.n ? '대화가 하나라 바로 들어가기' : '들어가기'}</span></>
+          : <><span>↑↓ 폴더</span><span>→ · ⏎ 대화 펼치기</span><span>⌘⏎ · 두 번 클릭 폴더째 들어가기</span></>)
           : <><span>↑↓ 고르기</span><span>⏎ {cur.kind === 'text' ? '그 줄로 열기' : cur.kind === 'tmore' ? '더 보기' : '들어가기'}</span></>
 
   return <><div className="backdrop" onClick={onClose} /><div className="modal pal srch">
     <div className="pq"><Icon n="search" size={14} color="var(--t3)" />
-      <input autoFocus placeholder="폴더봇 · 세션 찾기 — 이름 · 초성 · 글 내용" value={q} onChange={(e) => setQ(e.target.value)}
+      <input autoFocus placeholder="폴더봇 · 대화 찾기 — 이름 · 초성 · 글 내용" value={q} onChange={(e) => setQ(e.target.value)}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing) return
           if (e.key === 'Escape') { e.preventDefault(); if (!fold()) onClose(); return }
@@ -255,7 +255,7 @@ export function Search({ go, onClose, openHit, q0 = '' }: { /** OT · 적는 칸
         const firstHit = r.kind === 'hit' && rows[n - 1]?.kind !== 'hit'
         const on = n === i ? 'on' : ''
         return <div key={r.key} style={{ display: 'contents' }}>
-          {firstHit ? <div className="sgrp">세션에 쓴 글</div> : null}
+          {firstHit ? <div className="sgrp">대화에 쓴 글</div> : null}
           {r.kind === 'text' && rows[n - 1]?.kind !== 'text' ? <div className="sgrp" data-head="text">글 내용 {find.hits.length}{find.more ? '+' : ''}</div> : null}
           {r.head ? <div className="sgrp fhd" data-head={r.head.para ?? r.head.key}>{r.head.para ? <i className={`fsq p-${r.head.para}`} /> : null}<span>{r.head.label}</span>
             {r.head.live ? <span className="lv">일하는 중 {r.head.live}</span> : null}<span className="n">{r.head.n}</span></div> : null}

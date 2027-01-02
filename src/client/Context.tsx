@@ -30,7 +30,7 @@ type Open = (goal?: { bot: string; task?: string }) => void
 const STATES: TaskState[] = ['done', 'claimed', 'running', 'stalled', 'waiting', 'todo']
 const STATE_KO: Record<TaskState, string> = { done: '끝남', claimed: '끝났다고 함', running: '일하는 중', stalled: '하다 멈춤', waiting: '내 답 기다림', todo: '아직' }
 const PERIOD_KO: Record<Period, string> = { today: '오늘', week: '이번 주', away: '내가 비운 사이' }
-const CH_KO: Record<StoryRow['channel'], string> = { folder: '폴더 봇', orch: '오케스트레이터', comm: '소통', bridge: '연결 편지', routine: '루틴', file: '파일 변화' }
+const CH_KO: Record<StoryRow['channel'], string> = { folder: '폴더 봇', orch: '관리자', comm: '소통', bridge: '연결 편지', routine: '루틴', file: '파일 변화' }
 const EV_KO = { file: '파일 근거', commit: '커밋 근거', letter: '편지 근거', tool: '도구 기록 근거' } as const
 /** 🔴 2026-11-02 Dave «목업대로» — 내 답이 필요한 것 먼저, 그다음 하다 만 일 · 어긋난 루틴 */
 const GROUPS: { k: keyof Board['step']; t: string }[] = [{ k: 'waiting', t: '내 답 기다림' }, { k: 'stalled', t: '하다 만 일' }, { k: 'routine', t: '어긋난 루틴' }]
@@ -66,7 +66,7 @@ type WRow = StepRow & { req?: PermissionRequest }
 function useLocalWaiting(): { rows: WRow[]; more: number } {
   const { s } = useStore()
   return useMemo(() => {
-    const names = new Map(s.bots.map((b) => [b.id, b.orchestrator ? '오케스트레이터' : b.displayName || b.name] as const))
+    const names = new Map(s.bots.map((b) => [b.id, b.orchestrator ? '관리자' : b.displayName || b.name] as const))
     // EC · 목록은 `core/sessionTabs.waitingOrder` 하나가 짓는다 — ⌘J(다음 기다리는 세션)와 세션 창의 «내 답 기다림» 탭이 같은 것을 쓴다
     const rows: WRow[] = waitingOrder(Object.values(s.sessionsByBot).flat(), (id) => names.has(id))
       .map((x) => {
@@ -186,7 +186,7 @@ export function DoneBand({ go, compact }: { go: Go; compact?: boolean }) {
   const [note, setNote] = useState('')
   useEffect(() => { if (!note) return; const t = window.setTimeout(() => setNote(''), 4000); return () => window.clearTimeout(t) }, [note])
   const rows = useMemo(() => {
-    const names = new Map(s.bots.map((b) => [b.id, b.orchestrator ? '오케스트레이터' : b.displayName || b.name] as const))
+    const names = new Map(s.bots.map((b) => [b.id, b.orchestrator ? '관리자' : b.displayName || b.name] as const))
     // ✓ 를 누른 줄은 호스트가 읽음을 돌려줄 때까지 바로 숨긴다 — 같은 답(`lastReplyAt`)일 때만(새 답이 오면 다시 선다)
     return unreadOrder(Object.values(s.sessionsByBot).flat(), (id) => names.has(id)).filter((x) => gone[x.id] !== x.lastReplyAt)
       .map((x) => ({ id: x.id, botId: x.botId, folder: names.get(x.botId)!, title: x.name, at: x.lastReplyAt ?? x.lastActivity }))
@@ -232,7 +232,7 @@ export function RunBand({ go, compact }: { go: Go; compact?: boolean }) {
   const [all, setAll] = useState(false)
   const [now, setNow] = useState(() => Date.now())
   const rows = useMemo(() => {
-    const names = new Map(s.bots.map((b) => [b.id, b.orchestrator ? '오케스트레이터' : b.displayName || b.name] as const))
+    const names = new Map(s.bots.map((b) => [b.id, b.orchestrator ? '관리자' : b.displayName || b.name] as const))
     return runningOrder(Object.values(s.sessionsByBot).flat(), (id) => names.has(id))
       .map((x) => ({ id: x.id, botId: x.botId, folder: names.get(x.botId)!, title: x.name, from: x.turnStartedAt ?? x.lastActivity, what: x.activity }))
   }, [s.sessionsByBot, s.bots])
@@ -293,7 +293,7 @@ function GoalTile({ g, onOpen }: { g: GoalCard; onOpen: () => void }) {
     <Bar counts={g.counts} />
     {g.just ? <span className="ln"><span className="k">방금</span>{g.just}</span> : null}
     {g.next ? <span className="ln"><span className="k">다음</span>{g.next}</span> : null}
-    <span className="chips">{g.chips.sessions ? <span>세션 {g.chips.sessions}</span> : null}{g.chips.routines ? <span>루틴 {g.chips.routines}</span> : null}</span>
+    <span className="chips">{g.chips.sessions ? <span>대화 {g.chips.sessions}</span> : null}{g.chips.routines ? <span>루틴 {g.chips.routines}</span> : null}</span>
   </button>
 }
 
@@ -439,13 +439,13 @@ function GoalView({ at, back, onClose, go, goTodo, phone, openDoc, owner }: {
         {d?.tasks.map((t) => <button key={t.id} className={`cx-tk ${sel === t.id ? 'on' : ''} ${over === t.id ? 'over' : ''}`} data-task={t.id}
           onClick={() => (t.state === 'todo' ? goTodo(bot) : setSel(t.id))}
           onDragOver={(e) => dragOver(e, t.id)} onDragLeave={() => setOver('')} onDrop={(e) => drop(e, t.id)}>
-          <span className={`st st-${t.state}`} /><span><span className="nm">{t.title}</span><span className="sb">{STATE_KO[t.state]}{t.cards.length ? ` · 세션 ${sessionsOf(t)}` : t.todoTitle ? ' · 할 일 목록에서 옴' : ''}</span></span>
+          <span className={`st st-${t.state}`} /><span><span className="nm">{t.title}</span><span className="sb">{STATE_KO[t.state]}{t.cards.length ? ` · 대화 ${sessionsOf(t)}` : t.todoTitle ? ' · 할 일 목록에서 옴' : ''}</span></span>
         </button>)}
-        {d?.loose.length ? <button className={`cx-tk loose ${sel === 'loose' ? 'on' : ''}`} onClick={() => setSel('loose')}><span className="st all" /><span><span className="nm">안 묶인 세션 {d.loose.length}</span></span></button> : null}
+        {d?.loose.length ? <button className={`cx-tk loose ${sel === 'loose' ? 'on' : ''}`} onClick={() => setSel('loose')}><span className="st all" /><span><span className="nm">안 묶인 대화 {d.loose.length}</span></span></button> : null}
       </section>
 
       <section className="cx-col cx-story">
-        <div className="cx-ch"><b>{sel === 'loose' ? '안 묶인 세션' : task ? task.title : '전체 이야기'}</b>{task ? <span className="m">{STATE_KO[task.state]}</span> : null}
+        <div className="cx-ch"><b>{sel === 'loose' ? '안 묶인 대화' : task ? task.title : '전체 이야기'}</b>{task ? <span className="m">{STATE_KO[task.state]}</span> : null}
           {task && (task.state === 'done' || task.state === 'claimed') ? <button className="btn ghost cx-re" onClick={() => void reopen()}>안 끝났어요</button> : null}</div>
         {task ? <div className="cx-now"><p><b>지금 어디까지</b> — {task.summary || '아직 요약이 없어요'}</p><p><b>빠진 것</b> — {task.missing || '없음'}</p></div>
           : sel === null && g?.gap ? <div className="cx-now"><p><b>목표 대비</b> — {g.gap}</p></div> : null}
@@ -482,8 +482,8 @@ function ChatBox({ bot, name, task, cont, brief, go }: { bot: string; name: stri
   useEffect(() => { setTo(task && lastSid ? 'cont' : 'new') }, [task?.id, lastSid])
   const title = task?.title ?? name
   const contBot = cont ? s.bots.find((x) => x.id === cont.bot) : undefined
-  const contName = !cont || cont.bot === bot ? `${name} 봇` : contBot?.orchestrator ? '오케스트레이터' : `${contBot?.displayName || contBot?.name || cont.bot} 봇`
-  const sub = to === 'cont' ? `받는 쪽: ${contName} · 그 세션을 이어 씀` : to === 'new' ? `받는 쪽: ${name} 봇 · 새 세션 «상황판 · ${title}»` : '받는 쪽: 오케스트레이터 · 새 세션'
+  const contName = !cont || cont.bot === bot ? `${name} 봇` : contBot?.orchestrator ? '관리자' : `${contBot?.displayName || contBot?.name || cont.bot} 봇`
+  const sub = to === 'cont' ? `받는 쪽: ${contName} · 그 대화를 이어 씀` : to === 'new' ? `받는 쪽: ${name} 봇 · 새 대화 «상황판 · ${title}»` : '받는 쪽: 관리자 · 새 대화'
   const send = async () => {
     const msg = text.trim(); if (!msg || busy) return
     setBusy(true); setErr('')
@@ -498,7 +498,7 @@ function ChatBox({ bot, name, task, cont, brief, go }: { bot: string; name: stri
   return <section className="cx-col cx-chat">
     <div className="cx-ch"><b>{task ? '이 작업에 말하기' : '이 목표에 말하기'}</b></div>
     <div className="cx-to" role="radiogroup" aria-label="받는 쪽">
-      {([['cont', '그 세션 이어서'], ['new', '목표 요약 싣고 새 세션'], ['orch', '오케스트레이터']] as [Target, string][]).map(([k, l]) =>
+      {([['cont', '그 대화 이어서'], ['new', '목표 요약 싣고 새 대화'], ['orch', '관리자']] as [Target, string][]).map(([k, l]) =>
         <button key={k} role="radio" aria-checked={to === k} className={to === k ? 'on' : ''} disabled={k === 'cont' && !lastSid} onClick={() => setTo(k)}>{l}</button>)}
     </div>
     <div className="cx-tosub">{sub}</div>

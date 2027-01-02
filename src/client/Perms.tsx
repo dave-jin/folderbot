@@ -126,7 +126,7 @@ function AgentConn() {
     <div className={`perm-row ${cx?.ok ? 'granted' : 'unknown'}`}>
       <div className="ph"><Mark id="codex" size={14} /><b>Codex</b><span className="tag">선택</span><span className={`badge ${cx?.ok ? 'granted' : ''}`}>{!has('codex') ? '안 깔림' : cx?.ok ? (cx.how === 'key' ? '✓ API 키' : '✓ 연결됨') : '로그인 필요'}</span></div>
       {has('codex') && !cx?.ok ? <>
-        <p className="why">Codex 는 없어도 돼요 — 있으면 세션마다 Claude 와 골라 쓸 수 있어요.</p>
+        <p className="why">Codex 는 없어도 돼요 — 있으면 대화마다 Claude 와 골라 쓸 수 있어요.</p>
         <ol className="how">{['터미널에서 codex login', '또는 설정 › Codex 에 OpenAI API 키를 넣으세요', '이 창으로 돌아와 [연결 확인]'].map((h, i) => <li key={i}>{h}</li>)}</ol>
         <div className="acts">{s.device.main ? <button className="btn primary" disabled={busy} onClick={() => void login('codex')}>터미널에서 로그인</button> : null}<button className="btn" disabled={busy} onClick={() => void act('codex')}>연결 확인</button></div>
       </> : null}

@@ -88,8 +88,8 @@ export function FolderFind<R extends FRow>({ f, set, onGo, onStart, sort, onAdd,
     const a = l.getBoundingClientRect(), b = el.getBoundingClientRect(); if (b.top < a.top + 28) l.scrollTop -= a.top + 28 - b.top; else if (b.bottom > a.bottom) l.scrollTop += b.bottom - a.bottom
   }, [f.q, f.at])
   const enter = () => { if (!f.at) return; if (f.cands.some((c) => c.rel === f.at)) onStart(f.at); else onGo(f.at) }
-  return <div className="lhead" role="search" aria-label="폴더 찾기">
-    <label className="lfind"><Icon n="search" size={14} /><input ref={inputRef} value={f.q} placeholder="폴더 찾기" aria-label="폴더 찾기" spellCheck={false} onChange={(e) => set(e.target.value)}
+  return <div className="lhead" role="search" aria-label="프로젝트 찾기">
+    <label className="lfind"><Icon n="search" size={14} /><input ref={inputRef} value={f.q} placeholder="프로젝트 찾기" aria-label="프로젝트 찾기" spellCheck={false} onChange={(e) => set(e.target.value)}
       onKeyDown={(e) => {
         if (e.nativeEvent.isComposing && e.key !== 'Escape') return
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); f.move(e.key === 'ArrowDown' ? 1 : -1) }

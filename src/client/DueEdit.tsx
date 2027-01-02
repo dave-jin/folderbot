@@ -66,7 +66,7 @@ function DueBody({ b, say, onClose, sheet }: { b: Bot; say: Say; onClose: () => 
     try {
       const r = await api<{ rel: string; t: number; sessions: number }>(`/bots/${b.id}/due`, { body: { due: next } })
       onClose()
-      say(`마감을 ${label(next)} 로 바꿨어요${r.sessions ? ` · 세션 ${r.sessions}개도 따라갔어요` : ''}`, { label: '되돌리기', ms: 10000, run: async () => {
+      say(`마감을 ${label(next)} 로 바꿨어요${r.sessions ? ` · 대화 ${r.sessions}개도 따라갔어요` : ''}`, { label: '되돌리기', ms: 10000, run: async () => {
         try { await api('/undo', { body: { t: r.t } }); say('마감을 되돌렸어요') } catch (e) { say(errText('못 되돌렸어요', e)) }
       } })
     } catch (e) { setErr(errText('마감을 못 바꿨어요', e)) } finally { setBusy(false) }
@@ -95,7 +95,7 @@ function DueBody({ b, say, onClose, sheet }: { b: Bot; say: Say; onClose: () => 
     {grid}
     {line ? <div className="dnote warn">지금 칩은 todo.md 할 일 마감({label(line)})이에요. 폴더 마감보다 이른 할 일이 있으면 칩은 그 날을 보여요 — 폴더 마감을 바꿔도 그 할 일이 남아 있으면 칩은 그대로예요.</div> : null}
     <div className="dname">{ok ? <><del>{oldHead}</del><ins>{next}</ins></> : <span>{oldHead}</span>}{rest}</div>
-    {err ? <div className="dnote warn" role="alert">{err}</div> : <div className="dnote">봇과 세션은 그대로 따라가요 · Craft·드라이브 이름은 오케스트레이터가 맞춰요</div>}
+    {err ? <div className="dnote warn" role="alert">{err}</div> : <div className="dnote">봇과 대화는 그대로 따라가요 · Craft·드라이브 이름은 관리자가 맞춰요</div>}
     <div className="dbtns"><button className="btn" onClick={onClose}>취소</button><button className="btn primary" disabled={!ok || busy} onClick={() => void save()}>{busy ? '바꾸는 중…' : '바꾸기'}</button></div>
   </div>
 }

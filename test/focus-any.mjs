@@ -29,7 +29,7 @@ const host = spawn('node', ['bin/folderbot.mjs', 'start', '--port', String(PORT)
 const until = async (f, ms = 6000) => { for (const end = Date.now() + ms; Date.now() < end;) { const v = await Promise.resolve().then(f).catch(() => null); if (v) return v; await wait(120) } return null }
 const raw = async (p, body) => { const r = await fetch(`${base}/api${p}`, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, j: await r.json().catch(() => null) } }
 await until(() => fetch(`${base}/api/health`), 15000)
-const bot = (await raw('/bots/start', { rel: L })).j; await raw(`/bots/${bot.id}/sessions`, { name: '보는 세션' })
+const bot = (await raw('/bots/start', { rel: L })).j; await raw(`/bots/${bot.id}/sessions`, { name: '보는 대화' })
 const focus = async () => (await raw('/focus')).j.focus, act = (b) => raw('/focus', { tier: 'desktop', ...b }), clear = async () => { await act({ act: 'stop' }); await act({ act: 'pick', choice: 'stop' }); await act({ act: 'skiprest' }) }
 const doc = () => readFileSync(join(root, L, DOC), 'utf8'), todo = () => readFileSync(join(root, L, 'todo.md'), 'utf8')
 await until(async () => (await raw(`/bots/${bot.id}/doctodo`)).j?.[0]?.items.length === 3, 10000)

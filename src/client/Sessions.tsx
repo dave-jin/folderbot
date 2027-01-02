@@ -30,7 +30,7 @@ export function SessPane({ sel, see, phone, find = false, todos }: { /** 폰 —
   const orchId = s.bots.find((b) => b.orchestrator)?.id ?? 'orch', nq = norm(q.trim())
   const g = useMemo(() => {
     const all = Object.values(s.sessionsByBot).flat().filter((x) => bots.has(x.botId))
-    return sessGroups(all, orchId, Date.now(), (x) => { if (!nq) return true; const b = bots.get(x.botId); return norm(`${x.name} ${x.loose ? '프로젝트 없음' : b?.orchestrator ? '오케스트레이터 관리자' : `${b?.displayName ?? ''} ${b?.name ?? ''}`} ${(x.task && titles.get(x.task)) || ''}`).includes(nq) })
+    return sessGroups(all, orchId, Date.now(), (x) => { if (!nq) return true; const b = bots.get(x.botId); return norm(`${x.name} ${x.loose ? '프로젝트 없음' : b?.orchestrator ? '관리자 관리자' : `${b?.displayName ?? ''} ${b?.name ?? ''}`} ${(x.task && titles.get(x.task)) || ''}`).includes(nq) })
   }, [s.sessionsByBot, bots, titles, nq, orchId, tick])   // eslint-disable-line react-hooks/exhaustive-deps
   /** 고른 «확인할 것» 은 읽어도 보고 있는 동안 그 묶음에 남는다 — 누르자마자 아래로 내려가면 어디 갔는지 다시 찾게 된다 */
   const held = useRef<{ id: string; in: 'check' } | null>(null)
@@ -41,13 +41,13 @@ export function SessPane({ sel, see, phone, find = false, todos }: { /** 폰 —
   const none = !WHAT.some(([k]) => lists[k].length) && !lists.old.length && !lists.auto.length
   const old = nq ? lists.old : more ? lists.old : [], rest = nq || more ? lists.rest : lists.rest.slice(0, REST_N), left = lists.rest.length - rest.length + lists.old.length - old.length, openAuto = auto || !!nq || lists.auto.some((x) => x.id === sel)
   return <div className="pl-pane pl-sess" data-pane="sess">
-    {phone ? null : <div className="pl-t"><h2>세션</h2><small>볼트 전체</small></div>}
-    {phone && !find ? null : <label className="lfind pl-find"><Icon n="search" size={phone ? 18 : 13} /><input autoFocus={phone} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape' && q) { e.preventDefault(); e.stopPropagation(); setQ('') } }} placeholder={phone ? '세션 · 폴더 · 할 일 찾기' : '세션 · 폴더 · 할 일 이름으로 찾기'} aria-label="세션 찾기" />{q ? <button className="ib" onClick={() => setQ('')} aria-label="지우기"><Icon n="x" size={phone ? 16 : 11} /></button> : null}</label>}
+    {phone ? null : <div className="pl-t"><h2>대화</h2><small>볼트 전체</small></div>}
+    {phone && !find ? null : <label className="lfind pl-find"><Icon n="search" size={phone ? 18 : 13} /><input autoFocus={phone} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape' && q) { e.preventDefault(); e.stopPropagation(); setQ('') } }} placeholder={phone ? '대화 · 폴더 · 할 일 찾기' : '대화 · 폴더 · 할 일 이름으로 찾기'} aria-label="대화 찾기" />{q ? <button className="ib" onClick={() => setQ('')} aria-label="지우기"><Icon n="x" size={phone ? 16 : 11} /></button> : null}</label>}
     <div className="pl-sc">
       {WHAT.map(([k, label, st]) => { const l = k === 'rest' ? [...rest, ...old] : lists[k]; return l.length ? <section key={k} className="sg" data-sg={k}><h3><Dot k={st} />{label}<span className="n">{k === 'rest' ? lists.rest.length + old.length : l.length}</span></h3>{l.map(row)}</section> : null })}
       {left ? <button className="sg-more" data-more onClick={() => setMore(true)}>더 보기 {left}</button> : null}
       {lists.auto.length ? <section className="sg" data-sg="auto"><button className="sg-h" aria-expanded={openAuto} onClick={() => setAuto(!openAuto)}><Icon n={openAuto ? 'chevd' : 'chev'} size={10} />자동으로 도는 것<span className="n">{lists.auto.length}</span><small>루틴 · 봇끼리</small></button>{openAuto ? lists.auto.slice(0, 60).map(row) : null}</section> : null}
-      {none ? <div className="sg-none">{q ? <>맞는 세션이 없어요</> : <><b>아직 세션이 없어요</b>할 일을 폴더로 넘기면 여기에 서요.</>}</div> : null}
+      {none ? <div className="sg-none">{q ? <>맞는 대화가 없어요</> : <><b>아직 대화가 없어요</b>할 일을 폴더로 넘기면 여기에 서요.</>}</div> : null}
     </div>
   </div>
 }
@@ -89,7 +89,7 @@ export function OrchMenu({ bot, sid, open, say, acts, phone }: { bot: Bot; sid?:
 /** 좁은 창 — 오른쪽에서 덮으며 열린다 */
 export function OverPane({ close, children }: { close: () => void; children: ReactNode }) {
   useEsc(close)
-  return <><div className="pl-shade" onClick={close} /><div className="pl-ov" role="dialog" aria-label="오케스트레이터">{children}</div></>
+  return <><div className="pl-shade" onClick={close} /><div className="pl-ov" role="dialog" aria-label="관리자">{children}</div></>
 }
 /**
  * CF ⑤ · 다시 붙는 중 — 머리줄 작은 점 «맞추는 중». 0.4초 안에 끝나면 안 띄운다(`SYNC_DOT_AFTER_MS`). 옛 내용은 지우지 않는다.

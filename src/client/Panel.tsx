@@ -82,7 +82,7 @@ export function Panel({ look = 'list', setLook, onAll, time, onTask, bot, sessio
   const todos = (s.todos[bot.id] ?? [])
   const rtBad = bot.routines.some((r) => r.lastError && r.enabled !== false)
   const unreadAny = sessions.some((x) => sessionUnread(x.lastReplyAt, x.readAt))
-  const readAll = async () => { const r = await api<{ read: number }>(`/bots/${bot.id}/read-all`, { body: {} }); say(r.read ? `${r.read}개 세션을 읽음으로 했어요` : '안 읽은 세션이 없어요') }
+  const readAll = async () => { const r = await api<{ read: number }>(`/bots/${bot.id}/read-all`, { body: {} }); say(r.read ? `${r.read}개 대화를 읽음으로 했어요` : '안 읽은 대화가 없어요') }
   /** UN · 맥의 폴더 화면 — 파일은 왼쪽 폴더 아래(`RailFiles`)로 갔고, 이 칸은 할 일만 맡는다 */
   const split = (!only || only === 'todo') && !bot.orchestrator && !!setLook, showList = !split || look !== 'cal', showTime = split && look !== 'list'
   const docs = useDocRows(bot.id, !bot.orchestrator && only !== 'files' && only !== 'info')
@@ -100,7 +100,7 @@ export function Panel({ look = 'list', setLook, onAll, time, onTask, bot, sessio
       {bot.orchestrator ? null : <>
         <button onClick={() => pickColor(bot)}><span className="csdot" style={{ background: bot.color }} /><span style={{ flex: 1 }}>색 바꾸기</span></button>
         <button onClick={async () => { await api(`/bots/${bot.id}/stop`, { body: {} }); say(`${bot.name} 을 목록에서 뺐어요`); await refresh(); go('orch') }}><Icon n="x" size={13} /><span style={{ flex: 1 }}>목록에서 빼기</span><span className="k">폴더 유지</span></button>
-        <button className="warn" onClick={async () => { if (!(await askConfirm({ title: `${bot.name} 봇을 은퇴시킬까요?`, body: '폴더를 Archive 로 옮기고 봇을 쉬게 해요. 세션 기록은 보관돼요.', ok: '은퇴', danger: true }))) return; try { await api(`/bots/${bot.id}/retire`, { body: {} }); say('옮기고 은퇴했어요'); await refresh(); go('orch') } catch (e) { say(errText('못 은퇴시켰어요', e)) } }}><Icon n="archive" size={13} /><span style={{ flex: 1 }}>은퇴 (Archive 로)</span></button>
+        <button className="warn" onClick={async () => { if (!(await askConfirm({ title: `${bot.name} 봇을 은퇴시킬까요?`, body: '폴더를 Archive 로 옮기고 봇을 쉬게 해요. 대화 기록은 보관돼요.', ok: '은퇴', danger: true }))) return; try { await api(`/bots/${bot.id}/retire`, { body: {} }); say('옮기고 은퇴했어요'); await refresh(); go('orch') } catch (e) { say(errText('못 은퇴시켰어요', e)) } }}><Icon n="archive" size={13} /><span style={{ flex: 1 }}>은퇴 (Archive 로)</span></button>
       </>}
   </>
   return <div className={`col side panel ${tab ? 'pj' : ''} ${split ? `lk-${look}` : ''}`} style={{ width: '100%' }}>
@@ -183,7 +183,7 @@ function OverviewCard({ bot, sessions, todos, filesTick, onPage, onOpenFile, onT
         : <button className="onone" onClick={() => onOpenFile('state.md')}>state.md 에 «현재 목표» 줄이 없어요 — 열어서 적기</button>}
     <div className="om">
       {n ? <span className="dot wait" /> : null}<b>{n ? `내가 나설 곳 ${n}` : '내가 나설 곳 없음'}</b>
-      {ov.mine.asks ? <button title="답을 기다리는 세션으로" onClick={() => { if (waiting) go(bot.id, waiting.id) }}>· 내 답 기다림 {ov.mine.asks}</button> : null}
+      {ov.mine.asks ? <button title="답을 기다리는 대화로" onClick={() => { if (waiting) go(bot.id, waiting.id) }}>· 내 답 기다림 {ov.mine.asks}</button> : null}
       {ov.mine.proposed ? <button title="봇이 올린 제안 보기" onClick={showTodo}>· 제안 {ov.mine.proposed}</button> : null}
       {due ? <span className={due.tone === 'past' ? 'past' : ''} title={ov.mine.due}>· 마감 {due.text}</span> : null}
     </div>
@@ -577,7 +577,7 @@ function TodoSec({ bot, items, docs, say, loading = false, open, tog, onDelegate
         {!t.done && onFocus ? <FocusGo cls="fgo" start={() => onFocus(t)} /> : null}
         {!t.done ? <button title={t.due ? `마감 ${dueText(t.due)} — 바꾸기` : '마감 정하기'} onClick={(e) => setDueMenu({ t, at: anchorOf(e.currentTarget as HTMLElement, { gap: 4 }) })}><Icon n="cal" size={12} /></button> : null}
         <button title="고치기" onClick={(e) => onTask(t, e.currentTarget.closest('.todo'))}><Icon n="edit" size={12} /></button>
-        {!t.done ? <button title="새 세션에 채우기 — 읽고 고쳐서 보내요" data-give onClick={() => onDelegate(t)}><Icon n="give" size={12} /></button> : null}
+        {!t.done ? <button title="새 대화에 채우기 — 읽고 고쳐서 보내요" data-give onClick={() => onDelegate(t)}><Icon n="give" size={12} /></button> : null}
         <button title="지우기" onClick={() => void remove(t)}><Icon n="x" size={12} /></button>
       </span>
     </div>
@@ -867,7 +867,7 @@ function Tree({ bot, phone, open, tog, onOpen, onAttach, onStartAt, touched, tic
   const [refMenu, setRefMenu] = useState<{ x: number; y: number; r: RefRoot } | null>(null)
   const addRef = async (vrel: string) => {
     await api(`/bots/${bot.id}/refs`, { body: { path: `${store.root}/${vrel}` } })   // 실패하면 고르기 창이 그 말을 띄운다
-    await refreshStore(); setPicking(false); say('참조 폴더로 더했어요 — 새 세션부터 이 봇이 그 폴더를 읽어요')
+    await refreshStore(); setPicking(false); say('참조 폴더로 더했어요 — 새 대화부터 이 봇이 그 폴더를 읽어요')
   }
   const removeRef = async (r: RefRoot) => {
     try { await api(`/bots/${bot.id}/refs`, { body: { path: r.abs, remove: true } }); await refreshStore(); say(`${r.name} 을(를) 참조에서 뺐어요`) } catch (e) { say(errText('참조에서 못 뺐어요', e)) }

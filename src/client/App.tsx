@@ -366,11 +366,11 @@ function UpdateAsk({ st, onApply, onLater, onDawn, anchor = '.sb-foot .bd.upd', 
     {who ? <div className="t"><b>{who} 에 v{st.staged.version} 을 받아 두었어요</b><small>{who} 지금 판 v{st.current}{mine ? ` · 이 맥 판 v${mine}` : ''}</small></div>
       : <div className="t"><b>v{st.staged.version} 을 받아 두었어요</b><small>지금 v{st.current}</small></div>}
     {st.staged.notes ? <div className="notes">{st.staged.notes.split('\n').slice(0, 4).join('\n')}</div> : null}
-    <div className="warn">{st.busy > 0 ? `적용하면 돌고 있는 세션 ${st.busy}개가 끊겨요 — 끝난 뒤에 하는 게 좋아요` : '지금 돌고 있는 세션은 없어요'}</div>
+    <div className="warn">{st.busy > 0 ? `적용하면 돌고 있는 대화 ${st.busy}개가 끊겨요 — 끝난 뒤에 하는 게 좋아요` : '지금 돌고 있는 대화는 없어요'}</div>
     {/* 🔴 BX (2026-10-19 Dave «A») — 결정은 사람이, 적용은 새벽에. 같은 자리를 다시 누르면 취소(목업 ③A). 켜지다 실패하면 옛 판으로 돌아온다(apply-script) */}
     {st.dawn ? <div className="dawn-on" data-dawn={st.dawn.at}><span className="dot hold" />새벽 {dawnText(st.dawn.at)} 에 적용 예약{st.dawn.note ? <small> · {st.dawn.note}</small> : null}</div> : null}
     <div className="btns"><button className="btn ghost" onClick={onLater}>나중에</button>
-      {onDawn ? <button className="btn ghost dawn-b" onClick={() => onDawn(!st.dawn)} title="4시에 도는 세션·30분 안 루틴이 있으면 30분씩 미뤄요(5시 넘으면 다음 날)">{st.dawn ? '새벽 예약 취소' : '새벽 4시에 적용'}</button> : null}
+      {onDawn ? <button className="btn ghost dawn-b" onClick={() => onDawn(!st.dawn)} title="4시에 도는 대화·30분 안 루틴이 있으면 30분씩 미뤄요(5시 넘으면 다음 날)">{st.dawn ? '새벽 예약 취소' : '새벽 4시에 적용'}</button> : null}
       {onApply ? <button className="btn primary" onClick={onApply}>지금 재시작해서 적용</button> : null}</div>
   </div>
 }
@@ -936,7 +936,7 @@ function Main() {
   // A · 오케스트레이터가 `bots_reorder` 로 순서를 바꾸면 **이 기기의 정렬을 «직접» 으로 자동 전환**한다 (2026-09-19 Dave 추천안 승인).
   //   안 그러면 기본값 «이름» 인 기기에서는 도구가 바꾼 차례가 **아예 안 보인다** — 도구는 성공했다는데 화면은 그대로.
   const railReorderSeen = useRef(0)
-  useEffect(() => { if (s.railReorder > railReorderSeen.current) { const first = railReorderSeen.current === 0; railReorderSeen.current = s.railReorder; if (!first || railSort !== 'manual') { setRailSort('manual'); say('오케스트레이터가 왼쪽 목록 순서를 바꿨어요 — 정렬을 «사용자» 로 두었어요') } } }, [s.railReorder]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (s.railReorder > railReorderSeen.current) { const first = railReorderSeen.current === 0; railReorderSeen.current = s.railReorder; if (!first || railSort !== 'manual') { setRailSort('manual'); say('관리자가 왼쪽 목록 순서를 바꿨어요 — 정렬을 «사용자» 로 두었어요') } } }, [s.railReorder]) // eslint-disable-line react-hooks/exhaustive-deps
   const [dragBot, setDragBot] = useState<string | null>(null)
   const [overBot, setOverBot] = useState<string | null>(null)
   /**
@@ -1008,7 +1008,7 @@ function Main() {
     if (Object.keys(set).length) await api(`/sessions/${sid}/settings`, { body: set })
     await api(`/sessions/${sid}/send`, { body: { text, ...(o.client ? { client: o.client } : {}) } })
   }
-  const nth = (b: string, loose = false) => `세션 ${(s.sessionsByBot[b] ?? []).filter((x) => sessArea(x) === 'chat' && !!x.loose === loose).length + 1}`
+  const nth = (b: string, loose = false) => `대화 ${(s.sessionsByBot[b] ?? []).filter((x) => sessArea(x) === 'chat' && !!x.loose === loose).length + 1}`
   /** 프로젝트를 골랐으면 그 봇과, 아니면 프로젝트 없이 대화를 연다 */
   const startTalk = (to: string, o: { name?: string; task?: string; since?: string; vendor?: ProviderId } = {}) => {
     const loose = to === INBOX_ID, b = loose ? orchBot : s.bots.find((v) => v.id === to); if (!b) { say('그 프로젝트를 못 찾았어요'); return '' }
@@ -1291,7 +1291,7 @@ function Main() {
    * ⚠ 목록은 `KEYS` 한 곳에 있고 ⌘/ 가 그 목록을 그대로 보여 준다 — 표와 동작이 갈리지 않게.
    */
   // 보여 주기 보기 켜기 · 끄기 — ⌘⇧P 와 명령 팔레트가 같이 쓴다. ⚠ 편지 창에서는 켜지 않는다(끝내는 단추가 채팅 머리줄에만 있다)
-  const togglePresent = () => { if (presentOn()) { setPresent(false); return } if (peerId || dayOn) { say('보여 주기는 세션 화면에서 켤 수 있어요'); return } setModal(null); setPresent(true) }
+  const togglePresent = () => { if (presentOn()) { setPresent(false); return } if (peerId || dayOn) { say('보여 주기는 대화 화면에서 켤 수 있어요'); return } setModal(null); setPresent(true) }
   const togglePresentRef = useRef(togglePresent); togglePresentRef.current = togglePresent
   const capKey = useRef(() => undefined as void); capKey.current = () => { if (cap) setCap(null); else openCap() }
   useEffect(() => {
@@ -1340,7 +1340,7 @@ function Main() {
     const at = sessionId ?? jumpAt.current   // 목록을 보고 있으면 마지막으로 뛴 자리에서 센다
     const next = nextWaiting(order.map((x) => x.id), at)
     const x = order.find((o) => o.id === next)
-    if (!x) { say('기다리는 세션이 없어요'); return }
+    if (!x) { say('기다리는 대화가 없어요'); return }
     setModal(null)
     jumpAt.current = x.id
     if (x.id !== sessionId) see(x)
@@ -1429,10 +1429,10 @@ function Main() {
         {railCtx ? <Float at={{ x: railCtx.x, y: railCtx.y }} onClose={() => setRailCtx(null)} className="menu ctx"><div style={{ display: 'contents' }} onClick={() => setRailCtx(null)}>
           <div className="h">{railCtx.name}</div>
           <button onClick={async () => { const b = s.bots.find((x) => x.id === railCtx.id); try { await api('/bots/pin', { body: { id: railCtx.id, on: !b?.pinned } }); say(b?.pinned ? '고정을 풀었어요' : '맨 위에 고정했어요'); await refresh() } catch (e) { say(errText('고정을 못 바꿨어요', e)) } }}><Icon n="pin" size={13} /><span style={{ flex: 1 }}>{s.bots.find((x) => x.id === railCtx.id)?.pinned ? '고정 풀기' : '맨 위에 고정'}</span><span className="k">3개까지</span></button>
-          {s.bots.find((x) => x.id === railCtx.id)?.orderedBy === 'user' ? <button className="unfix" onClick={async () => { try { await api('/bots/unfix', { body: { id: railCtx.id } }); say('순서 고정을 풀었어요 — 오케스트레이터가 옮길 수 있어요'); await refresh() } catch (e) { say(errText('순서 고정을 못 풀었어요', e)) } }}><Icon n="sort" size={13} /><span style={{ flex: 1 }}>순서 고정 해제</span><span className="k">끌어 놓은 자리</span></button> : null}
+          {s.bots.find((x) => x.id === railCtx.id)?.orderedBy === 'user' ? <button className="unfix" onClick={async () => { try { await api('/bots/unfix', { body: { id: railCtx.id } }); say('순서 고정을 풀었어요 — 관리자가 옮길 수 있어요'); await refresh() } catch (e) { say(errText('순서 고정을 못 풀었어요', e)) } }}><Icon n="sort" size={13} /><span style={{ flex: 1 }}>순서 고정 해제</span><span className="k">끌어 놓은 자리</span></button> : null}
           <button onClick={() => { const b = s.bots.find((x) => x.id === railCtx.id); if (b) pickColor(b) }}><span className="csdot" style={{ background: s.bots.find((x) => x.id === railCtx.id)?.color }} /><span style={{ flex: 1 }}>색 바꾸기</span></button>
           <button onClick={async () => { try { await api(`/bots/${railCtx.id}/stop`, { body: {} }); say(`${railCtx.name} 을 목록에서 뺐어요 — 폴더는 그대로예요`); await refresh(); go('orch') } catch (e) { say(errText('목록에서 못 뺐어요', e)) } }}><Icon n="x" size={13} /><span style={{ flex: 1 }}>목록에서 빼기</span><span className="k">폴더 유지</span></button>
-          <button onClick={async () => { const c = railCtx; if (!(await askConfirm({ title: `${c.name} 봇을 은퇴시킬까요?`, body: '폴더를 Archive 로 옮기고 봇을 쉬게 해요. 세션 기록은 보관돼요.', ok: '은퇴', danger: true }))) return; try { const r = await api<{ to: string }>(`/bots/${c.id}/retire`, { body: {} }); say(`${r.to} 로 은퇴`); await refresh(); go('orch') } catch (e) { say(errText('못 은퇴시켰어요', e)) } }}><Icon n="archive" size={13} /><span style={{ flex: 1 }}>은퇴 (Archive 로)</span></button>
+          <button onClick={async () => { const c = railCtx; if (!(await askConfirm({ title: `${c.name} 봇을 은퇴시킬까요?`, body: '폴더를 Archive 로 옮기고 봇을 쉬게 해요. 대화 기록은 보관돼요.', ok: '은퇴', danger: true }))) return; try { const r = await api<{ to: string }>(`/bots/${c.id}/retire`, { body: {} }); say(`${r.to} 로 은퇴`); await refresh(); go('orch') } catch (e) { say(errText('못 은퇴시켰어요', e)) } }}><Icon n="archive" size={13} /><span style={{ flex: 1 }}>은퇴 (Archive 로)</span></button>
         </div></Float> : null}
         <div className="sb-foot two">
           {menuRow('admin', '관리자', 'gear', adminOn && view !== 'list', () => openAdmin(), adminDot)}
@@ -1488,9 +1488,9 @@ function Main() {
       : <Admin bot={orchBot ?? bot} sessions={looseOn ? [] : sessions} sessionId={place === 'admin' ? sessionId : undefined} phone={phone} say={say} go={(b, sid) => go(b, sid)} onTalk={() => { setView('chat'); setFocusReq(Date.now()) }} onPeer={openPeer} openCtx={openCtx} setModal={setModal} sub={setAdSub} onPresent={() => { setView('chat'); togglePresent() }} back={phone ? { name: '오늘', run: openToday } : undefined} collapse={phone ? undefined : closeRp} usage={phone ? <PhoneUsage /> : undefined} foot={adminFoot} />)
     : panelOf({ only: panelTab, tab: { name: bot.displayName || bot.name, set: setPanelTab }, top: <StateGroups g={pg} row={(w) => <TalkRow key={w.key} w={w} bot={bot} phone={phone} on={w.key === work?.key} open={() => openWork(w)} />} />, foot: <PjTalks bot={bot} sessions={sessions} sessionId={sessionId} go={go} say={say} /> })
   const rpwrapEl = <div className="rpwrap" style={{ width: narrow ? '100%' : fit.t, flex: 'none', display: 'flex', minWidth: 0 }}>{sideEl}</div>
-  const stripRightEl = <div className="strip right"><button className="ib" onClick={() => openRp()} title={`${peerId ? '세션 · 편지함' : listCol ? '목록' : place === 'admin' ? '관리자' : '프로젝트'} 펼치기 (⌘⇧B)`}><Icon n="panelr" size={14} /></button>
+  const stripRightEl = <div className="strip right"><button className="ib" onClick={() => openRp()} title={`${peerId ? '대화 · 편지함' : listCol ? '목록' : place === 'admin' ? '관리자' : '프로젝트'} 펼치기 (⌘⇧B)`}><Icon n="panelr" size={14} /></button>
     {/* S-3 · 칸을 접어 둬도 **새 세션 +** 는 남는다 (2026-09-21 Dave: «상시 노출») */}
-    {peerId || listCol ? null : <><button className="ib nsb" onClick={() => void newSession()} title="새 세션"><Icon n="plus" size={14} /><span className="fly"><b>새 세션</b><span>{bot.orchestrator ? '관리자와 새 주제' : '이 프로젝트에서'}</span></span></button><div className="gap" /></>}
+    {peerId || listCol ? null : <><button className="ib nsb" onClick={() => void newSession()} title="새 대화"><Icon n="plus" size={14} /><span className="fly"><b>새 대화</b><span>{bot.orchestrator ? '관리자와 새 주제' : '이 프로젝트에서'}</span></span></button><div className="gap" /></>}
     {peerId || listCol || bot.orchestrator ? null : <>
         <button className="ib" onClick={() => openRp('todo')}><Icon n="check" size={14} />{openN.get(bot.id) ? <span className="bd">{openN.get(bot.id)}</span> : null}<span className="fly"><b>할 일</b><span>{`남은 일 ${openN.get(bot.id) ?? 0}`}</span></span></button>
         <button className="ib" onClick={openFiles}><Icon n="folder" size={14} /><span className="fly"><b>파일</b><span>{bot.rel}</span></span></button>
@@ -1600,11 +1600,11 @@ function HoverCard({ b, sum, top, left }: { b: Bot; sum: ReturnType<typeof botSu
   const say = lastMsg ? `${lastMsg.kind === 'user' ? '나' : '봇'}: ${peelDocRef(lastMsg.text).text.replace(/\s+/g, ' ').slice(0, 140)}` : lastN ? `${lastN.title}: ${notePlain(lastN)}`.slice(0, 140) : ''
   return <div className="hcard" style={{ top: y, left }}>
     <div className="hh"><FolderBot color={b.color} size={28} mood={sum.mood} mono /><b title={b.name}><Mid s={b.displayName} /></b><span className={`dot ${stateDot(sum.state ?? undefined)}`} /></div>
-    <div className="hp mono">{b.rel || '볼트 (오케스트레이터)'}</div>
+    <div className="hp mono">{b.rel || '볼트 (관리자)'}</div>
     <div className="hs">{sum.text}</div>
     <div className="hk">
-      <span>{topS ? `${topS.name} · ${modelLabel(topS.model)}${topS.hibernated ? ' · 절전' : ''}${pct ? ` · 컨텍스트 ${pct}%` : ''}` : '세션 없음 — 메시지를 보내면 시작'}</span>
-      <span>할 일 {todos}{b.routines.length ? ` · 루틴 ${b.routines.length}` : ''}{ss.length > 1 ? ` · 세션 ${ss.length}` : ''}</span>
+      <span>{topS ? `${topS.name} · ${modelLabel(topS.model)}${topS.hibernated ? ' · 절전' : ''}${pct ? ` · 컨텍스트 ${pct}%` : ''}` : '대화 없음 — 메시지를 보내면 시작'}</span>
+      <span>할 일 {todos}{b.routines.length ? ` · 루틴 ${b.routines.length}` : ''}{ss.length > 1 ? ` · 대화 ${ss.length}` : ''}</span>
       {say ? <span className="hl">{say}</span> : null}
       <span className="t3">{b.section} · {fmtTime(sum.t)}</span>
     </div>
@@ -1710,10 +1710,10 @@ function Home({ onStart, onFind, rows, go, setModal, onAsk, say, railSort, setRa
   const folderAct = async (b: Bot, a: SwipeAct) => {
     try {
       if (a === 'pin') { await api('/bots/pin', { body: { id: b.id, on: !b.pinned } }); say(b.pinned ? '고정을 풀었어요' : '맨 위에 고정했어요'); await refresh() }
-      else if (a === 'unfix') { await api('/bots/unfix', { body: { id: b.id } }); say('순서 고정을 풀었어요 — 오케스트레이터가 옮길 수 있어요'); await refresh() }
+      else if (a === 'unfix') { await api('/bots/unfix', { body: { id: b.id } }); say('순서 고정을 풀었어요 — 관리자가 옮길 수 있어요'); await refresh() }
       else if (a === 'unlink') { await api(`/bots/${b.id}/stop`, { body: {} }); say(`${b.name} 을 목록에서 뺐어요 — 폴더는 그대로예요`); await refresh() }
       else if (a === 'retire') {
-        if (!(await askConfirm({ title: `${b.name} 을 은퇴시킬까요?`, body: 'Archive 로 옮기고 목록에서 빼요. 세션 기록은 보관돼요.', ok: '은퇴' }))) return
+        if (!(await askConfirm({ title: `${b.name} 을 은퇴시킬까요?`, body: 'Archive 로 옮기고 목록에서 빼요. 대화 기록은 보관돼요.', ok: '은퇴' }))) return
         const r = await api<{ to: string }>(`/bots/${b.id}/retire`, { body: {} }); say(`${r.to} 로 은퇴`); await refresh()
       }
       else if (a === 'menu') setFsheet(b)
@@ -1822,7 +1822,7 @@ function Ghost({ on, children }: { on: boolean; children: ReactNode }) {
 }
 /** CF ② A · 말풍선 모양 회색 줄 — 내 말(오른쪽 둥근 칸) · 봇 말(줄 셋) · 내 말 · 봇 말(목업 그대로) */
 function ChatSkel() {
-  return <div className="cskel" aria-label="세션을 받는 중" role="status">
+  return <div className="cskel" aria-label="대화를 받는 중" role="status">
     <div className="skel me" style={{ width: '58%' }} /><div className="skel" style={{ width: '88%' }} /><div className="skel" style={{ width: '80%' }} /><div className="skel" style={{ width: '46%' }} />
     <div className="skel me" style={{ width: '52%', marginTop: 8 }} /><div className="skel" style={{ width: '84%' }} />
   </div>
@@ -1831,7 +1831,7 @@ function ChatSkel() {
 const hashNum = (v: string): number => { let h = 5381; for (let i = 0; i < v.length; i++) h = ((h * 33) ^ v.charCodeAt(i)) >>> 0; return h }
 /** OT · 대화가 없는 일의 첫 말 — 새 대화의 id 를 돌려준다 */
 export interface Starter { key: string; empty: string; send: (text: string, o: { client?: unknown; model?: string; effort?: string; permissionMode?: PermissionMode }) => Promise<string> }
-const BUILTIN_SLASH: SlashCmd[] = [{ name: 'compact', desc: '세션 압축 — 컨텍스트 줄이기', kind: 'cli', scope: 'cli' }, { name: 'context', desc: '컨텍스트 사용 내역', kind: 'cli', scope: 'cli' }, { name: 'clear', desc: '맥락 비우기 (처음부터 다시)', kind: 'cli', scope: 'cli' }]
+const BUILTIN_SLASH: SlashCmd[] = [{ name: 'compact', desc: '대화 압축 — 컨텍스트 줄이기', kind: 'cli', scope: 'cli' }, { name: 'context', desc: '컨텍스트 사용 내역', kind: 'cli', scope: 'cli' }, { name: 'clear', desc: '맥락 비우기 (처음부터 다시)', kind: 'cli', scope: 'cli' }]
 interface FileNode { rel: string; dir: boolean; mtime: number }
 // ⚠ 맥 파일 이름은 NFD 로 저장된다 — 비교 전에 양쪽을 NFC 로 맞추지 않으면 한글이 «아예» 안 걸린다(core/search 머리말)
 const fuzzy = (q: string, s: string): number => { if (!q) return 1; const t = norm(s); const nq = norm(q); if (t.includes(nq)) return t.startsWith(nq) ? 3 : 2; let i = 0; for (const c of t) if (c === nq[i]) i++; return i === nq.length ? 1 : 0 }
@@ -2105,7 +2105,7 @@ function Chat({ backTo, bot, go, oref, onOref, sessions, cur, items, loaded, pha
     if (p.model !== undefined && p.model !== (cur.model ?? '') && cur.cliSessionId) {
       const okGo = await askConfirm({
         title: '모델을 바꿀까요?',
-        body: `현재 세션은 ${modelLabel(cur.model, vend)} 기준으로 캐시되어 있어요. ${modelLabel(p.model, vend)}로 전환하면 다음 메시지를 보낼 때 ${vend === 'codex' ? 'Codex' : 'Claude'}가 전체 세션을 다시 읽으며, 이는 한도를 더 많이 사용해요.`,
+        body: `현재 대화는 ${modelLabel(cur.model, vend)} 기준으로 캐시되어 있어요. ${modelLabel(p.model, vend)}로 전환하면 다음 메시지를 보낼 때 ${vend === 'codex' ? 'Codex' : 'Claude'}가 전체 대화를 다시 읽으며, 이는 한도를 더 많이 사용해요.`,
         ok: '모델 바꾸기',
         remember: 'fb:askmodel'
       })
@@ -2244,7 +2244,7 @@ function Chat({ backTo, bot, go, oref, onOref, sessions, cur, items, loaded, pha
    */
   const sendV = steerVerdict({ vendor: cur?.vendor ?? bot.vendor, state: cur?.state ?? 'idle', pending })
   const sendWhy = sendV.why === 'card' ? sendV.text : undefined
-  const sendTip = sendV.ok ? '하던 일을 멈추지 않고, 이 말을 지금 도는 턴에 넣어요' : sendV.why === 'codex' ? 'Codex 세션은 일하는 중에 말을 받지 못해요 — 하던 단계를 멈추고 바로 보내요' : '지금 바로 보내요'
+  const sendTip = sendV.ok ? '하던 일을 멈추지 않고, 이 말을 지금 도는 턴에 넣어요' : sendV.why === 'codex' ? 'Codex 대화는 일하는 중에 말을 받지 못해요 — 하던 단계를 멈추고 바로 보내요' : '지금 바로 보내요'
   const [fixing, setFixing] = useState(false)
   /** CL-1 B · 되감기로 보내기 — 호스트가 못 하면 false(화면이 A 로 보낸다) */
   const rewindSend = async (t: string): Promise<boolean> => {
@@ -2560,7 +2560,7 @@ function Chat({ backTo, bot, go, oref, onOref, sessions, cur, items, loaded, pha
    *    보여 주면 «바꿨는데 왜 물어봐» 가 된다. 그 사이는 호스트가 새 모드를 대신 집행하고(host/session.ts
    *    `autoAllow`), 칩에는 «적용 중» 을 단다. 데스크톱 푸터에만 있던 힌트는 폰에서 안 보였다.
    */
-  const modePendTitle = '이 턴은 Folder Bot 이 새 모드대로 대신 답하고, 턴이 끝나면 새 모드로 이어서 재시작해요 (세션 내용은 그대로)'
+  const modePendTitle = '이 턴은 Folder Bot 이 새 모드대로 대신 답하고, 턴이 끝나면 새 모드로 이어서 재시작해요 (대화 내용은 그대로)'
   /** EB · Codex 세션에는 권한 모드가 없다 — 샌드박스가 그 자리다(설정 › Codex). 칩은 그 값을 보이고 고르는 목록은 안 연다 */
   const cxSandbox = CODEX_SANDBOX.find((x) => x.v === (s.defaults.codex?.sandbox ?? 'read-only'))?.t ?? '읽기만'
   const modeBtn = vendOf() === 'codex'
@@ -2606,11 +2606,11 @@ function Chat({ backTo, bot, go, oref, onOref, sessions, cur, items, loaded, pha
   const clipEl = !drill ? <ClipGhost bar active={!text.trim() && !todoBusy && (!phone || cinFocus)} tap={phone} onText={(t) => { setText((x) => joinFill(x, t)); taRef.current?.focus() }} onImage={(f) => void upload([f])} /> : null
   const sendEl = sendBtn
   const popEl = pop === 'mode' ? (vendOf() === 'codex'
-    ? <div className="cpop modepop modepop-cx"><div className="h">권한 · Codex</div><div className="hint pend">Codex 세션은 권한 모드 대신 <b>샌드박스</b>를 써요 — 지금 «{cxSandbox}». 설정 › Codex 에서 바꿔요(모든 Codex 세션에 같이 적용).</div></div>
-    : <div className="cpop modepop"><div className="h">모드 · 이 세션</div>{MODES.map((m, i) => <button key={m.v} data-mode={m.v} className={`prow2 ${cfg.mode === m.v ? 'on' : ''}`} onClick={() => void applyCfg({ permissionMode: m.v })}><div className="t"><b>{m.t}</b><small>{m.d}</small></div>{cfg.mode === m.v ? <Icon n="check" size={13} /> : <span className="k">{i + 1}</span>}</button>)}<div className="hint"><span>1~5</span><span className="sp" /><span>새 세션은 설정의 기본값으로</span></div>
+    ? <div className="cpop modepop modepop-cx"><div className="h">권한 · Codex</div><div className="hint pend">Codex 대화는 권한 모드 대신 <b>샌드박스</b>를 써요 — 지금 «{cxSandbox}». 설정 › Codex 에서 바꿔요(모든 Codex 대화에 같이 적용).</div></div>
+    : <div className="cpop modepop"><div className="h">모드 · 이 대화</div>{MODES.map((m, i) => <button key={m.v} data-mode={m.v} className={`prow2 ${cfg.mode === m.v ? 'on' : ''}`} onClick={() => void applyCfg({ permissionMode: m.v })}><div className="t"><b>{m.t}</b><small>{m.d}</small></div>{cfg.mode === m.v ? <Icon n="check" size={13} /> : <span className="k">{i + 1}</span>}</button>)}<div className="hint"><span>1~5</span><span className="sp" /><span>새 대화는 설정의 기본값으로</span></div>
       {cur?.restartPending ? <div className="hint pend">{modePendTitle}</div> : null}
       {!cur?.restartPending && cur?.modeApplied === 'now' ? <div className="hint pend">지금 턴에 바로 적용됐어요.</div> : null}
-      {modeFollows ? <div className="hint pend pend-follows">모드를 따로 고르지 않아 «새 세션 기본 권한» 대로 «{modeLabel(liveMode)}» 으로 돌아요. 여기서 고르면 그 모드로 고정돼요.</div> : null}</div>)
+      {modeFollows ? <div className="hint pend pend-follows">모드를 따로 고르지 않아 «새 대화 기본 권한» 대로 «{modeLabel(liveMode)}» 으로 돌아요. 여기서 고르면 그 모드로 고정돼요.</div> : null}</div>)
     /**
      * 🔴 **종류별 최신 하나씩만 보인다** (2026-09-14 Dave: «다른 모델은 안쓰고 최신 버전만 종류별로만
      *    선택하게 할꺼야»). 나머지(긴 문맥·기계에서 주워 온 이름)는 **「더 많은 모델」** 아래로.
@@ -2644,14 +2644,14 @@ function Chat({ backTo, bot, go, oref, onOref, sessions, cur, items, loaded, pha
           <button className="lnk" disabled={mRef} onClick={async () => { setMRef(true); try { await hardRefreshModels() } finally { setMRef(false) } }}>{mRef ? '읽는 중…' : '새로고침'}</button>
         </div>
       </div></>
-      : <div className="cpop r"><div className="h">모델 · 이 세션{vend === 'codex' ? ' · Codex' : ''}</div>
+      : <div className="cpop r"><div className="h">모델 · 이 대화{vend === 'codex' ? ' · Codex' : ''}</div>
       {modelList.map((m, i) => <button key={m.v} className={`prow2 ${cfg.model === m.v ? 'on' : ''}`} onClick={() => void applyCfg({ model: m.v })}><div className="t"><b>{m.t}</b>{m.d ? <small>{m.d}</small> : null}</div>{cfg.model === m.v ? <Icon n="check" size={13} /> : <span className="k">{i + 1}</span>}</button>)}
       {moreList.length ? (moreOpen
         ? <>{moreList.map((m) => <button key={m.v} className={`prow2 ${cfg.model === m.v ? 'on' : ''}`} onClick={() => void applyCfg({ model: m.v })}><div className="t"><b>{m.t}</b>{m.d ? <small>{m.d}</small> : null}</div>{cfg.model === m.v ? <Icon n="check" size={13} /> : null}</button>)}</>
         : <button className="prow2 more" onClick={(e) => { e.stopPropagation(); setMoreOpen(true) }}><div className="t"><b>더 많은 모델</b></div><Icon n="chev" size={12} /></button>) : null}
-      <div className="hint"><span>바꾸면 이 세션을 이어서 재시작해요 (세션 내용은 그대로)</span><span className="sp" /><button className="lnk" onClick={() => void hardRefreshModels()}>새로고침</button></div></div>)
+      <div className="hint"><span>바꾸면 이 대화를 이어서 재시작해요 (대화 내용은 그대로)</span><span className="sp" /><button className="lnk" onClick={() => void hardRefreshModels()}>새로고침</button></div></div>)
     : pop === 'effort' ? <div className="cpop r"><div className="effort"><div className="top"><span style={{ color: 'var(--t3)', fontSize: 13 }}>노력</span><b>{effortLabel(cfg.effort, vend)}</b></div><div className="lbl"><span>더 빠르게</span><span>더 스마트하게</span></div><input type="range" min={0} max={effortList.length - 1} step={1} value={Math.max(0, effortList.findIndex((e) => e.v === cfg.effort))} onChange={(e) => { const v = effortList[Number(e.target.value)].v; if (v !== cfg.effort) void (async () => { if (cur) { try { await api(`/sessions/${cur.id}/settings`, { body: { effort: v } }) } catch (er) { say((er as Error).message) } } else setDraft((d) => ({ ...d, effort: v })) })() }} /><div className="steps">{effortList.map((e) => <span key={e.v}>{e.t}</span>)}</div></div><div className="hint"><span>다음 턴부터 적용 · 기본값은 설정에서</span></div></div>
-    : pop === 'ctx' ? <div className="cpop r ctxpop"><div className={`big ${pct >= 80 ? 'hot' : ''}`}><Ring pct={pct} size={40} stroke={3} /><div><b>컨텍스트 {ctx ? `${pct}%` : '—'}</b><small>{ctx ? `${fmtK(ctx.used)} / ${fmtK(ctx.window)} 토큰 · 이 세션` : '첫 답이 오면 재요'}</small></div></div><hr /><button className="prow2" onClick={() => { setPop(''); void sendText('/compact') }}><div className="t"><b>/compact 압축</b><small>세션을 요약해 컨텍스트를 줄여요</small></div></button><div className="hint"><span>80% 를 넘으면 링이 주황</span></div></div>
+    : pop === 'ctx' ? <div className="cpop r ctxpop"><div className={`big ${pct >= 80 ? 'hot' : ''}`}><Ring pct={pct} size={40} stroke={3} /><div><b>컨텍스트 {ctx ? `${pct}%` : '—'}</b><small>{ctx ? `${fmtK(ctx.used)} / ${fmtK(ctx.window)} 토큰 · 이 대화` : '첫 답이 오면 재요'}</small></div></div><hr /><button className="prow2" onClick={() => { setPop(''); void sendText('/compact') }}><div className="t"><b>/compact 압축</b><small>대화를 요약해 컨텍스트를 줄여요</small></div></button><div className="hint"><span>80% 를 넘으면 링이 주황</span></div></div>
     : pop === 'plus' ? <div className="cpop plus">
       {/* MA · 2026-12-10 Dave «모든 메뉴의 비효율성을 전체 점검» — «@ 로 이름 쳐서 넣기» 는 입력칸에 @ 를 치는 것과 같고, «열린 문서 첨부» 는 @ 목록 맨 위에 열린 문서가 먼저 나와 뺐다. 파일을 넣는 것이 위, 불러오고 만드는 것이 아래 */}
       {phone ? <button className="prow2" onClick={() => { setPop(''); camRef.current?.click() }}><span className="ic-cam" /><div className="t"><b>카메라로 찍기</b></div></button> : null}
@@ -2718,24 +2718,24 @@ function Chat({ backTo, bot, go, oref, onOref, sessions, cur, items, loaded, pha
   useEffect(() => { const f = (e: Event) => { if ((e as CustomEvent).detail === 'back' && drillSub) { e.preventDefault(); setDrill(null) } }; window.addEventListener('fb:nav', f); return () => window.removeEventListener('fb:nav', f) }, [drillSub])
   /* 🔴 접어도 대화 칸은 **지우지 않는다** — 자리만 빼고 숨긴다(`.folded`). 종전에는 훅들 앞에서 먼저 돌아가 React #300 으로 화면이 통째로 사라졌다(2026-12-27 재현).
      띠로 갈아 끼우면 훅은 살아도 칸이 다시 만들어져 치던 글의 커서 · 읽던 자리 · 크기를 재던 것들이 끊긴다 */
-  return <>{collapsed ? <div className="strip" data-chatstrip style={{ background: 'var(--bg)' }}><button className="ib" onClick={onUncollapse} title="세션 펼치기" aria-label="세션 펼치기"><Icon n="chat" size={14} /></button><div className="gap" /><FolderBot color={bot.color} size={17} mood={moodOf(state, !!cur?.hibernated)} mono />{running ? <span className="pulse" style={{ marginTop: 8 }} /> : null}</div> : null}<div aria-hidden={collapsed || undefined} className={`col chat ${collapsed ? 'folded' : ''} ${bare && !drillSub && !present ? 'bare' : ''} ${strip && !drillSub && !present ? 'has-strip' : ''} ${retShown && !bot.orchestrator && !present ? 'has-topchip' : ''}`} style={{ flex: 1 }} ref={colRef}
+  return <>{collapsed ? <div className="strip" data-chatstrip style={{ background: 'var(--bg)' }}><button className="ib" onClick={onUncollapse} title="대화 펼치기" aria-label="대화 펼치기"><Icon n="chat" size={14} /></button><div className="gap" /><FolderBot color={bot.color} size={17} mood={moodOf(state, !!cur?.hibernated)} mono />{running ? <span className="pulse" style={{ marginTop: 8 }} /> : null}</div> : null}<div aria-hidden={collapsed || undefined} className={`col chat ${collapsed ? 'folded' : ''} ${bare && !drillSub && !present ? 'bare' : ''} ${strip && !drillSub && !present ? 'has-strip' : ''} ${retShown && !bot.orchestrator && !present ? 'has-topchip' : ''}`} style={{ flex: 1 }} ref={colRef}
     onDragEnter={(e) => { const k = dragKind(e.dataTransfer); if (!k) return; e.preventDefault(); dragN.current++; setDrop(k); setDropN(e.dataTransfer.items?.length ?? 0) }}
     onDragOver={(e) => { const k = dragKind(e.dataTransfer); if (!k) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; aimAt(e) }}
     onDragLeave={() => { if (!dragN.current) return; dragN.current -= 1; if (!dragN.current) { setDrop(''); taRef.current?.unaim() } }}
     onDrop={dropHere}>
     {bare && !drillSub && !present ? null : <div className={`hdr chat-hdr ${phone ? '' : 'glass'}`}>
       {/* H-5 · 좁음 헤더 한 줄 — ☰(레일 서랍 · H 전까지는 봇 목록으로) · 표시 이름 · 작업 중 ●. ‹·폴더 아이콘은 없다(폴더는 독의 📄 · 쓸기) */}
-      {present ? <><span className="ttl" title={bot.name}><Mid s={bot.displayName} /></span><span className="psn">{drillSub ? drillSub.name : cur?.name ?? '새 세션'}</span><span className="sp" /><button className={phone ? 'btn ghost sm' : 'btn sm'} data-present-end onClick={() => setPresent(false)} title={phone ? '보여 주기 끝내기' : '보여 주기 끝내기 (⌘⇧P)'}>{phone ? '끝내기' : '보여 주기 끝내기'}</button></>
-        : phone ? <><button className="rb glassb hb-menu" onClick={drillSub ? () => setDrill(null) : onPlan ?? onBack} title={drillSub ? '원래 세션으로' : backTo ? `${backTo.name} 화면으로` : onPlan ? '플래너로' : '봇 목록'} aria-label={drillSub ? '원래 세션으로' : backTo ? `${backTo.name} 화면으로` : onPlan ? '플래너로' : '봇 목록'}><Icon n={drillSub || onPlan ? 'back' : 'list'} size={20} /></button>{backTo && !drillSub ? <button className="pt-from" tabIndex={-1} aria-hidden onClick={onPlan}>{backTo.name}</button> : null}
+      {present ? <><span className="ttl" title={bot.name}><Mid s={bot.displayName} /></span><span className="psn">{drillSub ? drillSub.name : cur?.name ?? '새 대화'}</span><span className="sp" /><button className={phone ? 'btn ghost sm' : 'btn sm'} data-present-end onClick={() => setPresent(false)} title={phone ? '보여 주기 끝내기' : '보여 주기 끝내기 (⌘⇧P)'}>{phone ? '끝내기' : '보여 주기 끝내기'}</button></>
+        : phone ? <><button className="rb glassb hb-menu" onClick={drillSub ? () => setDrill(null) : onPlan ?? onBack} title={drillSub ? '원래 대화로' : backTo ? `${backTo.name} 화면으로` : onPlan ? '플래너로' : '봇 목록'} aria-label={drillSub ? '원래 대화로' : backTo ? `${backTo.name} 화면으로` : onPlan ? '플래너로' : '봇 목록'}><Icon n={drillSub || onPlan ? 'back' : 'list'} size={20} /></button>{backTo && !drillSub ? <button className="pt-from" tabIndex={-1} aria-hidden onClick={onPlan}>{backTo.name}</button> : null}
         {/* 감싸는 span 은 헤더의 flex 아이템 — 폭이 내용에 의존하는데 알약이 그 100% − 118px 을 최대폭으로 삼아 스스로를 눌러 이름이 «2026-…» 로 잘렸다(2026-09-13 Dave). 알약 최대폭은 감싸는 칸의 100%, 칸이 남는 공간을 받는다 */}
-        <span className="hname"><button className="hnb" aria-haspopup="dialog" onClick={() => setSessSheet(true)} title={cur?.name ?? '세션'}><span className="h2">{drillSub ? <b className="dn">{drillSub.name}</b> : <BotName b={bot} chip={false} />}<small className="hs">{chatHolder === 'other' ? <span className="dot hold" title="남을 기다리는 중" /> : running ? <span className="dot run" title="일하는 중" /> : state === 'awaiting_input' ? <span className="dot wait" /> : null}<span className="sn">{cur?.name ?? '새 세션'}</span><Icon n="chevd" size={9} /></small></span></button></span>
-        <span className="sp" /><SyncDot />{drillSub ? null : orchMenu ? orchMenu(() => setPresent(true)) : <PhoneNewBtn bot={bot} sessions={sessions} sessionId={cur?.id} go={go} say={say} label="새 세션" />}</>
-        : drillSub ? <><button className="ib" onClick={() => setDrill(null)} title="원래 세션으로"><Icon n="back" size={14} /></button><span style={{ color: 'var(--t3)' }}>/</span><span className="ttl">{drillSub.name}</span>{drillSub.status === 'run' ? <span className="spin run" /> : <Icon n={drillSub.status === 'error' ? 'x' : 'check'} size={11} color={drillSub.status === 'error' ? 'var(--err)' : 'var(--done)'} />}<span style={{ color: 'var(--t3)', fontSize: 12, whiteSpace: 'nowrap' }}>도구 {drillSub.tools}</span><span className="sp" /></>
+        <span className="hname"><button className="hnb" aria-haspopup="dialog" onClick={() => setSessSheet(true)} title={cur?.name ?? '대화'}><span className="h2">{drillSub ? <b className="dn">{drillSub.name}</b> : <BotName b={bot} chip={false} />}<small className="hs">{chatHolder === 'other' ? <span className="dot hold" title="남을 기다리는 중" /> : running ? <span className="dot run" title="일하는 중" /> : state === 'awaiting_input' ? <span className="dot wait" /> : null}<span className="sn">{cur?.name ?? '새 대화'}</span><Icon n="chevd" size={9} /></small></span></button></span>
+        <span className="sp" /><SyncDot />{drillSub ? null : orchMenu ? orchMenu(() => setPresent(true)) : <PhoneNewBtn bot={bot} sessions={sessions} sessionId={cur?.id} go={go} say={say} label="새 대화" />}</>
+        : drillSub ? <><button className="ib" onClick={() => setDrill(null)} title="원래 대화로"><Icon n="back" size={14} /></button><span style={{ color: 'var(--t3)' }}>/</span><span className="ttl">{drillSub.name}</span>{drillSub.status === 'run' ? <span className="spin run" /> : <Icon n={drillSub.status === 'error' ? 'x' : 'check'} size={11} color={drillSub.status === 'error' ? 'var(--err)' : 'var(--done)'} />}<span style={{ color: 'var(--t3)', fontSize: 12, whiteSpace: 'nowrap' }}>도구 {drillSub.tools}</span><span className="sp" /></>
           : <><FolderBot color={bot.color} size={16} mood={moodOf(state, !!cur?.hibernated, chatHolder)} mono /><span className="ttl" title={bot.name}><Mid s={bot.displayName} /></span><VendorMark vendor={cur?.vendor} size={12} />
             {/* AB · 헤더 한 줄 — 레일·대기 줄과 **같은 값**에서 나온다 */}
             {chatHolder === 'other' ? <span className="hstate"><i />{holdHeader(chatHolder, cur?.inflight, cur?.bg ?? 0)}</span> : null}
             <span className={`dot ${stateDot(state)}`} /><span className="sp" /><SyncDot />
-            <div className="acts">{bot.orchestrator ? <DeskNewTopic bot={bot} sessions={sessions} sessionId={cur?.id} go={go} say={say} /> : null}{focusIdle ? <button className="btn sm" data-focus-new onClick={() => openFocusStart({ botId: bot.id })} title="포커스 모드 — 이 폴더에서 한 가지에 집중하기"><Icon n="play" size={12} />포커스</button> : null}<button className="btn sm" data-present-on onClick={() => setPresent(true)} title="보여 주기 (⌘⇧P) — 다른 폴더와 작업 흔적을 숨기고 지금 세션의 말과 답만 크게 보여요">보여 주기</button><button className={`ib ${docOn ? 'on' : ''}`} onClick={onDocToggle} title="문서 열 (⌘⇧D)"><Icon n="doc" size={14} />{!docOn && docBadge ? <span className="bd">{docBadge}</span> : null}</button></div></>}
+            <div className="acts">{bot.orchestrator ? <DeskNewTopic bot={bot} sessions={sessions} sessionId={cur?.id} go={go} say={say} /> : null}{focusIdle ? <button className="btn sm" data-focus-new onClick={() => openFocusStart({ botId: bot.id })} title="포커스 모드 — 이 폴더에서 한 가지에 집중하기"><Icon n="play" size={12} />포커스</button> : null}<button className="btn sm" data-present-on onClick={() => setPresent(true)} title="보여 주기 (⌘⇧P) — 다른 폴더와 작업 흔적을 숨기고 지금 대화의 말과 답만 크게 보여요">보여 주기</button><button className={`ib ${docOn ? 'on' : ''}`} onClick={onDocToggle} title="문서 열 (⌘⇧D)"><Icon n="doc" size={14} />{!docOn && docBadge ? <span className="bd">{docBadge}</span> : null}</button></div></>}
     </div>}
     {/* ON · 오케스트레이터는 대화 하나 — 세션 줄 대신 «새 주제» 와 오른쪽 «작업» 목록(지난 주제도 거기). 폰은 «작업» 칩 */}
     {strip && !drillSub && !present ? <SessionStrip bot={bot} sessions={sessions} sessionId={cur?.id} go={go} say={say} /> : null}
@@ -2812,12 +2812,12 @@ function Chat({ backTo, bot, go, oref, onOref, sessions, cur, items, loaded, pha
           onSave={(v) => onQueue((l) => (v.trim() ? l.map((x, k) => (k === i ? withDocRef(v, peelDocRef(x).ref) : x)) : l.filter((_, k) => k !== i)))}
           onDrop={() => onQueue((l) => l.filter((_, k) => k !== i))} />)}
       </div> : null}
-      {fixing ? <div className="fixrow">멈춘 요청을 고쳐 보내요 — 그 요청 직전으로 세션을 되감아 새로 보내요(파일은 그대로) · <button onClick={() => { setFixing(false); setText('') }}>취소 (⎋)</button></div> : null}
+      {fixing ? <div className="fixrow">멈춘 요청을 고쳐 보내요 — 그 요청 직전으로 대화를 되감아 새로 보내요(파일은 그대로) · <button onClick={() => { setFixing(false); setText('') }}>취소 (⎋)</button></div> : null}
       {/* 🔴 **입력창의 링크도 아이콘을 갖는다** (2026-09-13 Dave). ⚠ `textarea` 안에는 그림을 못 넣는다 —
           글자만 담는 칸이다. 그래서 쓰는 중인 주소를 **입력칸 위 칩**으로 올린다: 같은 캐시, 같은 아이콘,
           그리고 «이 주소가 맞나» 를 보내기 전에 확인할 수 있다. */}
       {/* CC · 자동화 세션을 보고 있으면 — 여기에 쓴 말이 어디로 가는지 미리 말한다(2026-10-12 Dave) */}
-      {cur && takeoverMode(cur) !== 'none' ? <div className="autonote">{autoKind(cur)} 세션이에요 — {takeoverMode(cur) === 'fork' ? '여기에 쓰면 이 세션을 이어받은 새 세션이 열려요' : '여기에 쓰면 이 세션을 내가 이어받아 자동 정리에서 빠져요'}</div> : null}
+      {cur && takeoverMode(cur) !== 'none' ? <div className="autonote">{autoKind(cur)} 대화예요 — {takeoverMode(cur) === 'fork' ? '여기에 쓰면 이 대화를 이어받은 새 대화가 열려요' : '여기에 쓰면 이 대화를 내가 이어받아 자동 정리에서 빠져요'}</div> : null}
       {draftLinks.length ? <div className="files lchips">{draftLinks.map((u) => <LinkChip key={u} url={u} />)}</div> : null}
       <input ref={fileRef} type="file" multiple hidden onChange={(e) => void upload(Array.from(e.target.files ?? []))} />
       {/**
@@ -2845,7 +2845,7 @@ function Chat({ backTo, bot, go, oref, onOref, sessions, cur, items, loaded, pha
         {/* Q-1 (2026-09-19 Dave: «+ 하나만 있는 UX가 더 좋아 · 2스텝 안에 카메라/이미지첨부») — 📷 단추는 뺐다. 카메라·사진은 + 메뉴 첫 두 줄 */}
         {phone ? <div className="cleft">{plusBtn}</div> : null}
         <div className={phone ? 'ctext' : 'crow'}>
-          <InlineInput ref={taRef} placeholder={oref && !drill ? '이 부분에 대해 묻기…' : drill ? '원래 세션으로 보내요 — 이 안에는 직접 말을 걸 수 없어요' : cur && takeoverMode(cur) === 'fork' ? '여기 쓰면 새 세션으로 이어서 열려요' : running ? (touch ? '보내면 대기열에 들어가요' : `보내면 대기열에 들어가요 (${sendKey})`) : state === 'awaiting_input' ? '답을 기다리는 중 — 보내면 대기열에' : starter || (cur?.task && bare) ? '이 일에 대해 말하기' : phone && bot.orchestrator ? `${bot.orchestrator ? '관리자' : `${bot.displayName || bot.name} 봇`}에게 말하기` : enterSends ? '메시지…  ⏎ 보내기 · ⇧⏎ 줄 바꿈 · / 스킬 · @ 파일' : '메시지…  / 스킬 · @ 파일'} value={text} chips={chipsByName} onChange={(t, c) => { setText(t); setCaret(c) }} onCaret={setCaret} onKeyDown={onKey} onFocus={() => { if (phone) { stickBottom(); setCinFocus(true) } }} onBlur={() => { if (phone) setTimeout(() => { if (document.activeElement !== taRef.current?.el()) setCinFocus(false) }, 250) }} onChipClick={(name) => { const a = attach.find((x) => attName(x) === name); if (a && !a.uploading && !a.dir) onFile(a.rel) }} onAdopt={adoptChips} />
+          <InlineInput ref={taRef} placeholder={oref && !drill ? '이 부분에 대해 묻기…' : drill ? '원래 대화로 보내요 — 이 안에는 직접 말을 걸 수 없어요' : cur && takeoverMode(cur) === 'fork' ? '여기 쓰면 새 대화로 이어서 열려요' : running ? (touch ? '보내면 대기열에 들어가요' : `보내면 대기열에 들어가요 (${sendKey})`) : state === 'awaiting_input' ? '답을 기다리는 중 — 보내면 대기열에' : bare ? '이 일에 대해 말하기' : phone && bot.orchestrator ? `${bot.orchestrator ? '관리자' : `${bot.displayName || bot.name} 봇`}에게 말하기` : enterSends ? '메시지…  ⏎ 보내기 · ⇧⏎ 줄 바꿈 · / 스킬 · @ 파일' : '메시지…  / 스킬 · @ 파일'} value={text} chips={chipsByName} onChange={(t, c) => { setText(t); setCaret(c) }} onCaret={setCaret} onKeyDown={onKey} onFocus={() => { if (phone) { stickBottom(); setCinFocus(true) } }} onBlur={() => { if (phone) setTimeout(() => { if (document.activeElement !== taRef.current?.el()) setCinFocus(false) }, 250) }} onChipClick={(name) => { const a = attach.find((x) => attName(x) === name); if (a && !a.uploading && !a.dir) onFile(a.rel) }} onAdopt={adoptChips} />
         </div>
         {phone ? <div className={`cright ${uploading ? 'dis' : ''}`}>{clipEl}{ringBtn}{sendEl}</div> : null}
         {!phone ? <div className="cbar">{modeBtn}{plusBtn}{clipEl}{attach.length ? <span className="acount">첨부 {attach.length}개 · 봇이 읽어서 참고</span> : null}<span className="sp" />{modelBtn}{effortBtn}{ringBtn}{sendEl}</div> : null}
@@ -3021,7 +3021,7 @@ function PriorTry({ items, files, bot, onFile }: { items: ChatItem[]; files: str
   const said = items.filter((x): x is Extract<ChatItem, { kind: 'user' | 'assistant' }> => x.kind === 'user' || x.kind === 'assistant')
   const tools = items.filter((x) => x.kind === 'tool').length
   return <div className="prior" role="group" aria-label="이전 시도">
-    <button type="button" className="ph" onClick={() => setOpen(!open)} aria-expanded={open}><Icon n={open ? 'chevd' : 'chev'} size={9} /><span className="lb">이전 시도</span><span className="q">«{(first?.text ?? '').split('\n')[0].slice(0, 60)}»</span><span className="why">멈춘 요청 · 세션에서 뺐어요{tools ? ` · 도구 ${tools}번` : ''}</span></button>
+    <button type="button" className="ph" onClick={() => setOpen(!open)} aria-expanded={open}><Icon n={open ? 'chevd' : 'chev'} size={9} /><span className="lb">이전 시도</span><span className="q">«{(first?.text ?? '').split('\n')[0].slice(0, 60)}»</span><span className="why">멈춘 요청 · 대화에서 뺐어요{tools ? ` · 도구 ${tools}번` : ''}</span></button>
     {files.length ? <div className="files"><span className="fl">이때 고친 파일 — 되돌리지 않았어요</span>{files.map((p) => <span key={p} className="fpair"><FileChip abs={p} botAbs={bot.abs} botId={bot.id} onClick={() => onFile(p)} /><DiffBtn abs={p} onOpen={() => onFile(p)} /></span>)}</div> : null}
     {open ? <div className="pb">{said.map((x) => <div key={x.id} className={x.kind === 'user' ? 'pu' : 'pa'}>{x.kind === 'user' ? peelDocRef(x.text).text : x.text}</div>)}</div> : null}
   </div>
@@ -3253,6 +3253,6 @@ function PermCard({ p, sid, keys }: { p: PermissionRequest; sid: string; keys?: 
     <div className="btns perm-btns"><button className="btn ghost" data-act="deny" disabled={busy} onClick={() => act({ allow: false }, 'permission')}>거부</button>
       {/* 키 안내 — 카드에 초점이 있으면 «↩ 허용 · ⎋ 거부», 없으면 ↩ 는 입력칸의 것이라 «⌘J 로 초점 · ⎋ 거부» 만 말한다 */}
       {keys ? <span className="pkeys" aria-hidden="true"><span className="pk-on">⏎ 허용 · ⎋ 거부</span><span className="pk-off">⌘J 초점 · ⎋ 거부</span></span> : null}<span className="sp" />
-      {p.suggestions.length ? <button className="btn" disabled={busy} title={present ? undefined : rulesLabel(p.suggestions)} onClick={() => act({ allow: true, always: true }, 'permission')}>이 세션에서 항상 허용</button> : null}<button className="btn primary" data-act="allow" disabled={busy} onClick={() => act({ allow: true }, 'permission')}>허용</button></div>
+      {p.suggestions.length ? <button className="btn" disabled={busy} title={present ? undefined : rulesLabel(p.suggestions)} onClick={() => act({ allow: true, always: true }, 'permission')}>이 대화에서 항상 허용</button> : null}<button className="btn primary" data-act="allow" disabled={busy} onClick={() => act({ allow: true }, 'permission')}>허용</button></div>
     {p.suggestions.length ? <div className="meta rule">항상 허용 = {rulesLabel(p.suggestions) || '이 도구'}</div> : null}</div>
 }

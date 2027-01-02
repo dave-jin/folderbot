@@ -89,7 +89,7 @@ export function OverviewPage({ bot, tick, askOn, onAsk, onOpenFile, onTalk, go, 
       </section>
       <section className={`ovc ${askOn === OV_CHUNK_TITLE.mine ? 'sel' : ''}`} data-chunk="mine"><Head c="mine" />
         {mineEmpty ? <div className="ovc-none">지금 내가 나설 곳이 없어요</div> : <>
-          {mine.asks.map((a) => <button key={a.id} className="ovr mi-ask" onClick={() => go(bot.id, a.id)}><i aria-hidden="true" /><span>내 답 기다림 — «{a.name}» 세션</span><small>답하기 ›</small></button>)}
+          {mine.asks.map((a) => <button key={a.id} className="ovr mi-ask" onClick={() => go(bot.id, a.id)}><i aria-hidden="true" /><span>내 답 기다림 — «{a.name}» 대화</span><small>답하기 ›</small></button>)}
           {mine.todos.map((t) => { const d = t.due ? dueChipOf(t.due) : null; return <button key={t.line} className="ovr mi-todo" title={t.title} onClick={() => onOpenFile('todo.md')}><i aria-hidden="true" /><span>{t.title}</span>{d ? <small className={d.tone === 'past' ? 'past' : ''}>{d.text}</small> : null}</button> })}
           {mine.waits.map((w, i) => <button key={`w${i}`} className="ovr mi-wait" title={w.full ?? w.text} onClick={() => onOpenFile('todo.md')}><i aria-hidden="true" /><span>{w.text}</span><small>{w.tag ?? '기다리는 일'}</small></button>)}
         </>}

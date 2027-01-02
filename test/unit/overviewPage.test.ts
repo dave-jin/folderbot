@@ -147,7 +147,7 @@ describe('[이 부분 묻기] — 화면에 보인 줄이 그대로 봇에게 �
   const p = buildOverviewPage(base())
   it('덩이의 줄', () => {
     expect(chunkLines(p, 'progress')).toEqual(['✓ 기획 확정 (근거: 01_기획/기획.md)', '✓ 커리큘럼 확정', '● 진행 중 — 슬라이드 4부 채우기 — 실습 자료 안 대기', '○ 다음 — 리허설(11/19)', '○ 다음 — 강의(11/22)'])
-    expect(chunkLines(p, 'mine')).toEqual(['내 답 기다림 — «대관 확인» 세션', '할 일 — 대관처에 인원 확정 알리기 (마감 2026-11-15)', '할 일 — 실습 자료 안 고르기', '기다리는 일 — 수강료 입금 확인 — 상대 답 기다리는 중', '봇의 제안 1'])
+    expect(chunkLines(p, 'mine')).toEqual(['내 답 기다림 — «대관 확인» 대화', '할 일 — 대관처에 인원 확정 알리기 (마감 2026-11-15)', '할 일 — 실습 자료 안 고르기', '기다리는 일 — 수강료 입금 확인 — 상대 답 기다리는 중', '봇의 제안 1'])
     expect(chunkLines(p, 'recent')).toEqual(['02_작업/슬라이드_v5.pdf'])
     expect(chunkLines(p, 'links')).toEqual(['자격증-CCAF — 문서 언급 — 3번', '지난 일 — Note App 선정 · 폴더-아이콘-표.csv'])
   })

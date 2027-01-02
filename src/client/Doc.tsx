@@ -121,7 +121,7 @@ export function DocPane({ backTo, fresh, onFresh, onNew, bot, docs, filesTick, o
   const addRepo = async () => {
     const dir = vaultRel.includes('/') ? vaultRel.slice(0, vaultRel.lastIndexOf('/')) : ''
     if (!dir) { setRepoMsg('볼트 루트 바로 아래 파일은 참조 폴더로 둘 수 없어요'); return }
-    try { await api(`/bots/${bot.id}/refs`, { body: { path: `${root}/${dir}` } }); await refresh(); setRepoMsg('참조 폴더로 추가했어요 — 새 세션부터 이 봇이 그 폴더를 읽어요') } catch (e) { setRepoMsg((e as Error).message) }
+    try { await api(`/bots/${bot.id}/refs`, { body: { path: `${root}/${dir}` } }); await refresh(); setRepoMsg('참조 폴더로 추가했어요 — 새 대화부터 이 봇이 그 폴더를 읽어요') } catch (e) { setRepoMsg((e as Error).message) }
   }
   /** 이 화면이 파일을 직접 열 수 있는 맥 앱인가 — 메인이거나, 원격이라도 맥 앱 */
   const onMac = main || !!localBridge()
@@ -550,7 +550,7 @@ export function DocPane({ backTo, fresh, onFresh, onNew, bot, docs, filesTick, o
     {doc?.clashes?.length ? <div className="dbanner clash"><span className="dot wait" /><span>충돌 — 다른 곳에서 먼저 바뀌어, 내 글은 <b>{doc.clashes[0].split('/').pop()}</b> 에 따로 저장했어요{doc.clashes.length > 1 ? ` (사본 ${doc.clashes.length}개)` : ''}</span>
         <button onClick={() => docs.open(doc.clashes![0], true)}>사본 열기</button><button onClick={() => void resolveClash(doc.clashes![0], 'mine')}>내 글로 바꾸기</button><button onClick={() => void resolveClash(doc.clashes![0], 'theirs')}>지금 파일 유지</button></div>
       : botTouched ? <div className="dbanner"><span className="dot run" /><span>봇이 {fmtTime(botTouched)} 고침</span><button onClick={() => setBotTouched(null)}>닫기</button></div> : null}
-    {!rel ? <div className="empty">오른쪽 파일에서 열거나, 세션의 파일 칩을 누르세요</div>
+    {!rel ? <div className="empty">오른쪽 파일에서 열거나, 대화의 파일 칩을 누르세요</div>
       : ovw ? (ov ? <OverviewPage bot={bot} tick={ov.tick} askOn={ov.askOn} onAsk={ov.onAsk} onOpenFile={(r) => docs.open(r, true)} onTalk={ov.onSay} go={ov.go} phone={phone} /> : <div className="empty">개요는 폴더 봇에서만 열려요</div>)
       : err ? <div className="empty">{err}</div>
       : !doc ? <div className="dbody"><div className="skel" style={{ width: '60%', marginBottom: 10 }} /><div className="skel" style={{ width: '85%', marginBottom: 10 }} /><div className="skel" style={{ width: '70%' }} /></div>

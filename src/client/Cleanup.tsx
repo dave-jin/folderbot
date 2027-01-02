@@ -81,25 +81,25 @@ export function Cleanup({ onClose, say, manage = false, go }: { onClose: () => v
       setPick(new Set())
       if (r.removed.length) setUndo({ ids: r.removed, until: Date.now() + 10_000 })
       if (r.skipped.length) say(`${r.skipped.length}개는 건너뛰었어요 — ${[...new Set(r.skipped.map((x) => x.why))].join(' · ')}`)
-    } catch (e) { say(errText('세션을 못 지웠어요', e)) } finally { setBusy(false) }
+    } catch (e) { say(errText('대화를 못 지웠어요', e)) } finally { setBusy(false) }
   }
   const restore = async () => {
     if (!undo) return
-    try { const r = await api<{ restored: string[] }>('/sessions/restore', { body: { ids: undo.ids } }); say(`세션 ${r.restored.length}개를 되살렸어요`); setUndo(null) } catch (e) { say(errText('세션을 못 되살렸어요', e)) }
+    try { const r = await api<{ restored: string[] }>('/sessions/restore', { body: { ids: undo.ids } }); say(`대화 ${r.restored.length}개를 되살렸어요`); setUndo(null) } catch (e) { say(errText('대화를 못 되살렸어요', e)) }
   }
   const kindCls = (x: SessionInfo) => ({ 소통: 'k-comm', 채널: 'k-comm', 루틴: 'k-rt', 봇끼리: 'k-bot', 사람: 'k-me' })[sessKind(x)]
 
   const toggleRow = (id: string) => setPick((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n })
-  return <Modal size="l" cls={`clean ${manage ? 'manage' : ''}`} raw title="세션 정리" label="세션 정리" sub={<>전체 {all.length}개 · 고른 것 {pick.size}개</>} onClose={onClose}>
+  return <Modal size="l" cls={`clean ${manage ? 'manage' : ''}`} raw title="대화 정리" label="대화 정리" sub={<>전체 {all.length}개 · 고른 것 {pick.size}개</>} onClose={onClose}>
     {/* EC · 상태 탭 — 개수는 아래 거름(알약·폴더)을 지난 줄 중에서 센다 */}
     <div className="stabs" role="tablist" aria-label="상태">
       {SESS_TABS.map((t) => <button key={t.k} role="tab" aria-selected={tab === t.k} data-tab={t.k} className={`stab ${tab === t.k ? 'on' : ''} ${t.k === 'wait' && counts.wait ? 'hot' : ''}`} onClick={() => setTab(t.k)}><span>{t.t}</span><span className="c">{counts[t.k]}</span></button>)}
     </div>
     <div className="cbar">
-      {manage ? <button className="pill pickc" disabled={!cleanN} onClick={pickCleanable} title="7일 넘게 안 씀(또는 고른 날) + 봇끼리 주고받은 세션 중 지워도 되는 것">정리할 만한 것 {cleanN} 고르기</button> : null}
+      {manage ? <button className="pill pickc" disabled={!cleanN} onClick={pickCleanable} title="7일 넘게 안 씀(또는 고른 날) + 봇끼리 주고받은 대화 중 지워도 되는 것">정리할 만한 것 {cleanN} 고르기</button> : null}
       {(Object.keys(CLEAN_FILTER_LABEL) as CleanFilter[]).map((f) => f === 'old'
         ? <span key={f} className={`pill dpill ${on.includes(f) ? 'on' : ''}`}>
-          <select className="cdays" value={days} onChange={(e) => pickDays(Number(e.target.value))} aria-label="안 쓴 지" title="며칠 넘게 안 쓴 세션인지 고르기">{CLEAN_DAYS.map((d) => <option key={d} value={d}>{dayWord(d)}</option>)}</select>
+          <select className="cdays" value={days} onChange={(e) => pickDays(Number(e.target.value))} aria-label="안 쓴 지" title="며칠 넘게 안 쓴 대화인지 고르기">{CLEAN_DAYS.map((d) => <option key={d} value={d}>{dayWord(d)}</option>)}</select>
           <button aria-pressed={on.includes(f)} onClick={() => toggleF(f)} aria-label={`${dayWord(days)} 넘게 안 씀`}>넘게 안 씀</button>
         </span>
         : <button key={f} className={`pill ${on.includes(f) ? 'on' : ''}`} aria-pressed={on.includes(f)} onClick={() => toggleF(f)}>{CLEAN_FILTER_LABEL[f]}</button>)}
@@ -110,17 +110,17 @@ export function Cleanup({ onClose, say, manage = false, go }: { onClose: () => v
       <table>
         <thead><tr>
           <th className="ck" style={{ width: 30 }}><input type="checkbox" className="chk" checked={allOn} disabled={!free.length} onChange={() => setPick(allOn ? new Set() : new Set(free.map((x) => x.id)))} aria-label="보이는 것 모두" /></th>
-          <th>폴더</th><th>세션</th><th>종류</th><th>상태</th><th>마지막 활동</th><th className="allk" onClick={() => { if (free.length) setPick(allOn ? new Set() : new Set(free.map((x) => x.id))) }}>보이는 것 모두 고르기 · {shown.length}개</th>
+          <th>폴더</th><th>대화</th><th>종류</th><th>상태</th><th>마지막 활동</th><th className="allk" onClick={() => { if (free.length) setPick(allOn ? new Set() : new Set(free.map((x) => x.id))) }}>보이는 것 모두 고르기 · {shown.length}개</th>
         </tr></thead>
         <tbody>
-          {shown.map((x) => { const lock = sessLocked(x); return <tr key={x.id} data-id={x.id} className={lock ? 'lock' : ''} title={manage ? '누르면 이 세션으로' : lock ? `지울 수 없어요 — ${lock}` : undefined} onClick={() => { if (manage && go) { onClose(); go(x.botId, x.id); return } if (lock) return; toggleRow(x.id) }}>
+          {shown.map((x) => { const lock = sessLocked(x); return <tr key={x.id} data-id={x.id} className={lock ? 'lock' : ''} title={manage ? '누르면 이 대화로' : lock ? `지울 수 없어요 — ${lock}` : undefined} onClick={() => { if (manage && go) { onClose(); go(x.botId, x.id); return } if (lock) return; toggleRow(x.id) }}>
             <td className="ck" onClick={(e) => { if (!manage) return; e.stopPropagation(); if (!lock) toggleRow(x.id) }} title={lock ? `지울 수 없어요 — ${lock}` : undefined}><input type="checkbox" className="chk" checked={pick.has(x.id)} disabled={!!lock} readOnly /></td>
             <td className="fd">{botName(x.botId)}</td><td className="sn">{x.name}</td>
             <td className="kd"><span className={`ktag ${kindCls(x)}`}>{sessKind(x)}</span></td>
             <td className={`st ${lock ? 'lk' : ''}`}>{lock ?? STATE_LABEL[x.state]}</td>
             <td className="tm">{ago(x.lastActivity)}</td>
           </tr> })}
-          {!shown.length ? <tr className="none"><td colSpan={6} style={{ color: 'var(--t3)', textAlign: 'center', padding: 24 }}>{tab === 'all' ? '이 거름에 걸리는 세션이 없어요' : `«${SESS_TABS.find((t) => t.k === tab)?.t}» 인 세션이 없어요`}</td></tr> : null}
+          {!shown.length ? <tr className="none"><td colSpan={6} style={{ color: 'var(--t3)', textAlign: 'center', padding: 24 }}>{tab === 'all' ? '이 거름에 걸리는 대화가 없어요' : `«${SESS_TABS.find((t) => t.k === tab)?.t}» 인 대화가 없어요`}</td></tr> : null}
         </tbody>
       </table>
     </div>
@@ -129,6 +129,6 @@ export function Cleanup({ onClose, say, manage = false, go }: { onClose: () => v
       <button className="btn ghost" onClick={onClose}>닫기</button>
       <button className="btn danger" disabled={!pick.size || busy} onClick={() => void del()}>선택한 {pick.size}개 지우기</button>
     </div>
-    {undo ? <div className="cundo" role="status">세션 {undo.ids.length}개를 지웠어요 <button onClick={() => void restore()}>되돌리기 (10초)</button></div> : null}
+    {undo ? <div className="cundo" role="status">대화 {undo.ids.length}개를 지웠어요 <button onClick={() => void restore()}>되돌리기 (10초)</button></div> : null}
   </Modal>
 }

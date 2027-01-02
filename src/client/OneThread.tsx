@@ -34,7 +34,7 @@ export function useRetShown(botId: string): boolean { const r = useRet(); return
 export function ReturnChip({ botId, go }: { botId: string; go: Go }) {
   const r = useRet()
   if (!r || r.botId !== botId) return null
-  return <button className="retorch glassb" data-ret-orch onClick={() => { setRet(null); go('orch', r.orchSid) }}><Icon n="back" size={12} /><span>오케스트레이터로</span></button>
+  return <button className="retorch glassb" data-ret-orch onClick={() => { setRet(null); go('orch', r.orchSid) }}><Icon n="back" size={12} /><span>관리자로</span></button>
 }
 
 const PHASE_DOT: Record<TaskPhase, string> = { sending: 'run', queued: 'idle', sent: 'idle', run: 'run', wait: 'wait', done: 'done', err: 'err', gone: 'idle' }
@@ -53,7 +53,7 @@ export function TaskCard({ it, later, fromSid, perm }: { it: Tool; later: boolea
   const perms = sid ? s.pending[sid] ?? sess?.pending ?? [] : []
   const phase = taskPhase(it, sess, later ? 0 : perms.length, later)
   const text = typeof it.input?.text === 'string' ? it.input.text : ''
-  const name = tb ? (tb.orchestrator ? '오케스트레이터' : tb.displayName || tb.name) : String(it.input?.bot ?? '폴더 봇')
+  const name = tb ? (tb.orchestrator ? '관리자' : tb.displayName || tb.name) : String(it.input?.bot ?? '폴더 봇')
   // OS · 답 요약은 이 카드의 일에 온 답일 때만 — 같은 세션에 뒤로 또 맡긴 카드(later)의 요약은 마지막 카드 몫이다
   const sum = !later && sess?.replySum && sess.replySum.at >= it.t ? sess.replySum : undefined
   const open = () => { if (!go || !tb) return; if (fromSid) setRet({ botId: tb.id, sid: sid ?? '', orchSid: fromSid }); go(tb.id, sid) }
@@ -64,7 +64,7 @@ export function TaskCard({ it, later, fromSid, perm }: { it: Tool; later: boolea
       <span className="tvia">에게 맡김</span>
       <span className={`tst ${PHASE_DOT[phase]}`}>{phase === 'run' || phase === 'sending' ? <span className="spin run" /> : <i />}{PHASE_LABEL[phase]}</span>
       <span className="sp" />
-      {tb && sid ? <button className="op" data-task-open onClick={open} title={`${name} 의 그 세션 열기`}><span>열기</span><Icon n="chev" size={10} /></button> : null}
+      {tb && sid ? <button className="op" data-task-open onClick={open} title={`${name} 의 그 대화 열기`}><span>열기</span><Icon n="chev" size={10} /></button> : null}
     </div>
     {text ? <div className="tcx">{text}</div> : null}
     {phase === 'wait' && sid && perms.length ? <div className="tperm">{perms.map((p) => <div key={p.requestId}>{perm(p, sid)}</div>)}</div> : null}
@@ -113,7 +113,7 @@ export function OrchTasks({ fromSid, onPicked, extra }: { fromSid?: string; onPi
   const { s } = useStore()
   const go = useContext(GoCtx)
   const g = useOrchTasks()
-  const nameOf = (id: string) => { const b = s.bots.find((x) => x.id === id); return b ? (b.orchestrator ? '오케스트레이터' : b.displayName || b.name) : id }
+  const nameOf = (id: string) => { const b = s.bots.find((x) => x.id === id); return b ? (b.orchestrator ? '관리자' : b.displayName || b.name) : id }
   const colorOf = (id: string) => s.bots.find((x) => x.id === id)?.color ?? 'var(--t3)'
   const pickRow = (x: SessionInfo) => { if (!go) return; if (fromSid && x.botId !== 'orch') setRet({ botId: x.botId, sid: x.id, orchSid: fromSid }); go(x.botId, x.id); onPicked?.() }
   const grp = (k: TaskRow['kind'], title: string, rows: TaskRow[]) => <div className={`otg ${k}`} data-otg={k}>

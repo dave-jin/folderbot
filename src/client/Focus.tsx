@@ -80,7 +80,7 @@ export function FocusGo({ start, cls = 'btn sm', text }: { start: () => void; cl
 
 function useName(): (id: string) => string {
   const { s } = useStore()
-  return (id) => { const b = s.bots.find((x) => x.id === id); return b ? (b.orchestrator ? '오케스트레이터' : b.displayName || b.name) : id === INBOX_ID ? '프로젝트 없음' : id === 'orch' ? '오케스트레이터' : '' }
+  return (id) => { const b = s.bots.find((x) => x.id === id); return b ? (b.orchestrator ? '관리자' : b.displayName || b.name) : id === INBOX_ID ? '프로젝트 없음' : id === 'orch' ? '관리자' : '' }
 }
 
 // ───────── 문지기 ─────────

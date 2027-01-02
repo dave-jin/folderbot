@@ -221,7 +221,7 @@ export class ClaudeWorker extends EventEmitter {
       const done = (v: ControlResult) => { if (!this.ctl.delete(id)) return; if (timer) clearTimeout(timer); res(v) }
       this.ctl.set(id, done)
       timer = setTimeout(() => done({ ok: false, error: 'Claude Code 가 답하지 않았어요' }), timeoutMs); timer.unref()
-      if (!this.write({ type: 'control_request', request_id: id, request })) done({ ok: false, error: '세션이 내려가 있어요' })
+      if (!this.write({ type: 'control_request', request_id: id, request })) done({ ok: false, error: '대화가 내려가 있어요' })
     })
   }
   /**
@@ -736,8 +736,8 @@ export class SessionManager extends EventEmitter {
    * @returns moved 옮겼다 · later 끝나면 옮긴다 · same 이미 거기 있다
    */
   moveTo(id: string, to: Bot, loose = false): 'moved' | 'later' | 'same' {
-    const r = this.recs.get(id); if (!r) throw new Error('세션을 찾지 못했어요')
-    if (r.comm || r.channel || autoKind(this.info(r))) throw new Error('자동으로 도는 세션은 옮길 수 없어요')
+    const r = this.recs.get(id); if (!r) throw new Error('대화를 찾지 못했어요')
+    if (r.comm || r.channel || autoKind(this.info(r))) throw new Error('자동으로 도는 대화는 옮길 수 없어요')
     if (r.botId === to.id && !!r.loose === loose) { if (r.moving) { r.moving = undefined; this.persist(r); this.emit('sessions', r.botId) } return 'same' }
     if (this.midWork(r)) { r.moving = { botId: to.id, ...(loose ? { loose: true } : {}) }; this.persist(r); this.emit('sessions', r.botId); return 'later' }
     const fromBot = r.botId, from = r.movedFrom ?? { botId: r.botId, ...(r.loose ? { loose: true } : {}), name: this.placeName(r.botId, r.loose), abs: r.cwd }
@@ -881,7 +881,8 @@ export class SessionManager extends EventEmitter {
   /** OT · 한 대화에 한 번. 사람의 첫마디로 가린다 — 답을 지우거나 옮긴 뒤에는 다시 묻지 않는다 */
   private askPlace(r: SessionRec): void {
     if (!r.loose || r.moving || r.guess || r.routine || r.channel || r.comm) return
-    const q = r.items.find((i) => i.kind === 'user' && !(i as { from?: string }).from) as { text?: string } | undefined; if (!q?.text) return
+    // 사람 말의 `from` 은 «보낸 기기» 다 — 봇이 보낸 표시가 아니니 거르지 않는다
+    const q = r.items.find((i) => i.kind === 'user') as { text?: string } | undefined; if (!q?.text) return
     r.guess = { asked: Date.now() }; this.persist(r); this.emit('place', r, q.text)
   }
   /** OT · 권할 곳이 나왔다(`to`) · 사람이 눌렀다(`did`) */
@@ -1126,10 +1127,10 @@ export class SessionManager extends EventEmitter {
       this.persist(r); this.emit('sessions', r.botId)
       return r
     }
-    const nr = this.create(bot, '새 세션', { vendor: r.vendor })
+    const nr = this.create(bot, '새 대화', { vendor: r.vendor })
     nr.prelude = forkHandover(r.name, r.id, r.items as { kind: string; text?: string }[])
-    this.push(nr, { id: itemId('s'), t: Date.now(), kind: 'system', text: `자동화 세션 «${r.name}» 에서 갈라 연 세션이에요 — 그 세션의 최근 내용을 이어받았어요.` })
-    this.push(r, { id: itemId('s'), t: Date.now(), kind: 'system', text: `사람이 보낸 말은 새 세션(${nr.id})으로 갈라 열었어요 — 이 세션은 자동화 채널로 남아요.` })
+    this.push(nr, { id: itemId('s'), t: Date.now(), kind: 'system', text: `자동화 대화 «${r.name}» 에서 갈라 연 대화예요 — 그 대화의 최근 내용을 이어받았어요.` })
+    this.push(r, { id: itemId('s'), t: Date.now(), kind: 'system', text: `사람이 보낸 말은 새 대화(${nr.id})으로 갈라 열었어요 — 이 대화는 자동화 채널로 남아요.` })
     this.persist(r); this.persist(nr); this.emit('sessions', bot.id)
     return nr
   }
@@ -1266,7 +1267,7 @@ export class SessionManager extends EventEmitter {
    */
   startRotate(r: SessionRec, bot: Bot, why: string): void {
     r.rotating = true
-    this.push(r, { id: itemId('s'), t: Date.now(), kind: 'system', text: `채널 갈아타기 — ${why}. 인수인계를 쓰고 같은 이름의 새 세션으로 넘어가요.` })
+    this.push(r, { id: itemId('s'), t: Date.now(), kind: 'system', text: `채널 갈아타기 — ${why}. 인수인계를 쓰고 같은 이름의 새 대화로 넘어가요.` })
     this.send(r, bot, ROTATE_PROMPT, undefined, 'bot')
   }
   private finishRotate(r: SessionRec, bot: Bot): void {
@@ -1277,7 +1278,7 @@ export class SessionManager extends EventEmitter {
     const d = new Date()
     r.rotating = false; r.channel = undefined; r.exChannel = true; r.named = true; r.name = `${r.name} · ~${d.getMonth() + 1}/${d.getDate()}`
     if (r.queue?.length) { nr.queue = r.queue; r.queue = undefined }
-    this.push(r, { id: itemId('s'), t: Date.now(), kind: 'system', text: `새 채널 세션으로 넘겼어요 · ${nr.id}` })
+    this.push(r, { id: itemId('s'), t: Date.now(), kind: 'system', text: `새 채널 대화로 넘겼어요 · ${nr.id}` })
     this.persist(r); this.persist(nr); this.emit('sessions', bot.id)
     if (nr.queue?.length) this.afterTurn(nr)
   }
@@ -1389,7 +1390,7 @@ export class SessionManager extends EventEmitter {
           this.autoFallback(r, bot, null, `이 Claude Code 가 받지 않아요 · ${r.lastError.split('\n').pop()?.slice(0, 160) ?? ''}`)
           return
         }
-        this.push(r, { id: itemId('e'), t: Date.now(), kind: 'system', text: authErr ? 'Claude 로그인이 필요해요 — 미니에서 claude → /login, 또는 설정 › Claude 토큰' : `세션을 못 띄웠어요 · ${r.lastError.split('\n').pop() ?? ''}` })
+        this.push(r, { id: itemId('e'), t: Date.now(), kind: 'system', text: authErr ? 'Claude 로그인이 필요해요 — 미니에서 claude → /login, 또는 설정 › Claude 토큰' : `대화를 못 띄웠어요 · ${r.lastError.split('\n').pop() ?? ''}` })
         if (authErr) this.emit('auth-error', r)
       }
       this.setState(r, { kind: 'process_exited', code })
@@ -1511,9 +1512,9 @@ export class SessionManager extends EventEmitter {
     if (!w?.alive) {
       // 워커가 없는데 «도는 중» 으로 남은 줄 — 있을 수 없는 상태라 그 자리에서 닫는다
       const c = closeRunningTasks(r.tasks ?? [], Date.now(), '세션이 끝나 중단됨'); this.tasksChanged(r, c.tasks, c.changed)
-      throw new Error('세션이 쉬고 있어 멈출 작업이 없어요')
+      throw new Error('대화가 쉬고 있어 멈출 작업이 없어요')
     }
-    if (!(w instanceof ClaudeWorker)) throw new Error('이 세션은 작업 하나만 멈출 수 없어요')
+    if (!(w instanceof ClaudeWorker)) throw new Error('이 대화는 작업 하나만 멈출 수 없어요')
     const res = await w.control({ subtype: 'stop_task', task_id: taskId })
     if (!res.ok) throw new Error(`못 멈췄어요 — ${res.error ?? '이유를 모르겠어요'}`)
     return (r.tasks ?? []).find((x) => x.taskId === taskId) ?? t
@@ -1766,7 +1767,7 @@ export class SessionManager extends EventEmitter {
     const label = rulesLabel(rules)
     if (rules.length) r.grants = mergeGrants(r.grants, rules)   // 아래 setState 가 기록에 쓴다
     if (w.respondPermission(requestId, allow, always)) this.closeTool(r, requestId, '질문을 취소했어요', true)
-    this.push(r, { id: itemId('s'), t: Date.now(), kind: 'system', text: allow ? (always ? `이 세션에서 항상 허용${label ? ` · ${label}` : ''}` : '허용') : '거부' })
+    this.push(r, { id: itemId('s'), t: Date.now(), kind: 'system', text: allow ? (always ? `이 대화에서 항상 허용${label ? ` · ${label}` : ''}` : '허용') : '거부' })
     this.setState(r, { kind: 'input_provided' })
   }
   respondAsk(r: SessionRec, requestId: string, answers: Record<string, string>, annotations?: Record<string, AskAnnotation>): void {
@@ -1857,7 +1858,7 @@ export class SessionManager extends EventEmitter {
   }
   private makeRoom(except: string): void {
     while (this.liveCount() >= this.maxLive) {
-      if (!this.sleepLru(except)) throw new Error(`세션 ${this.maxLive}개가 모두 일하는 중이에요 — 하나가 끝나면 이어서 할게요.`)
+      if (!this.sleepLru(except)) throw new Error(`대화 ${this.maxLive}개가 모두 일하는 중이에요 — 하나가 끝나면 이어서 할게요.`)
     }
   }
   /**

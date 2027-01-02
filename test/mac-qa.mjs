@@ -223,19 +223,19 @@ ok(`봇 화면 · ${bot.name} · 스크린샷 test/tmp/mac-qa-app.png`)
   await api(`/sessions/${s1.id}/send`, { text: '되읊어: 알림 대상 답' })
   let got = 0; for (let i = 0; i < 40 && !got; i++) { got = await app.evaluate(() => global.__weak.length); if (!got) await wait(250) }
   if (!got) await fail('⑪ 셸이 알림을 안 띄웠다(검사 전제 깨짐)')
-  const s2 = await api(`/bots/${bot.id}/sessions`, { name: '딴 세션' })
+  const s2 = await api(`/bots/${bot.id}/sessions`, { name: '딴 대화' })
   await page.evaluate((h) => { location.hash = h }, `bot=${bot.id}&s=${s2.id}`); await wait(600)
   await app.evaluate(async () => { for (let i = 0; i < 5; i++) { global.gc(); await new Promise((r) => setTimeout(r, 150)) } })
   const alive = await app.evaluate(() => global.__weak.map((w) => !!w.deref()))
-  if (!alive.at(-1)) await fail('🔴 ⑪ 알림 객체가 GC 로 사라졌다 — 뒤늦게 누른 배너는 앱만 앞으로 가져온다(엉뚱한 세션)')
+  if (!alive.at(-1)) await fail('🔴 ⑪ 알림 객체가 GC 로 사라졌다 — 뒤늦게 누른 배너는 앱만 앞으로 가져온다(엉뚱한 대화)')
   // 🔴 Dock 을 건드리지 않는다 — 이미 보이는 Dock 에 show() 를 또 부르면 확대된 채 굳었다(스크린샷_2010 · 2026-09-25)
   await app.evaluate(({ app }) => { global.__dockShow = 0; const orig = app.dock.show.bind(app.dock); app.dock.show = (...a) => { global.__dockShow++; return orig(...a) } })
   await app.evaluate(() => { const n = global.__weak.findLast((w) => w.deref())?.deref(); n?.emit('click') }); await wait(900)
   const dockShow = await app.evaluate(({ app }) => ({ calls: global.__dockShow, visible: app.dock.isVisible() }))
   if (dockShow.visible && dockShow.calls) await fail(`🔴 ⑪ 알림 클릭이 이미 보이는 Dock 에 show() 를 불렀다(${dockShow.calls}회) — 확대된 Dock 이 굳는다`)
   const h = await page.evaluate(() => location.hash)
-  if (!h.includes(`s=${s1.id}`)) await fail(`🔴 ⑪ GC 뒤 알림 클릭이 그 세션으로 안 갔다 — ${h} (기대 s=${s1.id})`)
-  ok('알림 — GC 를 견디고, 뒤늦게 눌러도 그 세션으로 · Dock 은 안 건드린다')
+  if (!h.includes(`s=${s1.id}`)) await fail(`🔴 ⑪ GC 뒤 알림 클릭이 그 대화로 안 갔다 — ${h} (기대 s=${s1.id})`)
+  ok('알림 — GC 를 견디고, 뒤늦게 눌러도 그 대화로 · Dock 은 안 건드린다')
 }
 
 // ── ⑫ 화면 확대·축소 ⌘+ · ⌘− · ⌘0 (BP · 2026-10-09 Dave: «Command + [+/-] 로 글씨 및 크기 조정») ──

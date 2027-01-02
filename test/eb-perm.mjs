@@ -55,7 +55,7 @@ export async function ebPerm({ base, root, data, claudeCfg, botId, botAbs, br, c
   }
   const routines0 = (await api(`/bots/${botId}/routines`)).map(({ when: _w, nextRun: _n, lastError: _e, ...r }) => r)
   const putRoutines = (extra) => api(`/bots/${botId}/routines`, { routines: [...routines0, ...extra] }, 'PUT')
-  const runRoutine = async (name) => { await api(`/bots/${botId}/routines/run`, { name }); const s = await until(async () => (await api(`/bots/${botId}/sessions`)).find((x) => x.routine === name && !made.includes(x.id)), `루틴 «${name}» 세션`); made.push(s.id); return s.id }
+  const runRoutine = async (name) => { await api(`/bots/${botId}/routines/run`, { name }); const s = await until(async () => (await api(`/bots/${botId}/sessions`)).find((x) => x.routine === name && !made.includes(x.id)), `루틴 «${name}» 대화`); made.push(s.id); return s.id }
   const runLog = () => { const dir = join(root, '.folderbot', 'ops'); if (!existsSync(dir)) return []; return readdirSync(dir).filter((f) => /^runs-.*\.jsonl$/.test(f)).flatMap((f) => readFileSync(join(dir, f), 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l) } catch { return {} } })) }
   const setTimeoutMin = (minutes) => api('/approval-timeout', { minutes })
   sw(null)
@@ -79,18 +79,18 @@ export async function ebPerm({ base, root, data, claudeCfg, botId, botAbs, br, c
     await answer(K.auto, c, true)
     const d = await stateIs(K.auto, 'done'); must(/^허용 받아 실행: Bash \(모드 auto\)/.test(lastA(d)), '허용 뒤 답 · ' + lastA(d))
   })
-  await check('M3 저장된 값을 옮기지 않는다 — 기본 권한 «default» 는 그대로 default(이름만 «수동») · 새 세션도 auto 가 되지 않고 물어본다 · 기본값을 auto 로 두면 그때만 auto', async () => {
+  await check('M3 저장된 값을 옮기지 않는다 — 기본 권한 «default» 는 그대로 default(이름만 «수동») · 새 대화도 auto 가 되지 않고 물어본다 · 기본값을 auto 로 두면 그때만 auto', async () => {
     const st0 = await api('/state'); must((st0.defaults.permissionMode ?? 'default') === 'default', '검사 전제 — 기본 권한이 default 가 아니다 ' + st0.defaults.permissionMode)
     const s = await newSession('EB 옛값'); K.plain = s.id
-    must((s.permissionMode ?? 'default') === 'default', '값 없이 만든 세션이 default 가 아니다 ' + s.permissionMode)
+    must((s.permissionMode ?? 'default') === 'default', '값 없이 만든 대화가 default 가 아니다 ' + s.permissionMode)
     await say(s.id, '모드대로:Bash 해 줘')
     const c = await pendingOf(s.id); must(c.info.pending[0].toolName === 'Bash', '수동인데 안 물었다')
-    must((c.info.permissionMode ?? 'default') === 'default' && c.info.liveMode !== 'auto', '옛 세션이 auto 로 떴다 ' + JSON.stringify({ stored: c.info.permissionMode, live: c.info.liveMode }))
+    must((c.info.permissionMode ?? 'default') === 'default' && c.info.liveMode !== 'auto', '옛 대화가 auto 로 떴다 ' + JSON.stringify({ stored: c.info.permissionMode, live: c.info.liveMode }))
     await answer(s.id, c, false); await stateIs(s.id, 'done')
     await api('/defaults', { model: st0.defaults.model, effort: st0.defaults.effort, agent: 'claude', permissionMode: 'auto' })
     try {
       must((await api('/state')).defaults.permissionMode === 'auto', '기본 권한에 auto 가 안 실린다')
-      const a = await newSession('EB 기본 auto'); must(a.permissionMode === 'auto', '기본값 auto 인데 새 세션이 ' + a.permissionMode)
+      const a = await newSession('EB 기본 auto'); must(a.permissionMode === 'auto', '기본값 auto 인데 새 대화가 ' + a.permissionMode)
     } finally { await api('/defaults', { model: st0.defaults.model, effort: st0.defaults.effort, agent: 'claude', permissionMode: 'default' }) }
     must((await api('/state')).defaults.permissionMode === 'default', 'default 로 되돌리기')
   })
@@ -101,7 +101,7 @@ export async function ebPerm({ base, root, data, claudeCfg, botId, botAbs, br, c
       await say(s.id, '모드대로:Bash 해 줘')
       const c = await pendingOf(s.id)   // 수동으로 다시 떠서 물어 온다 — 죽었으면 여기까지 못 온다
       must(sys(c).some((t) => /«자동» 모드를 못 켜 «수동» 으로 돌려요/.test(t)), '알림 줄이 없다 ' + JSON.stringify(sys(c)))
-      must(!sys(c).some((t) => /세션을 못 띄웠어요/.test(t)), '오류 줄이 남았다 ' + JSON.stringify(sys(c)))
+      must(!sys(c).some((t) => /대화를 못 띄웠어요/.test(t)), '오류 줄이 남았다 ' + JSON.stringify(sys(c)))
       must(c.info.permissionMode === 'default' && c.info.liveMode === 'default', '모드 표시 ' + JSON.stringify({ stored: c.info.permissionMode, live: c.info.liveMode }))
       must(c.items.filter((i) => i.kind === 'user').length === 1, '사람 말이 두 번 섰다')
       await answer(s.id, c, true); const d = await stateIs(s.id, 'done'); must(/허용 받아 실행: Bash \(모드 default\)/.test(lastA(d)), '다시 뜬 워커의 모드 · ' + lastA(d))
@@ -168,7 +168,7 @@ export async function ebPerm({ base, root, data, claudeCfg, botId, botAbs, br, c
       must(ms >= 2000 && ms < 6000 && !r.alive && r.permissionMode === 'plan', `답 없는 CLI — ${ms}ms · ` + JSON.stringify({ alive: r.alive, stored: r.permissionMode }))
     } finally { sw(null) }
   })
-  await check('M9 모드를 안 정한 세션은 «새 세션 기본 권한» 을 따른다 — 그 맥의 Claude Code 설정이 아니다 · 기본이 «수동» 이면 묻고, 기본을 바꾸면 다음에 뜰 때 그 모드', async () => {
+  await check('M9 모드를 안 정한 대화는 «새 대화 기본 권한» 을 따른다 — 그 맥의 Claude Code 설정이 아니다 · 기본이 «수동» 이면 묻고, 기본을 바꾸면 다음에 뜰 때 그 모드', async () => {
     // 🔴 2026-11-11 Dave 결정 — 실 CLI 는 인자 없이 띄우면 `~/.claude/settings.json` 의 `permissions.defaultMode`(맥미니는 auto)를 따른다.
     //    그래서 호스트는 **늘** 모드를 인자로 넘긴다. 스텁의 `inherit: 'auto'` 는 «인자 없이 뜨면 auto» 다 — 인자가 빠지면 아래가 빨개진다.
     sw({ inherit: 'auto' })
@@ -177,25 +177,25 @@ export async function ebPerm({ base, root, data, claudeCfg, botId, botAbs, br, c
     try {
       must(st0.defaults.permissionMode === 'default' && st0.defaults.inheritMode === undefined, '시작 상태 ' + JSON.stringify(st0.defaults))
       const s = await newSession('EB 기본 권한 따름'); K.inherit = s.id
-      must((s.permissionMode ?? 'default') === 'default' && (s.liveMode ?? 'default') === 'default', '워커가 없는 세션의 표시(기본 수동) ' + JSON.stringify({ stored: s.permissionMode, live: s.liveMode }))
+      must((s.permissionMode ?? 'default') === 'default' && (s.liveMode ?? 'default') === 'default', '워커가 없는 대화의 표시(기본 수동) ' + JSON.stringify({ stored: s.permissionMode, live: s.liveMode }))
       // 기본이 «수동» — CLI 설정이 auto 여도 묻는다
       await say(s.id, '모드대로:Bash 해 줘')
       const p = await pendingOf(s.id); must(p.info.liveMode === 'default', '기본 «수동» 인데 워커가 ' + p.info.liveMode + ' 로 떴다'); await answer(s.id, p, false); await stateIs(s.id, 'done')
       // 기본을 «고치기 자동 수락» 으로 — 모드를 안 정한 세션은 워커가 없을 때도 그 모드로 보이고, 다시 뜰 때 그 모드로 뜬다. 저장값은 그대로
       const y = await newSession('EB 기본 권한 따름 2')
       await setDefault('acceptEdits')
-      const y1 = (await chatOf(y.id)).info; must((y1.permissionMode ?? 'default') === 'default' && y1.liveMode === 'acceptEdits', '워커가 없는 세션의 표시(기본 고치기 자동 수락) ' + JSON.stringify({ stored: y1.permissionMode, live: y1.liveMode }))
+      const y1 = (await chatOf(y.id)).info; must((y1.permissionMode ?? 'default') === 'default' && y1.liveMode === 'acceptEdits', '워커가 없는 대화의 표시(기본 고치기 자동 수락) ' + JSON.stringify({ stored: y1.permissionMode, live: y1.liveMode }))
       await say(y.id, '안녕'); const cy = await stateIs(y.id, 'done')
       must((cy.info.permissionMode ?? 'default') === 'default' && cy.info.liveMode === 'acceptEdits', '기본 «고치기 자동 수락» 인데 ' + JSON.stringify({ stored: cy.info.permissionMode, live: cy.info.liveMode }))
       await api(`/sessions/${s.id}/hibernate`, {}); await say(s.id, '안녕'); const cs = await stateIs(s.id, 'done')
-      must(cs.info.liveMode === 'acceptEdits', '재웠다 깨운 세션이 바뀐 기본을 안 따른다 ' + cs.info.liveMode)
+      must(cs.info.liveMode === 'acceptEdits', '재웠다 깨운 대화가 바뀐 기본을 안 따른다 ' + cs.info.liveMode)
       // «수동» 을 직접 고르면 고정 — 기본이 무엇이든, 재웠다 깨워도 수동
       const r = await api(`/sessions/${s.id}/settings`, { permissionMode: 'default' }); must(r.liveMode === 'default' && r.alive, '수동으로 바로 안 바뀌었다 ' + JSON.stringify({ live: r.liveMode, alive: r.alive }))
       await api(`/sessions/${s.id}/hibernate`, {}); await say(s.id, '모드대로:Bash 해 줘')
       const p2 = await pendingOf(s.id); must(p2.info.liveMode === 'default', '고른 «수동» 이 안 지켜진다 ' + p2.info.liveMode); await answer(s.id, p2, false); await stateIs(s.id, 'done')
     } finally { sw(null); await setDefault('default') }
   })
-  await check('M10 Codex 세션에는 이 모드가 없다 — 만들 때도 · 바꿀 때도 값이 실리지 않는다(샌드박스가 그 자리다)', async () => {
+  await check('M10 Codex 대화에는 이 모드가 없다 — 만들 때도 · 바꿀 때도 값이 실리지 않는다(샌드박스가 그 자리다)', async () => {
     const s = await newSession('EB 코덱스', { vendor: 'codex', permissionMode: 'auto' }); K.codex = s.id
     must(s.vendor === 'codex' && s.permissionMode === undefined && s.liveMode === undefined, '만들 때 ' + JSON.stringify({ v: s.vendor, stored: s.permissionMode, live: s.liveMode }))
     const r = await api(`/sessions/${s.id}/settings`, { permissionMode: 'auto' }); must(r.permissionMode === undefined && r.liveMode === undefined, '바꿀 때 ' + JSON.stringify({ stored: r.permissionMode, live: r.liveMode }))
@@ -227,13 +227,13 @@ export async function ebPerm({ base, root, data, claudeCfg, botId, botAbs, br, c
       if (board?.routines) { const row = board.routines.find((x) => x.name === 'EB 폴더 루틴'); must(row?.state === 'fail' && /승인 시간 초과/.test(row.last?.reason ?? '') && row.daveTodo === true, '루틴 보드 ' + JSON.stringify(row && { st: row.state, r: row.last?.reason, d: row.daveTodo })) }
     } finally { await setTimeoutMin(0) }
   })
-  await check('T3 봇이 시작한 턴(bot_send → «🤝 소통» 세션)도 같다 — 시간 안에 답이 없으면 거절', async () => {
+  await check('T3 봇이 시작한 턴(bot_send → «🤝 소통» 대화)도 같다 — 시간 안에 답이 없으면 거절', async () => {
     const comm0 = (await api(`/bots/${botId}/sessions`)).find((x) => x.comm)
-    if (comm0) await until(async () => { const c = await chatOf(comm0.id); return c.info.state !== 'running' && c.info.state !== 'awaiting_input' && !(c.info.queue ?? []).length }, '소통 세션이 쉰다', 15000)
+    if (comm0) await until(async () => { const c = await chatOf(comm0.id); return c.info.state !== 'running' && c.info.state !== 'awaiting_input' && !(c.info.queue ?? []).length }, '소통 대화가 쉰다', 15000)
     await setTimeoutMin(0.03)
     try {
-      const out = await mcp('orch', 'bot_send', { bot: botId, text: '모드대로:Bash 봇이 시킨 일' }); must(/넘겼어요|보냈|sent|세션/.test(out), 'bot_send 답 · ' + out.slice(0, 160))
-      const comm = await until(async () => (await api(`/bots/${botId}/sessions`)).find((x) => x.comm), '소통 세션')
+      const out = await mcp('orch', 'bot_send', { bot: botId, text: '모드대로:Bash 봇이 시킨 일' }); must(/넘겼어요|보냈|sent|대화/.test(out), 'bot_send 답 · ' + out.slice(0, 160))
+      const comm = await until(async () => (await api(`/bots/${botId}/sessions`)).find((x) => x.comm), '소통 대화')
       const c = await until(async () => { const x = await chatOf(comm.id); return sys(x).some((t) => /^승인 시간 초과 · Bash/.test(t)) && x.info.state === 'done' ? x : null }, '봇 턴의 승인 시간 초과', 12000)
       must(sys(c).some((t) => /승인 시간 초과 · Bash — 2초 동안 답이 없어 거절했어요 \(다른 봇의 말로 시작된 턴/.test(t)), '시스템 줄 ' + JSON.stringify(sys(c).slice(-3)))
       must(/^거절 받음: 2초 동안 사람의 답이 없어 거절됐습니다/.test(lastA(c)), '모델이 받은 사유 · ' + lastA(c))
@@ -297,10 +297,10 @@ export async function ebPerm({ base, root, data, claudeCfg, botId, botAbs, br, c
     const openMode = async (pg, phone) => { await (phone ? pg.tap('.cchips .cbtn') : pg.click('.cbar .cbtn')); await pg.waitForSelector('.cpop.modepop', { timeout: 4000 }); await wait(150) }
     const rows = (pg) => pg.evaluate(() => [...document.querySelectorAll('.cpop.modepop .prow2')].map((e) => ({ v: e.dataset.mode, t: e.querySelector('b')?.textContent ?? '', d: e.querySelector('small')?.textContent ?? '', on: e.classList.contains('on'), k: e.querySelector('.k')?.textContent ?? null, w: Math.round(e.getBoundingClientRect().right), h: Math.round(e.getBoundingClientRect().height) })))
     const D = await page(false); const P = await page(true)
-    await check('U1 데스크톱 — 모드 목록이 다섯(자동 · 수동 · 고치기 자동 수락 · 계획 · 항상 허용) · default 세션의 칩은 «수동» · 숫자 키 1 이 «자동»', async () => {
+    await check('U1 데스크톱 — 모드 목록이 다섯(자동 · 수동 · 고치기 자동 수락 · 계획 · 항상 허용) · default 대화의 칩은 «수동» · 숫자 키 1 이 «자동»', async () => {
       const s = await newSession('EB 화면'); K.ui = s.id
       const pg = D.pg; await goto(pg, s.id)
-      const c0 = await chip(pg); must(c0?.t === '수동' && c0.mode === 'default', 'default 세션의 칩 ' + JSON.stringify(c0))
+      const c0 = await chip(pg); must(c0?.t === '수동' && c0.mode === 'default', 'default 대화의 칩 ' + JSON.stringify(c0))
       await openMode(pg, false)
       const r = await rows(pg)
       must(JSON.stringify(r.map((x) => x.t)) === JSON.stringify(MODE_NAMES) && JSON.stringify(r.map((x) => x.v)) === JSON.stringify(MODE_VALUES), '목록 ' + JSON.stringify(r.map((x) => [x.v, x.t])))
@@ -329,7 +329,7 @@ export async function ebPerm({ base, root, data, claudeCfg, botId, botAbs, br, c
       await until(async () => (await chip(pg))?.t === '자동', '폰 칩이 «자동» 으로')
       must(!P.errs.length, '화면 오류 ' + P.errs.join(' | '))
     })
-    await check('U3 Auto 가 거부돼 수동으로 떨어진 세션 — 대화에 알림 줄 · 칩은 실제 모드 «수동»', async () => {
+    await check('U3 Auto 가 거부돼 수동으로 떨어진 대화 — 대화에 알림 줄 · 칩은 실제 모드 «수동»', async () => {
       const pg = D.pg; await goto(pg, K.reject)
       const note = await pg.evaluate(() => [...document.querySelectorAll('.chat-body *')].filter((e) => e.children.length === 0 && /«자동» 모드를 못 켜 «수동» 으로 돌려요/.test(e.textContent ?? '')).length)
       must(note >= 1, '알림 줄이 화면에 없다')
@@ -360,7 +360,7 @@ export async function ebPerm({ base, root, data, claudeCfg, botId, botAbs, br, c
       await shot(P.pg, 'u4-폰-도는중-모드-바로적용')
       await stateIs(s3.id, 'done')
     })
-    await check('U5 승인 시간 초과가 남긴 줄이 그 루틴 세션에 보인다(데스크톱 · 폰)', async () => {
+    await check('U5 승인 시간 초과가 남긴 줄이 그 루틴 대화에 보인다(데스크톱 · 폰)', async () => {
       for (const [x, nm] of [[D, '데스크톱'], [P, '폰']]) {
         await goto(x.pg, K.routine)
         must(await x.pg.evaluate(() => /승인 시간 초과 · Bash — 2초 동안 답이 없어 거절했어요/.test(document.querySelector('.chat-body')?.textContent ?? '')), `${nm} 대화에 줄이 없다`)
@@ -368,7 +368,7 @@ export async function ebPerm({ base, root, data, claudeCfg, botId, botAbs, br, c
         await shot(x.pg, `u5-${nm}-승인-시간-초과-줄`)
       }
     })
-    await check('U6 모드를 안 정한 세션이 «새 세션 기본 권한» 을 따라 돌면 — 칩은 그 모드, 팝업에 까닭 한 줄 · «수동» 을 고르면 바로 수동', async () => {
+    await check('U6 모드를 안 정한 대화가 «새 대화 기본 권한» 을 따라 돌면 — 칩은 그 모드, 팝업에 까닭 한 줄 · «수동» 을 고르면 바로 수동', async () => {
       sw({ inherit: 'auto' })
       const st0 = await api('/state')
       const setDefault = (mode) => api('/defaults', { model: st0.defaults.model, effort: st0.defaults.effort, agent: 'claude', permissionMode: mode })
@@ -378,7 +378,7 @@ export async function ebPerm({ base, root, data, claudeCfg, botId, botAbs, br, c
         const pg = D.pg; await goto(pg, s.id)
         must((await chip(pg))?.t === '고치기 자동 수락', '칩이 실제 모드가 아니다 ' + JSON.stringify(await chip(pg)))
         await openMode(pg, false)
-        must(/«새 세션 기본 권한» 대로 «고치기 자동 수락»/.test(await pg.textContent('.cpop.modepop')), '까닭 줄이 없다 · ' + (await pg.textContent('.cpop.modepop')).slice(0, 200))
+        must(/«새 대화 기본 권한» 대로 «고치기 자동 수락»/.test(await pg.textContent('.cpop.modepop')), '까닭 줄이 없다 · ' + (await pg.textContent('.cpop.modepop')).slice(0, 200))
         must((await rows(pg)).find((x) => x.on)?.v === 'acceptEdits', '고른 줄이 실제 모드가 아니다')
         await shot(pg, 'u6-데스크톱-기본-권한을-따라')
         await pg.click('.cpop.modepop .prow2[data-mode="default"]')
@@ -386,21 +386,21 @@ export async function ebPerm({ base, root, data, claudeCfg, botId, botAbs, br, c
         must((await chatOf(s.id)).info.liveMode === 'default', '워커가 수동이 아니다')
       } finally { sw(null); await setDefault('default') }
     })
-    await check('U7 Codex 세션 — 칩은 샌드박스 값 · 팝업에 권한 모드 다섯이 없다(«자동» 이 새지 않는다)', async () => {
+    await check('U7 Codex 대화 — 칩은 샌드박스 값 · 팝업에 권한 모드 다섯이 없다(«자동» 이 새지 않는다)', async () => {
       for (const [x, phone] of [[D, false], [P, true]]) {
         await goto(x.pg, K.codex)
         const c = await chip(x.pg); must(c?.t === '읽기만' && c.mode === null, 'Codex 칩 ' + JSON.stringify(c))
         await openMode(x.pg, phone)
         const t = await x.pg.textContent('.cpop.modepop'); must((await rows(x.pg)).length === 0 && /샌드박스/.test(t) && !/자동|수동|항상 허용/.test(t), 'Codex 팝업 ' + t)
-        await x.pg.keyboard.press('1'); await wait(200); must((await chatOf(K.codex)).info.permissionMode === undefined, '숫자 키가 Codex 세션의 모드를 바꿨다')
+        await x.pg.keyboard.press('1'); await wait(200); must((await chatOf(K.codex)).info.permissionMode === undefined, '숫자 키가 Codex 대화의 모드를 바꿨다')
         if (!phone) await shot(x.pg, 'u7-데스크톱-codex-샌드박스'); else await shot(x.pg, 'u7-폰-codex-샌드박스')
         await x.pg.keyboard.press('Escape')
       }
     })
-    await check('U8 설정 › 세션 · 사용량 — «승인 시간 초과» 줄(데스크톱 · 폰) · 고르면 호스트에 저장된다 / 설정 › Claude 의 기본 권한 목록도 다섯', async () => {
+    await check('U8 설정 › 대화 · 사용량 — «승인 시간 초과» 줄(데스크톱 · 폰) · 고르면 호스트에 저장된다 / 설정 › Claude 의 기본 권한 목록도 다섯', async () => {
       const pg = D.pg; await goto(pg, K.ui)
       // 왼쪽 목록 A안(2026-11-14) — 레일의 «설정» 줄(`.nav`)은 숫자 줄의 `.t-set` 칸이 됐다
-      await pg.click('.side.left .numrow .t-set'); await pg.waitForSelector('.modal.setw', { timeout: 5000 }); await pg.click('.snav .nv:has-text("세션 · 사용량")'); await pg.waitForSelector('select[data-approval-timeout]', { timeout: 4000 })
+      await pg.click('.side.left .numrow .t-set'); await pg.waitForSelector('.modal.setw', { timeout: 5000 }); await pg.click('.snav .nv:has-text("대화 · 사용량")'); await pg.waitForSelector('select[data-approval-timeout]', { timeout: 4000 })
       const row = await pg.evaluate(() => { const sel = document.querySelector('select[data-approval-timeout]'); const r = sel.closest('.setr'); return { v: sel.value, opts: [...sel.options].map((o) => o.textContent), t: r?.querySelector('.tx')?.textContent ?? '', inBox: sel.getBoundingClientRect().right <= r.getBoundingClientRect().right + 1 } })
       must(row.v === '0' && JSON.stringify(row.opts) === JSON.stringify(['5분', '10분', '30분', '1시간', '끔 — 끝까지 기다림']) && /승인 시간 초과/.test(row.t) && /내가 보낸 턴은 끝까지/.test(row.t) && row.inBox, '설정 줄 ' + JSON.stringify(row))
       await shot(pg, 'u8-데스크톱-설정-승인-시간-초과')

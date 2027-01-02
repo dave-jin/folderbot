@@ -94,7 +94,7 @@ const VIEWS = [['day', '오늘'], ['week', '한 주'], ['month', '한 달'], ['h
 function Head({ p, end }: { p: PlannerP; end?: ReactNode }) {
   const { phone } = p, all = p.view === 'all', seg = all ? null : <Seg label="오늘 보기" cls="pl-v" value={p.view as TodayView} options={VIEWS} onChange={(v) => p.open(v === 'day' ? 'today' : v)} />
   if (phone) return <><div className="hdr td-h pl-h big"><h1>{all ? '모든 일' : '오늘'}</h1><span className="sp" />{end}{p.admin}</div>{seg ? <div className="pl-vr">{seg}</div> : null}</>
-  return <div className="hdr td-h pl-h"><b className="pl-nm">{all ? '모든 일' : '오늘'}</b><span className="sp" />{end}{seg}</div>
+  return <div className="hdr td-h pl-h"><b className="pl-nm">{all ? '모든 일' : VIEWS.find(([k]) => k === p.view)?.[1] ?? '오늘'}</b><span className="sp" />{end}{seg}</div>
 }
 
 function Body({ p, d, now, w, note }: { p: PlannerP; d: TasksData; now: number; w: number; note: ReactNode }) {
@@ -220,7 +220,7 @@ function AllPane({ x, p, ids, choose, picked, setPicked, chosen, bulk, onTidy }:
   let labeled = false
   return <div className={`pl-pane pl-all ${dr.over ? 'drop' : ''}`} {...dr.props}>
     {choose ? null : <div className="pl-t pl-two" role="tablist" aria-label="할 일과 언젠가">{([['all', '할 일', total, !some, d1], ['someday', '언젠가', laid, some, d2]] as const).map(([k, name, n, on, v]) => <button key={k} role="tab" aria-selected={on} data-tab={k} className={v.over ? 'over' : ''} onClick={() => { if (!on) p.open(k) }} {...v.props}><h2>{name}</h2><span className="dd">{n}</span></button>)}</div>}
-    {choose ? null : <div className="tk-find"><Icon n="search" size={phone ? 16 : 13} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="할 일이나 폴더 이름으로 찾기" aria-label="할 일이나 폴더 이름으로 찾기" onKeyDown={(e) => { if (e.key === 'Escape' && q) { e.preventDefault(); e.stopPropagation(); setQ('') } }} />{q ? <button className="ib" onClick={() => setQ('')} aria-label="찾는 말 지우기"><Icon n="x" size={12} /></button> : null}</div>}
+    {choose ? null : <div className="tk-find"><Icon n="search" size={phone ? 16 : 13} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="할 일이나 프로젝트 이름으로 찾기" aria-label="할 일이나 프로젝트 이름으로 찾기" onKeyDown={(e) => { if (e.key === 'Escape' && q) { e.preventDefault(); e.stopPropagation(); setQ('') } }} />{q ? <button className="ib" onClick={() => setQ('')} aria-label="찾는 말 지우기"><Icon n="x" size={12} /></button> : null}</div>}
     <div className="pl-sc" ref={sc}>
       {!shelf && !find && !choose ? <Groups x={x} p={p} ids={ids} /> : null}
       {phone && !shelf && !find && !choose ? <TidyBox x={x} onTidy={onTidy} /> : null}

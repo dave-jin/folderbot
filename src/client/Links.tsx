@@ -310,7 +310,7 @@ function NodeDetail({ map, n, color, onPick, close, stemMove, act, bot, go, open
     <div className="xh">왜 이어졌나 <span className="m">{nb.length}</span></div>
     {nb.length ? nb.map((x) => <button key={x.id} className="xr" onClick={() => onPick(x.id)}><KindLine t={x.t} /><b>{x.label}</b><span>{x.ev}{x.guess ? ' (봇 추측)' : ''}{x.kinds.length > 1 ? ` · ${x.kinds.filter((k) => k !== x.t).map((k) => KIND_KO[k]).join('·')}도` : ''}</span></button>) : <div className="m">이어진 폴더가 없어요</div>}
     {n.recent?.length ? <><div className="xh">최근 파일</div>{n.recent.slice(0, 4).map((f) => <div key={f} className="ff"><code>{f}</code><button className="btn sm" onClick={() => openFile(n.id, f)}>열기</button></div>)}</> : null}
-    <div className="note">이 폴더 봇은 세션을 시작할 때 이 목록과 같은 «이어진 폴더» 카드를 받아요 — 다른 폴더는 읽기만 해요.</div>
+    <div className="note">이 폴더 봇은 대화를 시작할 때 이 목록과 같은 «이어진 폴더» 카드를 받아요 — 다른 폴더는 읽기만 해요.</div>
     {bot ? <button className="btn" onClick={() => go(bot.id)}>이 폴더 봇으로 가기</button> : <div className="m">이 폴더에는 아직 봇이 없어요</div>}
   </div>
 }

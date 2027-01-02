@@ -110,7 +110,7 @@ const assistantText = (i, mark) => {
 const turns = (n, label) => {
   const items = []; let t = now - n * 60_000
   for (let i = 0; i < n; i++) {
-    items.push({ id: `u_${label}_${i}`, t: t += 1000, kind: 'user', text: `질문 ${i}: ${label} 세션에서 ${words(14)}` })
+    items.push({ id: `u_${label}_${i}`, t: t += 1000, kind: 'user', text: `질문 ${i}: ${label} 대화에서 ${words(14)}` })
     items.push({ id: `t1_${label}_${i}`, t: t += 1000, kind: 'tool', name: 'Read', summary: 'readme.md', input: { file_path: '/x/readme.md' }, result: words(120) })
     items.push({ id: `t2_${label}_${i}`, t: t += 1000, kind: 'tool', name: 'Grep', summary: '"성능"', input: { pattern: '성능' }, result: words(60) })
     items.push({ id: `a_${label}_${i}`, t: t += 1000, kind: 'assistant', text: assistantText(i, i === n - 1 ? `END-${label}` : null) })
@@ -394,7 +394,7 @@ async function scenarioUi(profile) {
     const keyThen = async (key, sel, text) => { await pg.keyboard.press(key); return pg.evaluate(([sel, text]) => window.__fbUntil(sel, text, window.__perf.key), [sel, text]) }
     // ⌘K 검색 — 창이 뜨기까지 · 대화 본문 검색 결과가 붙기까지(200ms 디바운스 포함)
     r.searchOpen = await keyThen('Meta+k', '.modal.srch')
-    await pg.keyboard.type('질문 12', { delay: 0 }); r.searchHits = await pg.evaluate(() => window.__fbUntil('.modal.srch .plist', '세션에 쓴 글', window.__perf.key))
+    await pg.keyboard.type('질문 12', { delay: 0 }); r.searchHits = await pg.evaluate(() => window.__fbUntil('.modal.srch .plist', '대화에 쓴 글', window.__perf.key))
     await pg.keyboard.press('Escape'); await wait(200)
     // ⌘⇧N 폴더 선택 — 창 · 첫 폴더 줄
     o.reqs.clear()

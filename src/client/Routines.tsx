@@ -143,8 +143,8 @@ export function Routines({ onClose, go, openSheet, say, phone }: { onClose: () =
               </span>}
             </div>
             {on ? <div className="exp">
-              <div><h4>최근 회차</h4>{r.recent.length ? <table><tbody>{r.recent.slice(0, 8).map((x) => <tr key={x.run}><td>{when(x.start, b.now)}</td><td className={`res d-${x.result}`}>{RES[x.result]}{x.catchup ? ' · 보충' : ''}{x.again ? ' · 다시 돌림' : ''}</td><td>{dur(x.ms ?? (x.end ? x.end - x.start : undefined))}</td><td className="r">{x.reason ?? ''}</td><td><button className="btn ghost" onClick={() => { onClose(); go(r.botId, x.run) }}>세션 보기</button></td></tr>)}</tbody></table> : <div className="none">지난 7일 기록이 없어요</div>}</div>
-              <div><h4>최근 바뀜</h4>{r.changes.length ? <table><tbody>{r.changes.map((c, i) => <tr key={i}><td>{when(c.at, b.now)}</td><td>{c.actor}</td><td className="r">{c.what}{c.why ? ` · 이유: ${c.why}` : ''}</td></tr>)}</tbody></table> : <div className="none">바뀐 기록이 없어요</div>}</div>
+              <div><h4>최근 회차</h4>{r.recent.length ? <table><tbody>{r.recent.slice(0, 8).map((x) => <tr key={x.run}><td>{when(x.start, b.now)}</td><td className={`res d-${x.result}`}>{RES[x.result]}{x.catchup ? ' · 보충' : ''}{x.again ? ' · 다시 돌림' : ''}</td><td>{dur(x.ms ?? (x.end ? x.end - x.start : undefined))}</td><td className="r">{x.reason ?? ''}</td><td><button className="btn ghost" onClick={() => { onClose(); go(r.botId, x.run) }}>대화 보기</button></td></tr>)}</tbody></table> : <div className="none">지난 7일 기록이 없어요</div>}</div>
+              <div><h4>최근 바뀜</h4>{r.changes.length ? <table><tbody>{r.changes.map((c, i) => <tr key={i}><td>{when(c.at, b.now)}</td><td>{c.actor.replace(/^오케.+터$/, '관리자')}</td><td className="r">{c.what}{c.why ? ` · 이유: ${c.why}` : ''}</td></tr>)}</tbody></table> : <div className="none">바뀐 기록이 없어요</div>}</div>
             </div> : null}
           </div> })}
         </div>)}

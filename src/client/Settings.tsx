@@ -47,7 +47,7 @@ const SECS: { id: SecId; label: string; icon: 'gear'; phoneOnly?: boolean; ref?:
   { id: 'devices', label: '기기', icon: 'phone' as 'gear' },
   { id: 'claude', label: 'Claude', icon: 'sub' as 'gear' },
   { id: 'codex', label: 'Codex', icon: 'sub' as 'gear' },
-  { id: 'sessions', label: '세션 · 사용량', icon: 'clock' as 'gear' },
+  { id: 'sessions', label: '대화 · 사용량', icon: 'clock' as 'gear' },
   { id: 'notify', label: '알림', icon: 'bell' as 'gear' },
   { id: 'todo', label: '할 일', icon: 'list' as 'gear', phoneOnly: true },
   // BQ-10 · 연결(Bridge) — 바깥 에이전트와 편지 파일로 대화하는 길. 새 연결 마법사가 여기 산다(2026-10-19 Dave «A»)
@@ -138,14 +138,14 @@ function usePhone(): boolean {
 
 /** 검색 — 제목과 설명을 함께 찾는다 («토큰» 을 치면 Claude 칸의 그 줄이 나온다). ⚠ 유닛이 실제 `<Row t=…>` 와 대조한다 */
 export const INDEX: { sec: SecId; t: string; d: string }[] = [
-  { sec: 'general', t: '칸 순서', d: '폴더 할 일 문서 세션 배치 레이아웃 섹션 위치 옮기기 탭 순서' },
+  { sec: 'general', t: '칸 순서', d: '폴더 할 일 문서 대화 배치 레이아웃 섹션 위치 옮기기 탭 순서' },
   { sec: 'general', t: '메인 이름', d: '모든 기기에 같이 보이는 이름' },
   { sec: 'general', t: '맥 바꾸는 방식', d: '여러 맥 — 같은 창에서 바꾸기 · 맥마다 창 하나' },
   { sec: 'general', t: '폰 홈 화면 이름', d: '맥마다 폰 앱을 따로 둘 때 홈 화면에서 구분 · 12자' },
   { sec: 'general', t: '테마', d: '시스템 라이트 다크 화면' },
   { sec: 'general', t: '폴더봇 크기', d: '왼쪽 목록 아이콘 크게 작게 화면' },
-  { sec: 'general', t: 'ask 세션 맨 위로', d: '바깥 상대 folderbot ask 묻는 중 답함 자동화 묶음 숨음 목록 위' },
-  { sec: 'general', t: '바깥 질문 칩', d: '바깥 상대 folderbot ask 기다리는 세션 수 칩' },
+  { sec: 'general', t: 'ask 대화 맨 위로', d: '바깥 상대 folderbot ask 묻는 중 답함 자동화 묶음 숨음 목록 위' },
+  { sec: 'general', t: '바깥 질문 칩', d: '바깥 상대 folderbot ask 기다리는 대화 수 칩' },
   { sec: 'general', t: 'ask 동안 자동화 펼치기', d: '바깥 상대 folderbot ask 자동화 묶음 펼침 강조' },
   { sec: 'host', t: '볼트 루트', d: '봇이 사는 폴더 PARA' },
   { sec: 'host', t: '주소', d: '포트 접속 같은 망' },
@@ -164,26 +164,26 @@ export const INDEX: { sec: SecId; t: string; d: string }[] = [
   { sec: 'claude', t: '쓰는 인증', d: '키체인 장기 토큰 커넥터' },
   { sec: 'claude', t: 'Claude Code 로그인', d: '터미널에서 로그인 /login' },
   { sec: 'claude', t: '장기 토큰', d: 'setup-token 헤드리스 SSH 인증' },
-  { sec: 'claude', t: '모델 · 생각 레벨', d: '새 세션 기본값 새 세션부터 적용' },
-  { sec: 'claude', t: '새 세션 기본 권한', d: '권한 모드 자동 auto 수동 고치기 자동 수락 계획 항상 허용 permission' },
+  { sec: 'claude', t: '모델 · 생각 레벨', d: '새 대화 기본값 새 대화부터 적용' },
+  { sec: 'claude', t: '새 대화 기본 권한', d: '권한 모드 자동 auto 수동 고치기 자동 수락 계획 항상 허용 permission' },
   { sec: 'claude', t: '다시 연결', d: '봇 내리기 커넥터 새 환경' },
   { sec: 'claude', t: '연결 진단', d: '로그인 안 될 때 진단 복사' },
   { sec: 'claude', t: '토큰 지우기', d: '키체인 로그인 모드로' },
   { sec: 'codex', t: 'Codex 로그인 상태', d: 'codex login 인증' },
   { sec: 'codex', t: 'Codex 로그인', d: '터미널에서 codex login' },
   { sec: 'codex', t: 'OpenAI API 키', d: 'openai key 헤드리스' },
-  { sec: 'codex', t: 'Codex 기본 모델 · 노력', d: 'gpt codex reasoning effort 새 세션 기본값' },
+  { sec: 'codex', t: 'Codex 기본 모델 · 노력', d: 'gpt codex reasoning effort 새 대화 기본값' },
   { sec: 'codex', t: 'Codex 권한 (샌드박스)', d: 'sandbox read-only workspace-write 권한 정책' },
   { sec: 'codex', t: 'Codex 다시 연결', d: '봇 내리기 키 바꿈' },
   { sec: 'codex', t: 'Codex 키 지우기', d: 'codex login 모드로' },
-  { sec: 'sessions', t: '쉬는 세션 절전', d: '봇 내리기 절전 시간 분' },
+  { sec: 'sessions', t: '쉬는 대화 절전', d: '봇 내리기 절전 시간 분' },
   { sec: 'sessions', t: '승인 시간 초과', d: '루틴 봇이 시작한 턴 승인 대기 거절 분 timeout 사람이 없을 때' },
   { sec: 'sessions', t: '턴마다 기록하기', d: '훅 설치 사용량' },
   { sec: 'sessions', t: '예산 — 5시간 창', d: '달러 사용량 예산' },
   { sec: 'sessions', t: '예산 — 하루', d: '달러 사용량 예산' },
   { sec: 'sessions', t: '예산 — 한 주', d: '달러 사용량 예산' },
   { sec: 'sessions', t: '상황판', d: '맥락 상황판 요약 Haiku' },
-  { sec: 'sessions', t: '상황판 요약', d: '맥락 상황판 세션 요약 카드 Haiku 켬 끔 멈춤' },
+  { sec: 'sessions', t: '상황판 요약', d: '맥락 상황판 대화 요약 카드 Haiku 켬 끔 멈춤' },
   { sec: 'sessions', t: '하루 호출 상한', d: '맥락 상황판 요약 호출 수 하루 상한 500' },
   { sec: 'sessions', t: '상황판 지금 상태', d: '맥락 상황판 멈춤 이유 오늘 호출 밀린 일' },
   { sec: 'notify', t: '일정', d: '알림 구글 캘린더 회의 미팅 맥 폰 켜기 끄기 몇 분 전 기본 시각' },
@@ -286,14 +286,14 @@ function GeneralPane() {
     </Row>
     <Row t="칸 순서" d="왼쪽부터 놓이는 차례예요. 폰에서는 아래 탭 순서가 돼요. 칸 맨 위 가운데의 손잡이를 끌어도 바뀌어요." at="main"><ColOrder say={setMsg} /></Row>
     {/* DB · `folderbot ask` 로 바깥 상대가 묻는 세션 — 종전엔 접힌 «자동화» 묶음에 숨어 찾지 못했다 */}
-    <Group t="바깥에서 묻는 세션" />
-    <Row t="ask 세션 맨 위로" d="바깥 상대가 folderbot ask 로 물으면 그 세션을 왼쪽 목록과 세션 목록 맨 위에 올려요. 답하고 10분이 지나거나 열면 원래 자리로 돌아가요." at="dev">
+    <Group t="바깥에서 묻는 대화" />
+    <Row t="ask 대화 맨 위로" d="바깥 상대가 folderbot ask 로 물으면 그 대화를 왼쪽 목록과 대화 목록 맨 위에 올려요. 답하고 10분이 지나거나 열면 원래 자리로 돌아가요." at="dev">
       <span className="seg">{([[true, '켬'], [false, '끔']] as const).map(([v, l]) => <button key={l} className={ap.lift === v ? 'on' : ''} onClick={() => setAp({ lift: v })}>{l}</button>)}</span>
     </Row>
-    <Row t="바깥 질문 칩" d="목록 머리에 «바깥 질문 N건» 을 띄워요. 누르면 기다리는 세션 목록이 열려요." at="dev">
+    <Row t="바깥 질문 칩" d="목록 머리에 «바깥 질문 N건» 을 띄워요. 누르면 기다리는 대화 목록이 열려요." at="dev">
       <span className="seg">{([[true, '켬'], [false, '끔']] as const).map(([v, l]) => <button key={l} className={ap.chip === v ? 'on' : ''} onClick={() => setAp({ chip: v })}>{l}</button>)}</span>
     </Row>
-    <Row t="ask 동안 자동화 펼치기" d="ask 가 도는 동안 세션 목록의 «자동화» 묶음을 저절로 펼치고 그 세션에 줄을 그어요." at="dev">
+    <Row t="ask 동안 자동화 펼치기" d="ask 가 도는 동안 대화 목록의 «자동화» 묶음을 저절로 펼치고 그 대화에 줄을 그어요." at="dev">
       <span className="seg">{([[true, '켬'], [false, '끔']] as const).map(([v, l]) => <button key={l} className={ap.expand === v ? 'on' : ''} onClick={() => setAp({ expand: v })}>{l}</button>)}</span>
     </Row>
   </>
@@ -463,9 +463,9 @@ function ClaudePane() {
   const [found, setFound] = useState<{ claude: string[]; codex: string[] }>({ claude: [], codex: [] })
   useEffect(() => { void api<{ claude: string[]; codex: string[] }>('/agents/models').then((f) => { setFoundModels(f); setFound(f) }).catch(() => {}) }, [])
   const clModels = useMemo(() => [...modelsFor('claude'), ...moreModelsFor('claude')], [found.claude])
-  const saveD = async (m: string, e: string) => { await api('/defaults', { body: { model: m, effort: e, agent: 'claude' } }); await refresh(); setMsg('저장했어요 — 다음 세션부터 적용돼요.') }
+  const saveD = async (m: string, e: string) => { await api('/defaults', { body: { model: m, effort: e, agent: 'claude' } }); await refresh(); setMsg('저장했어요 — 다음 대화부터 적용돼요.') }
   /** 새 채팅 기본 권한 (2026-09-17 Dave) — 입력창 팝오버가 «새 세션은 설정의 기본값으로» 라고 약속하던 그 값 */
-  const savePerm = async (p: PermissionMode) => { await api('/defaults', { body: { model, effort, agent: 'claude', permissionMode: p } }); await refresh(); setMsg('저장했어요 — 다음 새 세션부터 적용돼요. 지금 세션은 입력창에서 바꿔요.') }
+  const savePerm = async (p: PermissionMode) => { await api('/defaults', { body: { model, effort, agent: 'claude', permissionMode: p } }); await refresh(); setMsg('저장했어요 — 다음 새 대화부터 적용돼요. 지금 대화는 입력창에서 바꿔요.') }
   const saveT = async (t: string) => { setBusy(true); try { await api('/auth/token', { body: { token: t } }); await refresh(); setMsg(t ? '토큰을 저장했어요.' : '토큰을 지웠어요.'); setTok('') } catch (e) { setMsg((e as Error).message) } finally { setBusy(false) } }
   const openLogin = async () => { setBusy(true); try { await api('/auth/login-terminal', { body: { agent: 'claude' } }); setMsg('터미널을 열었어요 — claude 가 뜨면 /login 을 치고, 끝나면 [다시 연결]') } catch (e) { setMsg((e as Error).message) } finally { setBusy(false) } }
   const reconnect = async () => {
@@ -481,7 +481,7 @@ function ClaudePane() {
     : <span>로그인은 <b>메인</b>({s.hostName})에서 해야 해요. 그 맥의 Folder Bot 설정에서 누르거나, 터미널에서 <span className="mono">claude</span> → <span className="mono">/login</span>.</span>
   const perm = s.defaults.permissionMode ?? 'default'
   return <>
-    <p className="lead">Claude Code 세션이 어떻게 붙고 어떤 값으로 뜨는지. 커넥터·스킬 목록은 <b>참고</b> 칸에, 폴더마다 다른 지침은 그 폴더 패널에 있어요.{msg ? ` · ${msg}` : ''}</p>
+    <p className="lead">Claude Code 대화가 어떻게 붙고 어떤 값으로 뜨는지. 커넥터·스킬 목록은 <b>참고</b> 칸에, 폴더마다 다른 지침은 그 폴더 패널에 있어요.{msg ? ` · ${msg}` : ''}</p>
     <Group t="인증" />
     <Row t="Claude 로그인 상태" d={VERDICT_D[s.auth.verdict]} at="main">
       <span className="sv" style={{ color: s.auth.verdict === 'loggedin' ? 'var(--done)' : 'var(--wait)' }}>{VERDICT_T[s.auth.verdict]}{s.auth.email ? ` · ${s.auth.email}` : ''}</span>
@@ -500,17 +500,17 @@ function ClaudePane() {
       <button className="btn" disabled={busy || !tok.trim()} onClick={() => saveT(tok)}>저장</button>
     </Row>
 
-    <Group t="새 세션 기본값" />
-    <Row t="모델 · 생각 레벨" d="모든 봇의 새 세션이 이 값으로 떠요. 세션마다 바꾸려면 입력창 아래 줄에서." at="main">
+    <Group t="새 대화 기본값" />
+    <Row t="모델 · 생각 레벨" d="모든 봇의 새 대화가 이 값으로 떠요. 대화마다 바꾸려면 입력창 아래 줄에서." at="main">
       <select className="ssel" value={model} onChange={(e) => { setModel(e.target.value); void saveD(e.target.value, effort) }}>{clModels.map((m) => <option key={m.v} value={m.v}>{m.t}</option>)}</select>
       <select className="ssel sm" value={effort} onChange={(e) => { setEffort(e.target.value); void saveD(model, e.target.value) }}>{EFFORTS.map((e) => <option key={e.v} value={e.v}>{e.t}</option>)}</select>
     </Row>
-    <Row t="새 세션 기본 권한" d={<>새 세션이 이 모드로 시작해요. 모드를 따로 고르지 않은 세션(봇끼리 말하는 «소통» 세션 포함)도 다음에 뜰 때 이 모드를 따라요. 세션 안에서는 입력창의 «모드» 로 바꿔요 · 루틴은 루틴의 승인 설정이 이겨요. «자동» 은 Claude 가 권한을 판단하고, «수동» 은 바꾸기 전에 늘 물어요.{perm === 'bypassPermissions' ? <><br /><b>⚠ «항상 허용» 은 묻지 않고 실행해요 — 신뢰하는 볼트에서만 두세요.</b></> : null}</>} at="main">
+    <Row t="새 대화 기본 권한" d={<>새 대화가 이 모드로 시작해요. 모드를 따로 고르지 않은 대화(봇끼리 말하는 «소통» 대화 포함)도 다음에 뜰 때 이 모드를 따라요. 대화 안에서는 입력창의 «모드» 로 바꿔요 · 루틴은 루틴의 승인 설정이 이겨요. «자동» 은 Claude 가 권한을 판단하고, «수동» 은 바꾸기 전에 늘 물어요.{perm === 'bypassPermissions' ? <><br /><b>⚠ «항상 허용» 은 묻지 않고 실행해요 — 신뢰하는 볼트에서만 두세요.</b></> : null}</>} at="main">
       <select className="ssel" value={perm} onChange={(e) => void savePerm(e.target.value as PermissionMode)}>{MODES.map((m) => <option key={m.v} value={m.v}>{m.t} — {m.d}</option>)}</select>
     </Row>
 
     <Group t="연결" />
-    <Row t="다시 연결" d={<>로그인을 새로 했거나 커넥터를 붙였으면 눌러 주세요. <b>세션은 그대로 두고 봇만 내려요</b> — 다음 메시지에 새 환경으로 다시 떠요. 일하는 중인 세션은 <b>턴이 끝나면</b> 내려가요.</>}>
+    <Row t="다시 연결" d={<>로그인을 새로 했거나 커넥터를 붙였으면 눌러 주세요. <b>대화는 그대로 두고 봇만 내려요</b> — 다음 메시지에 새 환경으로 다시 떠요. 일하는 중인 대화는 <b>턴이 끝나면</b> 내려가요.</>}>
       <button className="btn" disabled={busy} onClick={() => void reconnect()}>다시 연결</button>
     </Row>
     <Row t="연결 진단" d={diag ? <pre className="diag">{diag}</pre> : '로그인이 안 될 때 눌러 보세요. 무엇이 어디에 있고 CLI 가 뭐라고 하는지 한 덩이로 보여 줘요 — 그대로 복사해서 문의할 때 붙이면 돼요.'}>
@@ -533,7 +533,7 @@ function CodexPane() {
   const [found, setFound] = useState<{ claude: string[]; codex: string[] }>({ claude: [], codex: [] })
   useEffect(() => { void api<{ claude: string[]; codex: string[] }>('/agents/models').then((f) => { setFoundModels(f); setFound(f) }).catch(() => {}) }, [])
   const cxModels = useMemo(() => [...modelsFor('codex'), ...moreModelsFor('codex')], [found.codex])
-  const saveD = async (m: string, e: string) => { await api('/defaults', { body: { model: m, effort: e, agent: 'codex' } }); await refresh(); setMsg('저장했어요 — 다음 세션부터 적용돼요.') }
+  const saveD = async (m: string, e: string) => { await api('/defaults', { body: { model: m, effort: e, agent: 'codex' } }); await refresh(); setMsg('저장했어요 — 다음 대화부터 적용돼요.') }
   const saveCx = async (o: { sandbox?: string; apiKey?: string }) => { setBusy(true); try { await api('/codex', { body: o }); await refresh(); setMsg('Codex 설정을 저장했어요.') } finally { setBusy(false) } }
   const openLogin = async () => { setBusy(true); try { await api('/auth/login-terminal', { body: { agent: 'codex' } }); setMsg('터미널을 열었어요 — codex login 이 돌아가면 마치고 [다시 연결]') } catch (e) { setMsg((e as Error).message) } finally { setBusy(false) } }
   const reconnect = async () => {
@@ -546,7 +546,7 @@ function CodexPane() {
     ? <span>누르면 메인에 터미널이 열리고 <span className="mono">codex login</span> 이 돌아가요. 브라우저에서 마치고 [다시 연결] 을 누르세요.</span>
     : <span>로그인은 <b>메인</b>({s.hostName})에서 해야 해요.</span>
   return <>
-    <p className="lead">Codex 세션이 어떻게 붙고 어떤 값으로 뜨는지. 🔴 Codex 는 <b>우리가 승인 화면을 못 띄워요</b>(stdio 권한 프로토콜이 없어요) — 그래서 «샌드박스» 가 곧 권한 정책이에요.{msg ? ` · ${msg}` : ''}</p>
+    <p className="lead">Codex 대화가 어떻게 붙고 어떤 값으로 뜨는지. 🔴 Codex 는 <b>우리가 승인 화면을 못 띄워요</b>(stdio 권한 프로토콜이 없어요) — 그래서 «샌드박스» 가 곧 권한 정책이에요.{msg ? ` · ${msg}` : ''}</p>
     <Group t="인증" />
     <Row t="Codex 로그인 상태" d={cxAuth?.ok ? (cxAuth.how === 'key' ? 'API 키로 인증돼 있어요.' : `${cxAuth.where ?? '~/.codex'} 의 로그인을 써요.`) : <>터미널에서 <span className="mono">codex login</span> 을 하거나, 아래에 API 키를 넣으세요.</>} at="main">
       <span className="sv" style={{ color: cxAuth?.ok ? 'var(--done)' : 'var(--wait)' }}>{cxAuth?.ok ? (cxAuth.how === 'key' ? '키' : '로그인') : '안 됨'}</span>
@@ -559,18 +559,18 @@ function CodexPane() {
       <button className="btn" disabled={busy || !cxKey.trim()} onClick={() => { void saveCx({ apiKey: cxKey }); setCxKey('') }}>저장</button>
     </Row>
 
-    <Group t="새 세션 기본값" />
-    <Row t="Codex 기본 모델 · 노력" d={<>Codex 세션이 이 값으로 떠요. <b>비워 두면 CLI 가 계정에 맞는 모델을 골라요</b> — ChatGPT 계정으로 쓰신다면 그대로 두세요(쓸 수 있는 모델이 구독마다 달라서, 이름을 박으면 그 계정에서 안 돌 수 있어요).</>} at="main">
+    <Group t="새 대화 기본값" />
+    <Row t="Codex 기본 모델 · 노력" d={<>Codex 대화가 이 값으로 떠요. <b>비워 두면 CLI 가 계정에 맞는 모델을 골라요</b> — ChatGPT 계정으로 쓰신다면 그대로 두세요(쓸 수 있는 모델이 구독마다 달라서, 이름을 박으면 그 계정에서 안 돌 수 있어요).</>} at="main">
       <input className="sin mono" list="cx-models" value={cxModel} onChange={(e) => setCxModel(e.target.value)} onBlur={() => void saveD(cxModel, cxEffort)} placeholder="비워 두면 CLI 기본" />
       <datalist id="cx-models">{cxModels.map((m) => <option key={m.v} value={m.v}>{m.t}</option>)}</datalist>
       <select className="ssel sm" value={cxEffort} onChange={(e) => { setCxEffort(e.target.value); void saveD(cxModel, e.target.value) }}>{AGENT_EFFORTS.codex.map((e) => <option key={e.v} value={e.v}>{e.t}</option>)}</select>
     </Row>
-    <Row t="Codex 권한 (샌드박스)" d="새 Codex 세션의 권한 정책이에요. 승인 화면이 없으니 이 값이 전부예요." at="main">
+    <Row t="Codex 권한 (샌드박스)" d="새 Codex 대화의 권한 정책이에요. 승인 화면이 없으니 이 값이 전부예요." at="main">
       <select className="ssel" value={s.defaults.codex?.sandbox ?? 'read-only'} onChange={(e) => void saveCx({ sandbox: e.target.value })}>{CODEX_SANDBOX.map((x) => <option key={x.v} value={x.v}>{x.t} — {x.d}</option>)}</select>
     </Row>
 
     <Group t="연결" />
-    <Row t="Codex 다시 연결" d={<>터미널에서 <span className="mono">codex login</span> 을 새로 했거나 키를 바꿨으면 눌러 주세요. Codex 세션의 봇만 내려 다음 메시지에 새로 떠요.</>}>
+    <Row t="Codex 다시 연결" d={<>터미널에서 <span className="mono">codex login</span> 을 새로 했거나 키를 바꿨으면 눌러 주세요. Codex 대화의 봇만 내려 다음 메시지에 새로 떠요.</>}>
       <button className="btn" disabled={busy} onClick={() => void reconnect()}>다시 연결</button>
     </Row>
     {cxAuth?.how === 'key' ? <Row t="Codex 키 지우기" d="터미널 로그인(codex login) 모드로 돌아가요." danger at="main"><button className="btn danger" disabled={busy} onClick={() => void saveCx({ apiKey: '' })}>지우기</button></Row> : null}
@@ -594,9 +594,9 @@ function SessionsPane() {
   useEffect(load, [])
   const setB = async (k: 'window' | 'day' | 'week', v: string) => { const n = Number(v); if (!Number.isFinite(n) || n < 0) return; await api('/usage/budget', { body: { [k]: n } }); load() }
   return <>
-    <p className="lead">모든 봇의 세션에 같이 적용되는 것들이에요.{msg ? ` · ${msg}` : ''}</p>
+    <p className="lead">모든 봇의 대화에 같이 적용되는 것들이에요.{msg ? ` · ${msg}` : ''}</p>
     {/* 🔴 절전 시간은 사람이 정한다 (루프 4/10) — 밤새 돌리는 사람과 낮에만 쓰는 사람이 다르다. 0 = 안 재움 */}
-    <Row t="쉬는 세션 절전" d="이만큼 조용하면 봇을 내려요(절전). 세션은 남고, 다음 메시지에 같은 자리에서 이어져요." at="main">
+    <Row t="쉬는 대화 절전" d="이만큼 조용하면 봇을 내려요(절전). 대화는 남고, 다음 메시지에 같은 자리에서 이어져요." at="main">
       <select className="ssel" value={String(s.defaults.idleMinutes ?? 60)} onChange={async (e) => { try { await api('/idle', { body: { minutes: Number(e.target.value) } }); await refresh(); setMsg('저장했어요') } catch (err) { setMsg((err as Error).message) } }}>
         {[[15, '15분'], [30, '30분'], [60, '1시간'], [120, '2시간'], [240, '4시간'], [0, '재우지 않음']].map(([v, t]) => <option key={String(v)} value={String(v)}>{t}</option>)}
       </select>
@@ -610,7 +610,7 @@ function SessionsPane() {
     <Group t="사용량" />
     <p className="note">남은 양은 «내 예산 − 쓴 양» 이에요. 요금제 한도(%)는 CLI 밖으로 나오지 않아요. 비용은 토큰 × 단가 추정이에요.</p>
     {/* 훅은 **메인의** `~/.claude/settings.json` 을 고친다 — 원격에서는 상태만 보여 주고 버튼을 안 준다 */}
-    <Row t="턴마다 기록하기" d="Claude Code 훅이 턴 끝에 읽기만 해서 이번 턴 토큰을 남겨요. 터미널 세션까지 전부 잡혀요. 실패해도 조용히 끝나 턴을 막지 않아요." at="main">
+    <Row t="턴마다 기록하기" d="Claude Code 훅이 턴 끝에 읽기만 해서 이번 턴 토큰을 남겨요. 터미널 대화까지 전부 잡혀요. 실패해도 조용히 끝나 턴을 막지 않아요." at="main">
       {main
         ? <button className="btn" disabled={busy} onClick={async () => { setBusy(true); try { await api('/usage/hook', { body: { on: !st?.hook } }); load() } finally { setBusy(false) } }}>{st?.hook ? '설치됨 · 지우기' : '훅 설치'}</button>
         : <span className="sv">{st?.hook ? '설치됨' : '설치 안 됨'} · 메인에서</span>}
@@ -642,7 +642,7 @@ function ContextRows() {
     : `${st.paused ? PAUSE_T[st.paused] : '일하는 중'} · 오늘 호출 ${st.calls}번 · 밀린 일 ${st.pending}개`
   return <>
     <Group t="상황판" right={msg ? <span className="sv">{msg}</span> : undefined} />
-    <Row t="상황판 요약" d={cfg.env ? '환경변수 FOLDERBOT_CONTEXT=0 으로 꺼져 있어요 — 여기 스위치와 상관없이 쉬어요.' : '끄면 세션이 끝나도 요약 카드를 만들지 않아요. 판은 마지막으로 만든 것을 그대로 보여 줘요.'} at="main">
+    <Row t="상황판 요약" d={cfg.env ? '환경변수 FOLDERBOT_CONTEXT=0 으로 꺼져 있어요 — 여기 스위치와 상관없이 쉬어요.' : '끄면 대화가 끝나도 요약 카드를 만들지 않아요. 판은 마지막으로 만든 것을 그대로 보여 줘요.'} at="main">
       <span className="seg">{([[false, '켬'], [true, '끔']] as const).map(([v, l]) => <button key={l} className={cfg.off === v ? 'on' : ''} onClick={() => { if (cfg.off !== v) void save({ off: v }) }}>{l}</button>)}</span>
     </Row>
     <Row t="하루 호출 상한" d="요약 모델을 하루에 이만큼까지만 불러요. 넘으면 다음 날까지 쉬어요. 비우면 500." at="main">

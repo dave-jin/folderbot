@@ -31,7 +31,7 @@ export function sendSid(it: Tool): string | undefined {
 
 export type TaskPhase = 'sending' | 'queued' | 'sent' | 'run' | 'wait' | 'done' | 'err' | 'gone'
 export const PHASE_LABEL: Record<TaskPhase, string> = {
-  sending: '보내는 중', queued: '차례 기다림', sent: '맡김', run: '하는 중', wait: '승인 필요', done: '끝났어요', err: '문제 생김', gone: '세션이 없어요',
+  sending: '보내는 중', queued: '차례 기다림', sent: '맡김', run: '하는 중', wait: '승인 필요', done: '끝났어요', err: '문제 생김', gone: '대화가 없어요',
 }
 
 /**

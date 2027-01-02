@@ -29,7 +29,7 @@ const host = spawn('node', ['bin/folderbot.mjs', 'start', '--port', String(PORT)
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 const api = async (p, body) => { const r = await fetch(base + '/api' + p, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }); return r.json().catch(() => null) }
 for (let i = 0; i < 40; i++) { try { await fetch(base + '/api/health'); break } catch { await wait(250) } }
-const lec = await api('/bots/start', { rel: L }); await api('/bots/start', { rel: R }); await api(`/bots/${lec.id}/sessions`, { name: '보는 세션' })
+const lec = await api('/bots/start', { rel: L }); await api('/bots/start', { rel: R }); await api(`/bots/${lec.id}/sessions`, { name: '보는 대화' })
 const { chromium } = await import('playwright-core')
 const br = await chromium.launch({ executablePath: PW_CHROMIUM, args: ['--no-sandbox'] })
 const until = async (f, n = 24) => { for (let i = 0; i < n; i++) { const v = await Promise.resolve(f()).catch(() => null); if (v) return v; await wait(200) } return null }
@@ -183,7 +183,7 @@ await step('폰', async () => {
   await ph.tap('.ncell.t-day'); await ph.waitForSelector('.col.today.ph .pt-now'); await wait(300); await shot(ph, '11_폰-오늘')
   const v = await ph.evaluate(() => { const R = (e) => e.getBoundingClientRect(); const vis = [...document.querySelectorAll('.today button, .today .hit, .tabbar.day button')].filter((b) => b.offsetParent && !b.closest('.td-grid')); const pill = R(document.querySelector('.pt-add')), tab = R(document.querySelector('.tabbar.day'))
     return { start: /집중/.test(document.querySelector('.today').textContent), small: vis.filter((b) => R(b).height < 43.5).map((b) => `${b.className}:${Math.round(R(b).height)}`), over: document.documentElement.scrollWidth > innerWidth, pillOk: pill.bottom <= tab.top + 0.5, tabs: [...document.querySelectorAll('.tabbar.day .tb span:last-child')].map((x) => x.textContent), hours: document.querySelectorAll('.pt-day .hrs > *').length } })
-  check('폰', { home, ...v, ok: /플래너/.test(home) && !/할 일/.test(home) && !v.start && !v.small.length && !v.over && v.pillOk && v.tabs.join() === '세션,알림,플래너,루틴' && v.hours >= 4 })
+  check('폰', { home, ...v, ok: /플래너/.test(home) && !/할 일/.test(home) && !v.start && !v.small.length && !v.over && v.pillOk && v.tabs.join() === '대화,알림,플래너,루틴' && v.hours >= 4 })
 })
 await step('폰 시트', async () => {
   await ph.locator(':is(.pl-row .b, .pt-now .t)', { hasText: '장보기' }).first().tap(); await ph.waitForSelector('.tkd.ph .cm-content'); await wait(300)

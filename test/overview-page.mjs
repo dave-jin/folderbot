@@ -48,7 +48,7 @@ export async function overviewPage({ br, check, port = 7489, shots = '' }) {
     let up = false; for (let i = 0; i < 80 && !up; i++) { try { await fetch(base + '/api/health'); up = true } catch { await wait(150) } }
     must(up, '검사 전제 깨짐 — 호스트가 안 떴다 ' + out.slice(-200))
     const bot = await api('/bots/start', { rel: REL })
-    const s1 = await api(`/bots/${bot.id}/sessions`, { name: '첫 세션' })
+    const s1 = await api(`/bots/${bot.id}/sessions`, { name: '첫 대화' })
     const page = () => api(`/bots/${bot.id}/overview/page`)
 
     await check('O1 호스트 — 한 장은 폴더에 적힌 줄만 모은다(목적 · 현재 목표 · 완료/진행 중/다음 작업 · 할 일은 마감 먼저 · 제안 수 · 기다리는 일)', async () => {
@@ -88,7 +88,7 @@ export async function overviewPage({ br, check, port = 7489, shots = '' }) {
       must(lay.compW > 200 && lay.panelL < lay.docL && lay.docR <= lay.compR - lay.compW + 1, '할 일 · 한 장 · 채팅이 나란히 서지 않는다 ' + JSON.stringify(lay))
       must(lay.sw <= lay.vw && lay.ovSw <= lay.ovCw + 1, '가로 넘침 ' + JSON.stringify(lay))
       must(JSON.stringify(o.chunks.map((c) => c.t)) === JSON.stringify(['어디까지 왔나', '내가 나설 곳', '최근 만든 것', '이어진 곳']), '덩이 넷 ' + JSON.stringify(o.chunks))
-      must(JSON.stringify(o.chunks.map((c) => c.src)) === JSON.stringify(['state.md', '세션 · todo.md', '지난 7일 · 이 폴더의 봇이 쓴 파일', '연결 지도']) && o.chunks.every((c) => c.ask === '이 부분 묻기' && !c.sel), '출처 · [이 부분 묻기] ' + JSON.stringify(o.chunks))
+      must(JSON.stringify(o.chunks.map((c) => c.src)) === JSON.stringify(['state.md', '대화 · todo.md', '지난 7일 · 이 폴더의 봇이 쓴 파일', '연결 지도']) && o.chunks.every((c) => c.ask === '이 부분 묻기' && !c.sel), '출처 · [이 부분 묻기] ' + JSON.stringify(o.chunks))
       must(/state\.md \d+\/\d+ \d\d:\d\d · todo\.md \d+\/\d+ \d\d:\d\d 에서 옮김/.test(o.made) && !/전 것이에요/.test(o.made), '출처 줄 ' + JSON.stringify(o.made))
       must(o.title.length > 0 && JSON.stringify(o.goals) === JSON.stringify([PURPOSE, GOAL]), '제목 · 목적 · 현재 목표 ' + JSON.stringify({ t: o.title, g: o.goals }))
       must(lay.cols >= 1, '덩이 칸 ' + JSON.stringify(lay))
@@ -121,7 +121,7 @@ export async function overviewPage({ br, check, port = 7489, shots = '' }) {
       await pg.click('.composer .cin'); await pg.keyboard.type('이 가운데 무엇부터 할까?'); await pg.keyboard.press('Enter')
       await until(async () => (await api(`/sessions/${s1.id}/chat`)).items.some((x) => x.kind === 'user' && /이 가운데 무엇부터 할까\?/.test(x.text)), '보낸 말이 호스트에 없다')
       const sent = (await api(`/sessions/${s1.id}/chat`)).items.filter((x) => x.kind === 'user').pop().text
-      must(sent.startsWith('이 가운데 무엇부터 할까?\n\n> **폴더 개요 · 내가 나설 곳** (세션 · todo.md)\n> - 할 일 — 대관처에 인원 확정 알리기 (마감 2026-11-15)\n> - 할 일 — 실습 자료 안 고르기\n> - 기다리는 일 — 수강료 입금 확인'), '보낸 글 ' + JSON.stringify(sent))
+      must(sent.startsWith('이 가운데 무엇부터 할까?\n\n> **폴더 개요 · 내가 나설 곳** (대화 · todo.md)\n> - 할 일 — 대관처에 인원 확정 알리기 (마감 2026-11-15)\n> - 할 일 — 실습 자료 안 고르기\n> - 기다리는 일 — 수강료 입금 확인'), '보낸 글 ' + JSON.stringify(sent))
       await until(async () => !(await pg.$('.composer .oref')) && !(await pg.$('.docwrap .ovc.sel')), '보낸 뒤에도 덩이가 붙어 있다')
       await until(async () => (await api(`/sessions/${s1.id}/chat`)).info.state !== 'running', '턴이 안 끝난다', 10000)
       // 내 말은 물음과 인용으로 보인다(인용이 날 글자로 쏟아지지 않는다)
@@ -142,18 +142,18 @@ export async function overviewPage({ br, check, port = 7489, shots = '' }) {
       await until(async () => { const o = await ovp(); return o.now[0] === '슬라이드 4부 채우기 — 실습 자료 A안으로 확정' && !o.re && o.ver !== before.ver }, '다시 읽기를 눌러도 새 줄이 안 선다')
     })
 
-    await check('O6 내 답을 기다리는 세션이 «내가 나설 곳» 맨 위에 서고, 누르면 그 세션으로 간다 · 봇이 만든 파일이 «최근 만든 것» 에', async () => {
-      const s2 = await api(`/bots/${bot.id}/sessions`, { name: '승인 세션' })
+    await check('O6 내 답을 기다리는 대화가 «내가 나설 곳» 맨 위에 서고, 누르면 그 대화로 간다 · 봇이 만든 파일이 «최근 만든 것» 에', async () => {
+      const s2 = await api(`/bots/${bot.id}/sessions`, { name: '승인 대화' })
       await api(`/sessions/${s2.id}/send`, { text: '승인이 필요한 일 해 줘' })
       await until(async () => (await api(`/sessions/${s2.id}/chat`)).info.state === 'awaiting_input', '승인 대기가 안 된다')
       await until(async () => (await ovp()).re, '답 대기가 생겼는데 «다시 읽기» 가 안 선다', 12000)
       await pg.click('.docwrap .ovp .ovp-re')
       await until(async () => (await ovp()).ask.length === 1, '답 대기 줄이 안 선다')
       const o = await ovp()
-      must(o.ask[0] === '내 답 기다림 — «승인 세션» 세션' && await pg.evaluate(() => document.querySelector('.docwrap .ovc[data-chunk="mine"] .ovr')?.classList.contains('mi-ask')), '답 대기 줄이 맨 위가 아니다 ' + JSON.stringify(o.ask))
+      must(o.ask[0] === '내 답 기다림 — «승인 대화» 대화' && await pg.evaluate(() => document.querySelector('.docwrap .ovc[data-chunk="mine"] .ovr')?.classList.contains('mi-ask')), '답 대기 줄이 맨 위가 아니다 ' + JSON.stringify(o.ask))
       await pg.click('.docwrap .ovp .ovr.mi-ask')
       await pg.waitForFunction((sid) => location.hash.includes(sid), s2.id, { timeout: 4000 })
-      must(await pg.$('.docwrap .ovp'), '세션을 옮기자 한 장이 닫혔다')
+      must(await pg.$('.docwrap .ovp'), '대화를 옮기자 한 장이 닫혔다')
       const chat = await api(`/sessions/${s2.id}/chat`)
       await api(`/sessions/${s2.id}/permission`, { requestId: chat.info.pending[0].requestId, allow: true })
       await until(async () => (await page()).recent.some((x) => x.rel === 'stub-output.md'), '호스트 «최근 만든 것» 에 없다 ' + JSON.stringify((await page()).recent), 8000)
@@ -235,12 +235,12 @@ export async function overviewPage({ br, check, port = 7489, shots = '' }) {
       } finally { await cp.close() }
     })
 
-    await check('O9 오케스트레이터에는 «한 장» 이 없다', async () => {
+    await check('O9 관리자에는 «한 장» 이 없다', async () => {
       const og = await br.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 })
       try {
         await og.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
         await og.goto(`${base}/#bot=orch&full=1`); await og.waitForSelector('.panel', { timeout: 10000 }); await wait(500)
-        must(!(await og.$('.panel .ovw')) && !(await og.$('.opage')), '오케스트레이터 패널에 개요 칸이나 «한 장» 이 있다')
+        must(!(await og.$('.panel .ovw')) && !(await og.$('.opage')), '관리자 패널에 개요 칸이나 «한 장» 이 있다')
       } finally { await og.close() }
     })
 

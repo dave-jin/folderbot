@@ -27,7 +27,7 @@ const host = spawn('node', ['bin/folderbot.mjs', 'start', '--port', String(PORT)
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 const api = async (p, body) => { const r = await fetch(base + '/api' + p, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }); return r.json().catch(() => null) }
 for (let i = 0; i < 40; i++) { try { await fetch(base + '/api/health'); break } catch { await wait(250) } }
-const bot = await api('/bots/start', { rel: F }); await api(`/bots/${bot.id}/sessions`, { name: '보는 세션' })
+const bot = await api('/bots/start', { rel: F }); await api(`/bots/${bot.id}/sessions`, { name: '보는 대화' })
 const { chromium } = await import('playwright-core'), br = await chromium.launch({ executablePath: PW_CHROMIUM, args: ['--no-sandbox'] })
 const until = async (f, n = 24) => { for (let i = 0; i < n; i++) { const v = await Promise.resolve(f()).catch(() => null); if (v) return v; await wait(200) } return null }
 let ok = true; const check = (k, v) => { if (!v.ok) ok = false; console.log(`${v.ok ? 'OK  ' : 'FAIL'} ${k} ${JSON.stringify(v)}`) }

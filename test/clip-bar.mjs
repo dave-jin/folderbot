@@ -22,7 +22,7 @@ const until = async (f, n = 100) => { for (let i = 0; i < n; i++) { const v = aw
 if (!(await until(async () => (await fetch(base + '/api/health')).ok))) throw new Error('호스트가 안 떴다')
 const post = async (p, b) => (await fetch(base + '/api' + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) })).json()
 const bot = await post('/bots/start', { rel: '3. Area/제품_Rondo' })
-const ses = await post(`/bots/${bot.id}/sessions`, { name: '칩 보는 세션' })
+const ses = await post(`/bots/${bot.id}/sessions`, { name: '칩 보는 대화' })
 const br = await chromium.launch({ executablePath: PW_CHROMIUM, args: ['--no-sandbox'] })
 const bad = []
 const check = (ok, what, got) => { console.log(`${ok ? '✅' : '🔴'} ${what}${ok ? '' : ' · ' + JSON.stringify(got)}`); if (!ok) bad.push(what) }

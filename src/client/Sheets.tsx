@@ -406,7 +406,7 @@ export function FolderPicker({ onClose, onStarted, pick }: { onClose: () => void
           </button>)}
         {!rows.length ? <div className="empty">{q.trim() && !(indexing && !flat) ? '찾는 폴더가 없어요' : '읽는 중…'}</div> : q.trim() && indexing && !flat ? <div className="empty">폴더 목록을 더 읽는 중…</div> : null}
       </div>
-      <div className="modal-f" style={{ flexWrap: 'nowrap', whiteSpace: 'nowrap' }}>{pick ? null : <span style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--t2)', fontSize: 12, flex: 'none' }}><FolderBot color="#e08850" size={20} />또는 오케스트레이터에게 "X 폴더에서 시작해"</span>}<span className="crumb">{crumbs.length ? <span>{crumbs.slice(0, -1).map((c) => `${c} / `).join('')}<b>{crumbs[crumbs.length - 1]}</b></span> : <span style={{ color: 'var(--t3)' }}>폴더를 고르세요</span>}</span>{selIsSection && !err ? <span style={{ color: 'var(--t3)', fontSize: 12, flex: 'none' }}>칸이에요 — 그 안의 폴더를 고르세요</span> : null}{err ? <span className="err" style={{ color: 'var(--err)', fontSize: 12, flex: 'none' }}>{err}</span> : null}<button className="btn" onClick={onClose} style={{ flex: 'none' }}>취소</button><button className="btn primary" style={{ flex: 'none' }} disabled={busy || !sel || selIsSection} title={selIsSection ? '칸에는 봇을 만들지 않아요 — 그 안의 폴더를 고르세요' : ''} onClick={() => (pick ? (sel ? void runPick(sel) : undefined) : selBot ? onStarted(selBot) : sel ? void start(sel) : undefined)}>{pick ? pick.go : selBot ? '봇 열기' : selNode && topRole(sel!) === 'archive' ? '보관 폴더지만 시작' : '이 폴더에서 시작'}</button></div>
+      <div className="modal-f" style={{ flexWrap: 'nowrap', whiteSpace: 'nowrap' }}>{pick ? null : <span style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--t2)', fontSize: 12, flex: 'none' }}><FolderBot color="#e08850" size={20} />또는 관리자에게 "X 폴더에서 시작해"</span>}<span className="crumb">{crumbs.length ? <span>{crumbs.slice(0, -1).map((c) => `${c} / `).join('')}<b>{crumbs[crumbs.length - 1]}</b></span> : <span style={{ color: 'var(--t3)' }}>폴더를 고르세요</span>}</span>{selIsSection && !err ? <span style={{ color: 'var(--t3)', fontSize: 12, flex: 'none' }}>칸이에요 — 그 안의 폴더를 고르세요</span> : null}{err ? <span className="err" style={{ color: 'var(--err)', fontSize: 12, flex: 'none' }}>{err}</span> : null}<button className="btn" onClick={onClose} style={{ flex: 'none' }}>취소</button><button className="btn primary" style={{ flex: 'none' }} disabled={busy || !sel || selIsSection} title={selIsSection ? '칸에는 봇을 만들지 않아요 — 그 안의 폴더를 고르세요' : ''} onClick={() => (pick ? (sel ? void runPick(sel) : undefined) : selBot ? onStarted(selBot) : sel ? void start(sel) : undefined)}>{pick ? pick.go : selBot ? '봇 열기' : selNode && topRole(sel!) === 'archive' ? '보관 폴더지만 시작' : '이 폴더에서 시작'}</button></div>
     </div>
   </>
 }
@@ -418,11 +418,11 @@ export function Onboarding() {
   const go = async () => { setBusy(true); try { await api('/rules/install', { body: { preset } }); await refresh() } finally { setBusy(false) } }
   return <div className="pair"><div className="box" style={{ width: 'min(760px,100%)', alignItems: 'stretch', textAlign: 'left' }}>
     <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><FolderBot color="#e08850" size={32} /><b style={{ fontSize: 17, color: 'var(--w)' }}>폴더 규칙을 고르세요</b></div>
-    <div style={{ color: 'var(--t2)' }}>루트 <span className="mono">{s.root}</span>. 오케스트레이터가 이 규칙으로 후보를 찾고 Inbox 를 정리해요. 루트 <span className="mono">CLAUDE.md</span> 에 절로 설치되고 언제든 직접 고칠 수 있어요.</div>
+    <div style={{ color: 'var(--t2)' }}>루트 <span className="mono">{s.root}</span>. 관리자가 이 규칙으로 후보를 찾고 Inbox 를 정리해요. 루트 <span className="mono">CLAUDE.md</span> 에 절로 설치되고 언제든 직접 고칠 수 있어요.</div>
     <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
       <button className={`preset ${preset === 'para' ? 'on' : ''}`} onClick={() => setPreset('para')}><b><Icon n="folder" size={15} color={preset === 'para' ? 'var(--w)' : 'var(--t3)'} />PARA</b><small>Projects · Area · Resources · Archive. Inbox 는 정리 상자.</small></button>
       <button className={`preset ${preset === 'johnny-decimal' ? 'on' : ''}`} onClick={() => setPreset('johnny-decimal')}><b><Icon n="folder" size={15} color={preset === 'johnny-decimal' ? 'var(--w)' : 'var(--t3)'} />Johnny.Decimal</b><small>10-19 영역 · 11 카테고리. 모든 2단계 폴더가 후보.</small></button>
-      <button className={`preset ${preset === 'custom' ? 'on' : ''}`} onClick={() => setPreset('custom')}><b><Icon n="folder" size={15} color={preset === 'custom' ? 'var(--w)' : 'var(--t3)'} />내 방식대로</b><small>PARA 로 시작하고, 오케스트레이터에게 말해 규칙 절을 고쳐요.</small></button>
+      <button className={`preset ${preset === 'custom' ? 'on' : ''}`} onClick={() => setPreset('custom')}><b><Icon n="folder" size={15} color={preset === 'custom' ? 'var(--w)' : 'var(--t3)'} />내 방식대로</b><small>PARA 로 시작하고, 관리자에게 말해 규칙 절을 고쳐요.</small></button>
     </div>
     <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><span style={{ fontSize: 12, color: 'var(--t3)' }}>CLAUDE.md 가 이미 있으면 덮어쓰지 않고 절만 덧붙여요.</span><span style={{ flex: 1 }} /><button className="btn primary" disabled={busy} onClick={go}>규칙 설치하고 스캔</button></div>
   </div></div>
@@ -528,7 +528,7 @@ export function RoutineSheet({ bot, onClose, draft, pick }: { bot: Bot; onClose:
     try {
       await put()
       const r = await api<{ ran: string; warn?: string | null }>(`/bots/${bot.id}/routines/run`, { method: 'POST', body: { name } })
-      await refresh(); setRan(r.warn ? `${name} 을 돌렸어요 — ${r.warn}` : `${name} 을 지금 한 번 돌렸어요 · 세션에서 결과를 보세요`)
+      await refresh(); setRan(r.warn ? `${name} 을 돌렸어요 — ${r.warn}` : `${name} 을 지금 한 번 돌렸어요 · 대화에서 결과를 보세요`)
     } catch (e) { setRan(errText('못 돌렸어요', e)) } finally { setBusy(false) }
   }
 
@@ -591,7 +591,7 @@ export function RoutineSheet({ bot, onClose, draft, pick }: { bot: Bot; onClose:
             <div className="field"><label>승인 수준 · 사람이 없을 때</label><div className="apgrid">{([['always', '묻지 않고 바로 해요', '기본값 · 사람이 없어도 끝까지 돌아요 (모든 확인을 건너뛰어요)'], ['auto', '자동 — Claude 가 판단', '권한을 Claude 가 판단 · 물어 오면 정한 시간 뒤 거절'], ['folder', '이 폴더 안에서만 써요', 'todo.md·노트 갱신까지 스스로'], ['readonly', '계획만 세워요', '파일을 쓰지 않아요']] as const).map(([v, t, sub]) => <button key={v} data-approve={v} className={`preset ${(cur.approve ?? 'always') === v ? 'on' : ''}`} onClick={() => upd({ approve: v })}><b>{t}</b><small>{sub}</small></button>)}</div></div>
             {cur.lastError ? <div className="rterr" style={{ border: '1px solid var(--err)', borderRadius: 8, padding: '8px 10px' }}><b>이 루틴은 지금 안 걸려 있어요</b><br />{cur.lastError}</div> : null}
             {ran ? <div className="rtnext" style={{ border: '1px solid var(--line2)', borderRadius: 8, padding: '8px 10px' }}>{ran}</div> : null}
-            <small className="rtnote">루틴 세션은 봇당 동시 상한(4)에 포함돼요</small>
+            <small className="rtnote">루틴 대화는 봇당 동시 상한(4)에 포함돼요</small>
             {del('body')}
           </> : <div className="empty">루틴이 없어요. «새 루틴» 으로 추가하세요.</div>}
         </div>
@@ -696,7 +696,7 @@ function DiffSheet({ req, onClose }: { req: DiffReq; onClose: () => void }) {
   if (err) body = <p className="dnote">{err}</p>
   else if (!d) body = <p className="dnote">읽는 중…</p>
   else if (d.after === undefined) body = <p className="dnote">글 파일이 아니라 줄로 비교할 수 없어요.</p>
-  else if (!d.known) body = <><p className="dnote">이 세션이 손대기 전의 내용을 갖고 있지 않아요 — 메인을 다시 켰거나 너무 오래된 턴이에요. 지금 내용만 보여 드려요.</p><pre className="dnow">{d.after ?? '(파일이 없어요)'}</pre></>
+  else if (!d.known) body = <><p className="dnote">이 대화가 손대기 전의 내용을 갖고 있지 않아요 — 메인을 다시 켰거나 너무 오래된 턴이에요. 지금 내용만 보여 드려요.</p><pre className="dnow">{d.after ?? '(파일이 없어요)'}</pre></>
   else if (d.after === null) body = <p className="dnote">지금은 파일이 없어요{d.before ? ` — 전에는 ${d.before.split('\n').length}줄이 있었어요.` : '.'}</p>
   else if (stat && !stat.add && !stat.del) body = <p className="dnote">바뀐 줄이 없어요 — 같은 내용을 다시 썼어요.</p>
   else body = <div className="dlines">{rows!.map((r, i) => r.t === '~'
@@ -720,15 +720,15 @@ function DiffSheet({ req, onClose }: { req: DiffReq; onClose: () => void }) {
  */
 export async function deleteSession(x: { id: string; name: string; state: string }, say: Say, after?: () => void | Promise<void>, restored?: () => void | Promise<void>): Promise<boolean> {
   if (x.state === 'running' || x.state === 'awaiting_input') {
-    if (!(await askConfirm({ title: `«${x.name}» 세션을 지울까요?`, body: '지금 돌고 있는 턴이 중단돼요. 세션은 10초 안에 되돌릴 수 있지만 끊긴 턴은 돌아오지 않아요.', ok: '지우기', danger: true }))) return false
+    if (!(await askConfirm({ title: `«${x.name}» 대화를 지울까요?`, body: '지금 돌고 있는 턴이 중단돼요. 대화는 10초 안에 되돌릴 수 있지만 끊긴 턴은 돌아오지 않아요.', ok: '지우기', danger: true }))) return false
   }
   await api(`/sessions/${x.id}`, { method: 'DELETE' })
   await after?.()
-  say(`«${x.name}» 세션을 지웠어요`, { label: '되돌리기 (10초)', ms: 10000, run: async () => {
+  say(`«${x.name}» 대화를 지웠어요`, { label: '되돌리기 (10초)', ms: 10000, run: async () => {
     try {
       const r = await api<{ restored: string[] }>('/sessions/restore', { body: { ids: [x.id] } })
-      if (r.restored.length) { await restored?.(); say(`«${x.name}» 세션을 되살렸어요`) } else say('되살리지 못했어요')
-    } catch (e) { say(errText('세션을 못 되살렸어요', e)) }
+      if (r.restored.length) { await restored?.(); say(`«${x.name}» 대화를 되살렸어요`) } else say('되살리지 못했어요')
+    } catch (e) { say(errText('대화를 못 되살렸어요', e)) }
   } })
   return true
 }

@@ -80,7 +80,7 @@ export async function eaTasks({ base, root, claudeCfg, botId, botAbs, br, check,
     const none = await raw(`/sessions/${S.sid}/tasks/nope12345/stop`, {}); must(none.status === 404, '모르는 작업 ' + JSON.stringify(none))
     for (const bad of ['..%2F..%2Fx', 'a.b', 'a%20b', '%2e%2e%2fetc']) { const r = await raw(`/sessions/${S.sid}/tasks/${bad}/stop`, {}); must(r.status === 400, `이상한 id «${bad}» 를 받았다 ` + JSON.stringify(r)) }
   })
-  await check('A5 워커가 내려가면 «도는 중» 이 남지 않는다 — 세션을 재우면 줄이 닫히고 멈추기는 409', async () => {
+  await check('A5 워커가 내려가면 «도는 중» 이 남지 않는다 — 대화를 재우면 줄이 닫히고 멈추기는 409', async () => {
     const H = await three('맡긴일 뒤에서 돌려 줘', 'EA 재우기')
     await until(async () => (await chatOf(H.sid)).info.state !== 'running', '턴 끝')
     await api(`/sessions/${H.sid}/hibernate`, {})
@@ -107,12 +107,12 @@ export async function eaTasks({ base, root, claudeCfg, botId, botAbs, br, check,
     const t = await until(async () => (await tasksOf(sid)).find((x) => x.taskId), '백그라운드 작업')
     const m = await raw(`/sessions/${sid}/tasks/${t.taskId}/transcript`); must(m.status === 200 && m.j.state === 'missing' && m.j.texts.length === 0, '없는 기록 ' + JSON.stringify(m))
   })
-  await check('A8 쓴 글 API 는 경로를 안 받는다 — 이상한 id 400 · 이 세션이 모르는 id 404 · 밖을 가리키는 심링크는 «없어요»', async () => {
+  await check('A8 쓴 글 API 는 경로를 안 받는다 — 이상한 id 400 · 이 대화가 모르는 id 404 · 밖을 가리키는 심링크는 «없어요»', async () => {
     // ⚠ 글자 그대로의 `..` 는 fetch 가 주소를 먼저 접어 이 길에 닿지도 않는다 — 인코딩한 꼴로 잰다
     for (const bad of ['..%2F..%2Fx', '..%2F..%2F..%2Fetc%2Fpasswd', 'a.jsonl', '%2Ftmp%2Fx', 'a%00b']) { const r = await raw(`/sessions/${L.sid}/tasks/${bad}/transcript`); must(r.status === 400, `이상한 id «${bad}» 를 받았다 ` + JSON.stringify(r).slice(0, 160)) }
     const unk = await raw(`/sessions/${L.sid}/tasks/zzzunknown1/transcript`); must(unk.status === 404, '모르는 작업 ' + JSON.stringify(unk))
     // 다른 세션의 작업 id 로는 못 읽는다
-    const other = await raw(`/sessions/${S.sid}/tasks/${L.it.taskId}/transcript`); must(other.status === 404, '남의 세션 작업을 읽었다 ' + JSON.stringify(other).slice(0, 160))
+    const other = await raw(`/sessions/${S.sid}/tasks/${L.it.taskId}/transcript`); must(other.status === 404, '남의 대화 작업을 읽었다 ' + JSON.stringify(other).slice(0, 160))
     // 심링크 — 기록 자리에 projects/ 밖의 파일을 가리키는 링크를 두어도 따라가지 않는다
     const cli = (await chatOf(S.sid)).info.cliSessionId
     const proj = join(claudeCfg, 'projects'); const slug = readdirSync(proj).find((d) => existsSync(join(proj, d, `${cli}.jsonl`))); must(slug, '스텁 기록 폴더를 못 찾았다')

@@ -24,7 +24,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 const api = async (p, body) => { const r = await fetch(base + '/api' + p, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }); return r.json() }
 for (let i = 0; i < 40; i++) { try { await fetch(base + '/api/health'); break } catch { await wait(250) } }
 const bot = await api('/bots/start', { rel: '3. Area/제품_Rondo' })
-const a = await api(`/bots/${bot.id}/sessions`, { name: '보는 세션' })
+const a = await api(`/bots/${bot.id}/sessions`, { name: '보는 대화' })
 const b = await api(`/bots/${bot.id}/sessions`, { name: '끝난 일' })
 const { chromium } = await import('playwright-core')
 const br = await chromium.launch({ executablePath: PW_CHROMIUM, args: ['--no-sandbox'] })

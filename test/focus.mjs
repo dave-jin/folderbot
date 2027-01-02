@@ -28,7 +28,7 @@ const raw = async (p, body) => { const r = await fetch(base + '/api' + p, { meth
 const api = async (p, body) => (await raw(p, body)).j
 for (let i = 0; i < 40; i++) { try { await fetch(base + '/api/health'); break } catch { await wait(250) } }
 const bot = await api('/bots/start', { rel: '3. Area/제품_Rondo' })
-const a = await api(`/bots/${bot.id}/sessions`, { name: '보는 세션' })
+const a = await api(`/bots/${bot.id}/sessions`, { name: '보는 대화' })
 const news = await api('/bots/start', { rel: '3. Area/사업_뉴스레터' }); await api(`/bots/${news.id}/sessions`, { name: '다음 호' })
 const { chromium } = await import('playwright-core')
 const br = await chromium.launch({ executablePath: PW_CHROMIUM, args: ['--no-sandbox'] })
