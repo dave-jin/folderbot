@@ -26,7 +26,7 @@ export function AlarmCard({ n, phone, go, onClose, onPlan, say }: { phone: boole
     const day = dayWord(r.start, now), live = now < r.end
     sub = [`${day ? `${day} ` : ''}${r.allDay ? '종일' : spoken(r.start, r.end)}`, r.place, r.join ? '화상 회의 있음' : ''].filter(Boolean).join(' · ')
     const plan = () => { onClose(); onPlan(!!day) }, join = live && r.join
-    acts = [join ? <a key="join" className="btn primary" href={r.join} target="_blank" rel="noreferrer" onClick={onClose}>회의 들어가기</a> : null, live ? b('10분 뒤 다시', () => void act('later', '10분 뒤에 다시 알려 드려요')) : null, b('플래너에서 보기', plan, !join)]
+    acts = [join ? <a key="join" className="btn primary" href={r.join} target="_blank" rel="noreferrer" onClick={onClose}>회의 들어가기</a> : null, live ? b('10분 뒤 다시', () => void act('later', '10분 뒤에 다시 알려 드려요')) : null, b('오늘에서 보기', plan, !join)]
     if (!join) acts.reverse()
   } else if (r.k === 'task') {
     const [y, m, d] = r.day.split('-').map(Number), at = new Date(y, m - 1, d, 0, r.at).getTime(), same = r.day === today
@@ -38,7 +38,7 @@ export function AlarmCard({ n, phone, go, onClose, onPlan, say }: { phone: boole
     acts = [b(same ? '오늘 했어요' : '이날 했어요', () => void act('done', '적었어요'), true), same ? b('10분 뒤 다시', () => void act('later', '10분 뒤에 다시 알려 드려요')) : null, same && free ? b('집중 시작', start) : null]
   } else {
     sub = '시간을 아직 안 잡은 할 일이에요'
-    acts = [b('플래너에서 시간 잡기', () => { onClose(); onPlan() }, true), r.day === today && now - n.t < 12 * HOUR ? b('한 시간 뒤 다시', () => void act('later', '한 시간 뒤에 다시 알려 드려요')) : null]
+    acts = [b('오늘에서 시간 잡기', () => { onClose(); onPlan() }, true), r.day === today && now - n.t < 12 * HOUR ? b('한 시간 뒤 다시', () => void act('later', '한 시간 뒤에 다시 알려 드려요')) : null]
   }
   return <Modal size="s" cls="alcard" title={n.title} onClose={onClose}>
     <p className="al-sub">{sub}</p>{r.k === 'day' ? <p className="al-list">{n.body}</p> : null}

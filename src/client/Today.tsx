@@ -111,7 +111,7 @@ export function NowCard({ a, go, onPlan, onOpen }: { a: Acts; go: Go; onPlan: ()
     {mine.length ? <div className="t">오늘 할 일을 다 했어요</div> : <><div className="t">오늘 할 일을 아직 안 골랐어요</div><div className="m">모든 할 일에서 오늘 할 것만 골라 옮겨 두면 여기에는 그것만 보여요.</div></>}
     {a.d.near.length ? <div className="nr"><div className="lab">마감이 가까운 일</div>
       {a.d.near.map((x) => <div key={`${x.botId}:${x.line}`} className="td-near"><span className="el">{x.title}</span><span className="f el">{x.folder}</span><Due due={x.due} /><button className="btn sm" onClick={() => void a.c.act({ act: 'plan', ...lineOf(x), day: a.d.day, at: null })}>오늘로</button></div>)}</div> : null}
-    <div className="a"><button className={`btn ${mine.length ? '' : 'primary'}`} onClick={onPlan}>계획에서 고르기</button></div>
+    <div className="a"><button className={`btn ${mine.length ? '' : 'primary'}`} onClick={onPlan}>모든 일에서 고르기</button></div>
   </div>
   return <div className="td-now" data-now="idle">
     <div className="lab">지금 할 일</div>

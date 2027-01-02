@@ -378,6 +378,7 @@ console.log('\n🍎 맥 QA 통과')
     await app.evaluate(({ BrowserWindow }, [u, c]) => { const w = BrowserWindow.getAllWindows().find((x) => !x.isAlwaysOnTop()); return w.webContents.executeJavaScript(`window.folderbotDesktop.macs.add(${JSON.stringify(u)}, ${JSON.stringify(c)})`).catch(() => null) }, [urlB, code])
     try { await page.waitForURL((u) => String(u).startsWith(urlB), { timeout: 20000 }) } catch { await fail('⑯ 맥을 추가했는데 창이 B 로 안 갔다 · ' + page.url()) }
     await page.waitForSelector('.app', { timeout: 20000 }).catch(() => fail('⑯ B 화면(.app)이 안 떴다'))
+    await page.click('[data-nav="admin"]').catch(() => {})   // OT · 맥 바꾸기는 «관리자» 아래 줄에 있다
     await page.waitForSelector('button.mac-sw', { timeout: 10000 }).catch(() => fail('⑯ B 화면에 전환기 단추가 없다'))
     { const w = await mainWin(); if (w?.title !== 'Folder Bot — 집 미니') await fail('⑯ 창 제목이 «Folder Bot — 집 미니» 가 아니다 · ' + JSON.stringify(w)) }
     const st = readSet(); const B = st.macs.find((m) => m.url === urlB)

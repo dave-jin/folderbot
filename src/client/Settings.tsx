@@ -658,7 +658,7 @@ function TodoPane() {
   const acts: SwipeAct[] = ['edit', 'done', 'menu', 'delete', 'delegate', 'expand', 'none'], pacts: SwipeAct[] = ['today', 'day', 'done', 'someday', 'delegate', 'delete', 'none']
   return <>
     <p className="lead">폰에서 할 일을 쓸어서 처리해요. 데스크톱은 마우스를 올리면 나오는 도구를 써요.</p>
-    <Group t="플래너" />
+    <Group t="오늘" />
     {([['오른쪽으로 쓸기', 'rightShort', 'rightLong'], ['왼쪽으로 쓸기', 'leftShort', 'leftLong']] as const).map(([l, a, b]) => <Row key={a} t={l} d="오늘과 계획의 할 일 줄">
       <span className="seg wrap" data-plan-sw={a}>{pacts.map((k) => <button key={k} className={plan[a] === k ? 'on' : ''} onClick={() => savePlan({ ...plan, [a]: k, [b]: k })}><Icon n={ACT_ICON[k] as 'edit'} size={11} />{ACT_LABEL[k]}</button>)}</span>
     </Row>)}
@@ -692,7 +692,7 @@ function NotifyPane() {
         <div className="a"><button className="btn primary" onClick={() => save({ google: 'off' })}>껐어요</button><button className="btn" aria-expanded={how} onClick={() => setHow(!how)}>{how ? '접기' : '끄는 방법'}</button><button className="btn ghost" onClick={() => save({ google: 'both' })}>둘 다 받을게요</button></div>
         {how ? <dl><dt>아이폰</dt><dd>설정 → 알림 → Google Calendar → 알림 허용 끄기</dd><dt>맥의 웹 브라우저</dt><dd>구글 캘린더 설정 → 알림 설정 → 알림을 «사용 안함»으로</dd><dt>다른 캘린더 앱</dt><dd>Akiflow처럼 같은 일정을 알리는 앱도 그 앱 설정에서 꺼 주세요</dd></dl> : null}</div>}
     <Group t="무엇을 어디로 받을까요" right={<><span className="nk-h">맥</span><span className="nk-h">폰</span></>} />
-    <Row t="일정" cls="nk" d={s.calOn ? '일정에 정해 둔 시각에 울려요. 따로 안 정했으면 구글 캘린더의 기본 시각이에요' : '플래너에서 구글 캘린더를 이으면 울려요'}>{two('event', '일정')}</Row>
+    <Row t="일정" cls="nk" d={s.calOn ? '일정에 정해 둔 시각에 울려요. 따로 안 정했으면 구글 캘린더의 기본 시각이에요' : '«오늘» 에서 구글 캘린더를 이으면 울려요'}>{two('event', '일정')}</Row>
     <Row t="시간을 잡은 할 일" cls="nk" d="잡아 둔 시각이 되면 울려요">{two('task', '시간을 잡은 할 일')}</Row>
     <Row t="오늘 할 일 모음" cls="nk" d="종일 일정과 시간을 안 잡은 오늘 할 일을 아침에 한 번 모아서">{two('day', '오늘 할 일 모음')}</Row>
     <Row t="내 답 기다림" cls="nk" d="봇이 물어보고 멈춰 있을 때">{two('awaiting', '내 답 기다림')}</Row>
@@ -703,7 +703,7 @@ function NotifyPane() {
     <Row t="포커스 모드" cls="nk" d={<>집중과 쉬기가 끝났을 때 · <button className="nk-lk" onClick={openFocusSet}>시간과 소리 정하기</button></>}>{two('focus', '포커스 모드')}</Row>
     <Row t="습관" cls="nk" d="습관마다 정한 시각에">{two('habit', '습관')}</Row>
     <Group t="일정과 할 일은 언제 울릴까요" />
-    <Row t="일정" cls="nkw" d="플래너에 보이는 캘린더만 울려요. 일정마다 상세 창의 종 모양 줄에서 바꿀 수 있어요" at="main">
+    <Row t="일정" cls="nkw" d="«오늘» 에 보이는 캘린더만 울려요. 일정마다 상세 창의 종 모양 줄에서 바꿀 수 있어요" at="main">
       <select className="ssel" aria-label="일정 · 언제" value={String(p.event)} onChange={(e) => save({ event: e.target.value === 'cal' ? 'cal' : Number(e.target.value) as 5 | 10 | 30 })}><option value="cal">구글 일정에 정한 대로</option>{[5, 10, 30].map((n) => <option key={n} value={n}>모두 {n}분 전</option>)}</select>
     </Row>
     <Row t="시간을 잡은 할 일" cls="nkw" at="main"><select className="ssel" aria-label="시간을 잡은 할 일 · 언제" value={p.task} onChange={(e) => save({ task: Number(e.target.value) as 0 | 5 | 10 })}><option value={0}>시작할 때</option>{[5, 10].map((n) => <option key={n} value={n}>{n}분 전</option>)}</select></Row>

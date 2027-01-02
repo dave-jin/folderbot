@@ -37,11 +37,12 @@ function useMacs(): MacView[] | null {
  * 다른 맥의 답 대기 합 — 왼쪽 아래 맥 줄 **아래 한 줄**. 🔴 같은 줄에 두면 «메인»·Inbox·판 칩과 다투다 맥 이름이 0 으로 줄었다(11/19 실측).
  * 맥이 1대거나 다른 맥에 답 대기가 없으면 아무것도 안 그린다(지금 화면 그대로).
  */
-export function MacOthers() {
+export function MacOthers({ at }: { /** 왼쪽 «관리자» 줄 안 — 맥 줄이 관리자로 들어가 있어 열지 않아도 보이게 한다 (OT · 2027-01-02) */ at?: 'row' | 'strip' } = {}) {
   const macs = useMacs()
   if (!macs || macs.length < 2) return null
   const n = macs.filter((m) => !m.active).reduce((a, m) => a + m.waiting, 0)
-  return n ? <div className="r2 mac-others">· 다른 맥 {n}</div> : null
+  if (!n) return null
+  return at ? <span className="bd ans" title={`다른 맥에서 답을 기다리는 대화 ${n}`}>{at === 'row' ? `다른 맥 ${n}` : n}</span> : <div className="r2 mac-others">· 다른 맥 {n}</div>
 }
 
 export function MacSwitcher({ hostName, online }: { hostName: string; online: boolean }) {
