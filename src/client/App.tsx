@@ -112,7 +112,7 @@ import { GLOBE, faviconNow, onFavicon } from './favicons'
 import { hoverRef } from './previews'
 import { copySay } from './clip'
 import { SubDetail, TaskPop, TaskSheet, stopOneTask, subItemIds, useTasks } from './Tasks'
-import { DeskNewTopic, PhoneNewBtn, SessionRows, SessionSheet, SessionStrip, useSessionOps } from './SessionStrip'
+import { DeskNewTopic, PhoneNewBtn, SessionRows, SessionSheet, useSessionOps } from './SessionStrip'
 import { CompactLine, GoCtx, PrevTopicLine, ReturnChip, TaskCard, setRet, useRetShown } from './OneThread'
 import { isBotSend, isCompactLine, laterSends, prevTopic } from '../core/oneThread'
 import { resultPreview } from '../core/bgTasks'
@@ -1452,7 +1452,7 @@ function Main() {
   // ── OT · 할 일 머리와 문서 칸 ──
   const headOn = !!work && !present && !peerId && place !== 'admin' && !dayOn
   const onDoc = view === 'doc', focusIdle0 = s.focus?.phase !== 'focus'
-  const headEl = headOn && work ? <TaskHead w={work} cur={curSess} x={actCtx} acts={acts} phone={phone} open={(x) => openAt({ bot: x.botId, s: x.id })} fresh={freshTalk}
+  const headEl = headOn && work ? <TaskHead w={work} cur={curSess} x={actCtx} acts={acts} phone={phone} sync={<SyncDot />} open={(x) => openAt({ bot: x.botId, s: x.id })} fresh={freshTalk}
     back={phone || mid ? { name: backName, run: backUp } : listPlace && !listCol ? { name: backName, run: backUp } : undefined}
     doc={phone || !(hasTask || docs.tabs.length || !looseOn) ? undefined : { on: narrow ? onDoc : docOn, toggle: toggleDoc }}
     pane={hasTask && docs.tabs.length && (phone || (narrow ? onDoc : docOn)) ? { v: paneKind ?? 'task', set: (v) => { setDocMode(v); if (v === 'file') setDocOpen((d) => ({ ...d, [bot.id]: true })); else setTaskDoc(true) } } : undefined}
@@ -1487,7 +1487,7 @@ function Main() {
   const sideEl = peerId ? <BridgeSide peerId={peerId} go={go} phone={phone} onBack={() => setView('chat')} onCollapse={closeRp} />
     : !narrow && listCol ? plannerEl('list')
     : bot.orchestrator ? (adSub ? panelOf({ only: adSub, up: () => setAdSub(''), upName: '관리자' })
-      : <Admin bot={orchBot ?? bot} sessions={looseOn ? [] : sessions} sessionId={place === 'admin' ? sessionId : undefined} phone={phone} say={say} go={(b, sid) => go(b, sid)} onTalk={() => { setView('chat'); setFocusReq(Date.now()) }} onPeer={openPeer} openCtx={openCtx} setModal={setModal} sub={setAdSub} onPresent={() => { setView('chat'); togglePresent() }} back={phone ? { name: '오늘', run: openToday } : undefined} collapse={phone ? undefined : closeRp} usage={phone ? <PhoneUsage /> : undefined} foot={adminFoot} />)
+      : <Admin bot={orchBot ?? bot} sessions={looseOn ? [] : sessions} sessionId={place === 'admin' ? sessionId : undefined} phone={phone} say={say} go={(b, sid) => go(b, sid)} onTalk={() => { setView('chat'); if (!phone) setFocusReq(Date.now()) /* 폰은 자판이 바로 오르면 머리(‹)가 접혀 돌아갈 길이 안 보인다 */ }} onPeer={openPeer} openCtx={openCtx} setModal={setModal} sub={setAdSub} onPresent={() => { setView('chat'); togglePresent() }} back={phone ? { name: '오늘', run: openToday } : undefined} collapse={phone ? undefined : closeRp} usage={phone ? <PhoneUsage /> : undefined} foot={adminFoot} />)
     : panelOf({ only: panelTab, tab: { name: bot.displayName || bot.name, set: setPanelTab }, top: <StateGroups g={pg} row={(w) => <TalkRow key={w.key} w={w} bot={bot} phone={phone} on={w.key === work?.key} open={() => openWork(w)} />} />, foot: <PjTalks bot={bot} sessions={sessions} sessionId={sessionId} go={go} say={say} /> })
   const rpwrapEl = <div className="rpwrap" style={{ width: narrow ? '100%' : fit.t, flex: 'none', display: 'flex', minWidth: 0 }}>{sideEl}</div>
   const stripRightEl = <div className="strip right"><button className="ib" onClick={() => openRp()} title={`${peerId ? '대화 · 편지함' : listCol ? '목록' : place === 'admin' ? '관리자' : '프로젝트'} 펼치기 (⌘⇧B)`}><Icon n="panelr" size={14} /></button>
@@ -1796,7 +1796,7 @@ function PhoneUsage() {
 /** OT · 프로젝트의 대화 — 할 일 탭 맨 아래. 새로 시작 · 이름 바꾸기 · 지우기는 세션 목록의 것 그대로다 */
 function PjTalks({ bot, sessions, sessionId, go, say }: { bot: Bot; sessions: SessionInfo[]; sessionId?: string; go: (b: string, sid?: string) => void; say: Say }) {
   const ops = useSessionOps(bot, sessions, sessionId, go, say)
-  return <section className="wg pj-t" data-g="p-talk"><GroupHd name="대화" n={sessions.filter((x) => sessArea(x) === 'chat').length} /><SessionRows bot={bot} ops={ops} rows={ops.chat} lifts={ops.lifted} sessionId={sessionId} go={go} withAuto withNew /></section>
+  return <section className="wg pj-t" data-g="p-talk"><GroupHd name="대화" n={sessions.filter((x) => sessArea(x) === 'chat').length} /><SessionRows bot={bot} ops={ops} rows={ops.chat} lifts={ops.lifted} sessionId={sessionId} go={go} withAuto withNew />{ops.pickEl}</section>
 }
 
 /* ── 대화 ───────────────────────────────────────────────────────────────── */
@@ -1841,7 +1841,6 @@ const fuzzy = (q: string, s: string): number => { if (!q) return 1; const t = no
 function Chat({ backTo, bot, go, oref, onOref, sessions, cur, items, loaded, phase = 'ready', ghost, pending, prefill, onPrefilled, todoReq, onTodoReq, sendReq, onSendReq, attachReq, onAttached, focusReq, cardFocusReq, onSession, onFile, docBadge, docTabs, docOn, near = false, onDocToggle, say, refreshAll, collapsed, onUncollapse, phone, onBack, onPanel, newSession, filesTick, queue, onQueue, onReveal, onPlan, orchMenu, bare = false, head, starter, after }: { /** OT · 좁은 화면의 할 일 머리 — 대화 칸 맨 위에 선다 */ head?: ReactNode; /** OT · 머리는 위의 할 일 머리 막대(`TaskHead`)가 그린다 — 서브에이전트 안을 볼 때와 보여 주기에서만 제 머리가 선다 */ bare?: boolean; /** OT · 아직 대화가 없는 일 — 첫 말을 보내면 그때 대화가 생긴다. `key` 는 쓰다 만 글의 자리 */ starter?: Starter; /** OT · 대화 끝에 서는 것(프로젝트 제안) */ after?: ReactNode; /** 폰 오케스트레이터 — ‹ 는 보던 플래너로 */ onPlan?: () => void; /** PT · 할 일에서 건너온 대화 — 돌아갈 화면 이름. `gave` 면 방금 맡긴 것이다 */ backTo?: { name: string; gave: boolean }; orchMenu?: (present: () => void) => ReactNode; bot: Bot; oref: AskRef | null; onOref: (r: AskRef | null) => void; go: (botId: string, sid?: string) => void; sessions: SessionInfo[]; cur?: SessionInfo; items: ChatItem[]; loaded: boolean; /** CF · 대화 칸 단계(`core/loadPhase`) */ phase?: ChatPhase; /** CF ④ · 받는 동안 흐리게 남기는 옛 대화 — 그리기만(그 대화의 봇·세션으로 그린다 · 파일 칩이 새 폴더 기준으로 풀리지 않게) */ ghost?: { sid: string; items: ChatItem[]; bot: Bot }; pending: PermissionRequest[]; prefill: string; onPrefilled: () => void; /** TP-5 · 불러올 할 일(패널 «맡기기») */ todoReq?: { botId: string; item: TodoItem; n: number } | null; onTodoReq?: () => void; sendReq: { botId: string; text: string; n: number } | null; onSendReq: () => void; attachReq: Att[]; onAttached: () => void; focusReq: number; /** EC · 이 세션의 승인·질문 카드에 초점을 두라(⌘J 로 뛰어왔다) */ cardFocusReq?: { sid: string; n: number } | null; onSession: (sid: string) => void; onFile: (rel: string, pin?: boolean) => void; docBadge: number; docTabs: string[]; docOn: boolean; /** VD · 문서와 채팅이 한 화면에 없다 */ near?: boolean; onDocToggle: () => void; say: Say; refreshAll: () => Promise<void>; collapsed: boolean; onUncollapse: () => void; phone: boolean; onBack: () => void; onPanel: () => void; newSession: () => Promise<void>; filesTick?: number; queue: string[]; onQueue: (f: (q: string[]) => string[]) => void; onReveal: (rel: string) => void }) {
   const { s, loadTodo } = useStore()
   const [text, setText] = useState(''); const [caret, setCaret] = useState(0); const [sessSheet, setSessSheet] = useState(false); const [busy, setBusy] = useState(false)
-  const strip = !phone && !bot.orchestrator && !bare
   const focusIdle = useFocusIdle()
   const [attach, setAttach] = useState<Att[]>([]); const [pop, setPop] = useState<'' | 'plus' | 'mode' | 'model' | 'effort' | 'ctx' | 'todo'>(''); const [pickOpen, setPickOpen] = useState(false); const uploading = attach.some((a) => a.uploading)   /* AP2 · 첨부 목록에서 센다 — 따로 두던 스위치는 연달아 붙이면 첫 장이 끝날 때 꺼졌다 */
   const [routineDraft, setRoutineDraft] = useState<RoutineDef | null>(null)
@@ -2687,7 +2686,7 @@ function Chat({ backTo, bot, go, oref, onOref, sessions, cur, items, loaded, pha
     if (!el) { col.style.removeProperty('--popmax'); return }
     const fit = () => {
       col.style.removeProperty('--popmax')
-      const hdr = (col.querySelector('.sstrip') ?? col.querySelector('.chat-hdr')) as HTMLElement | null
+      const hdr = col.querySelector('.chat-hdr') as HTMLElement | null
       const ceil = (hdr ? hdr.getBoundingClientRect().bottom : col.getBoundingClientRect().top) + 8
       const over = ceil - el.getBoundingClientRect().top
       if (over > 0) col.style.setProperty('--popmax', `${Math.max(160, el.offsetHeight - over)}px`)
@@ -2720,7 +2719,7 @@ function Chat({ backTo, bot, go, oref, onOref, sessions, cur, items, loaded, pha
   useEffect(() => { const f = (e: Event) => { if ((e as CustomEvent).detail === 'back' && drillSub) { e.preventDefault(); setDrill(null) } }; window.addEventListener('fb:nav', f); return () => window.removeEventListener('fb:nav', f) }, [drillSub])
   /* 🔴 접어도 대화 칸은 **지우지 않는다** — 자리만 빼고 숨긴다(`.folded`). 종전에는 훅들 앞에서 먼저 돌아가 React #300 으로 화면이 통째로 사라졌다(2026-12-27 재현).
      띠로 갈아 끼우면 훅은 살아도 칸이 다시 만들어져 치던 글의 커서 · 읽던 자리 · 크기를 재던 것들이 끊긴다 */
-  return <>{collapsed ? <div className="strip" data-chatstrip style={{ background: 'var(--bg)' }}><button className="ib" onClick={onUncollapse} title="대화 펼치기" aria-label="대화 펼치기"><Icon n="chat" size={14} /></button><div className="gap" /><FolderBot color={bot.color} size={17} mood={moodOf(state, !!cur?.hibernated)} mono />{running ? <span className="pulse" style={{ marginTop: 8 }} /> : null}</div> : null}<div aria-hidden={collapsed || undefined} className={`col chat ${collapsed ? 'folded' : ''} ${bare && !drillSub && !present ? 'bare' : ''} ${strip && !drillSub && !present ? 'has-strip' : ''} ${retShown && !bot.orchestrator && !present ? 'has-topchip' : ''}`} style={{ flex: 1 }} ref={colRef}
+  return <>{collapsed ? <div className="strip" data-chatstrip style={{ background: 'var(--bg)' }}><button className="ib" onClick={onUncollapse} title="대화 펼치기" aria-label="대화 펼치기"><Icon n="chat" size={14} /></button><div className="gap" /><FolderBot color={bot.color} size={17} mood={moodOf(state, !!cur?.hibernated)} mono />{running ? <span className="pulse" style={{ marginTop: 8 }} /> : null}</div> : null}<div aria-hidden={collapsed || undefined} className={`col chat ${collapsed ? 'folded' : ''} ${bare && !drillSub && !present ? 'bare' : ''} ${retShown && !bot.orchestrator && !present ? 'has-topchip' : ''}`} style={{ flex: 1 }} ref={colRef}
     onDragEnter={(e) => { const k = dragKind(e.dataTransfer); if (!k) return; e.preventDefault(); dragN.current++; setDrop(k); setDropN(e.dataTransfer.items?.length ?? 0) }}
     onDragOver={(e) => { const k = dragKind(e.dataTransfer); if (!k) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; aimAt(e) }}
     onDragLeave={() => { if (!dragN.current) return; dragN.current -= 1; if (!dragN.current) { setDrop(''); taRef.current?.unaim() } }}
@@ -2740,7 +2739,6 @@ function Chat({ backTo, bot, go, oref, onOref, sessions, cur, items, loaded, pha
             <div className="acts">{bot.orchestrator ? <DeskNewTopic bot={bot} sessions={sessions} sessionId={cur?.id} go={go} say={say} /> : null}{focusIdle ? <button className="btn sm" data-focus-new onClick={() => openFocusStart({ botId: bot.id })} title="포커스 모드 — 이 폴더에서 한 가지에 집중하기"><Icon n="play" size={12} />포커스</button> : null}<button className="btn sm" data-present-on onClick={() => setPresent(true)} title="보여 주기 (⌘⇧P) — 다른 폴더와 작업 흔적을 숨기고 지금 대화의 말과 답만 크게 보여요">보여 주기</button><button className={`ib ${docOn ? 'on' : ''}`} onClick={onDocToggle} title="문서 열 (⌘⇧D)"><Icon n="doc" size={14} />{!docOn && docBadge ? <span className="bd">{docBadge}</span> : null}</button></div></>}
     </div>}
     {/* ON · 오케스트레이터는 대화 하나 — 세션 줄 대신 «새 주제» 와 오른쪽 «작업» 목록(지난 주제도 거기). 폰은 «작업» 칩 */}
-    {strip && !drillSub && !present ? <SessionStrip bot={bot} sessions={sessions} sessionId={cur?.id} go={go} say={say} /> : null}
     {bare && !drillSub && !present ? head : null}
     {!bot.orchestrator && !present ? <ReturnChip botId={bot.id} go={go} /> : null}
     {sessSheet ? <SessionSheet bot={bot} sessions={sessions} sessionId={cur?.id} go={go} say={say} onClose={() => setSessSheet(false)} onPresent={drillSub ? undefined : () => { setSessSheet(false); setPresent(true) }} /> : null}

@@ -17,6 +17,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, 
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { pathToFileURL } from 'node:url'
+import { phoneTab } from './fixtures/phone.mjs'
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 const MODE_NAMES = ['자동', '수동', '고치기 자동 수락', '계획', '항상 허용']
@@ -399,8 +400,8 @@ export async function ebPerm({ base, root, data, claudeCfg, botId, botAbs, br, c
     })
     await check('U8 설정 › 대화 · 사용량 — «승인 시간 초과» 줄(데스크톱 · 폰) · 고르면 호스트에 저장된다 / 설정 › Claude 의 기본 권한 목록도 다섯', async () => {
       const pg = D.pg; await goto(pg, K.ui)
-      // 왼쪽 목록 A안(2026-11-14) — 레일의 «설정» 줄(`.nav`)은 숫자 줄의 `.t-set` 칸이 됐다
-      await pg.click('.side.left .numrow .t-set'); await pg.waitForSelector('.modal.setw', { timeout: 5000 }); await pg.click('.snav .nv:has-text("대화 · 사용량")'); await pg.waitForSelector('select[data-approval-timeout]', { timeout: 4000 })
+      // 설정은 관리자 안에 있다(OT · 2027-01-02)
+      await pg.locator('[data-nav="admin"]:visible').first().click(); await pg.click('[data-admin] [data-ad="settings"]', { timeout: 6000 }); await pg.waitForSelector('.modal.setw', { timeout: 5000 }); await pg.click('.snav .nv:has-text("대화 · 사용량")'); await pg.waitForSelector('select[data-approval-timeout]', { timeout: 4000 })
       const row = await pg.evaluate(() => { const sel = document.querySelector('select[data-approval-timeout]'); const r = sel.closest('.setr'); return { v: sel.value, opts: [...sel.options].map((o) => o.textContent), t: r?.querySelector('.tx')?.textContent ?? '', inBox: sel.getBoundingClientRect().right <= r.getBoundingClientRect().right + 1 } })
       must(row.v === '0' && JSON.stringify(row.opts) === JSON.stringify(['5분', '10분', '30분', '1시간', '끔 — 끝까지 기다림']) && /승인 시간 초과/.test(row.t) && /내가 보낸 턴은 끝까지/.test(row.t) && row.inBox, '설정 줄 ' + JSON.stringify(row))
       await shot(pg, 'u8-데스크톱-설정-승인-시간-초과')
@@ -425,11 +426,10 @@ export async function ebPerm({ base, root, data, claudeCfg, botId, botAbs, br, c
       await putRoutines([{ name: 'EB 화면 루틴', cron: '0 9 * * *', prompt: '바뀐 파일을 훑어 줘', push: false }])
       for (const [x, phone] of [[D, false], [P, true]]) {
         const pg = x.pg; await pg.goto(`${base}/#bot=${botId}&s=${K.ui}`); await pg.reload(); await pg.waitForSelector('.composer .cin', { timeout: 15000 }); await wait(400)
-        if (phone) { await pg.tap('.tabbar [data-tab="files"]'); await wait(500) }
-        // 오른쪽 패널(2026-11-14) — 루틴 줄은 패널 도구 막대의 «루틴 N» 단추가 여는 목록에 있다
-        await pg.click('.panel .ptools .tb.rt'); await pg.waitForSelector('.spop.rtpop button.kv', { timeout: 3000 }); await wait(300)
-        const kv = () => pg.evaluate(() => { const b = [...document.querySelectorAll('.spop.rtpop button.kv')].find((e) => /EB 화면 루틴/.test(e.textContent ?? '')); if (b) b.click(); return !!b })
-        must(await kv(), '도구 막대의 루틴 목록에 루틴 줄이 없다')
+        if (phone) await phoneTab(pg, botId, 'info'); else { await pg.click('.pj-v button[data-v="info"]'); await wait(400) }   // OT · 루틴 줄은 프로젝트 «정보» 탭에 있다
+        await pg.waitForSelector('[data-g="p-rt"] .kv', { timeout: 5000 }); await wait(300)
+        const kv = () => pg.evaluate(() => { const b = [...document.querySelectorAll('[data-g="p-rt"] .kv')].find((e) => /EB 화면 루틴/.test(e.textContent ?? '')); if (b) b.click(); return !!b })
+        must(await kv(), '«정보» 탭에 루틴 줄이 없다')
         await pg.waitForSelector('.modal.rted [data-approve="auto"]', { timeout: 5000 }); await wait(300)
         const b = await pg.evaluate(() => { const list = [...document.querySelectorAll('[data-approve]')].map((e) => ({ v: e.dataset.approve, on: e.classList.contains('on'), t: e.querySelector('b')?.textContent ?? '', r: Math.round(e.getBoundingClientRect().right), w: Math.round(e.getBoundingClientRect().width) })); document.querySelector('[data-approve="auto"]').scrollIntoView({ block: 'center' }); return { list, sw: document.documentElement.scrollWidth, vw: innerWidth } })
         must(JSON.stringify(b.list.map((e) => e.v)) === JSON.stringify(['always', 'auto', 'folder', 'readonly']) && b.list.find((e) => e.v === (phone ? 'auto' : 'always')).on && b.list.filter((e) => e.on).length === 1 && /자동/.test(b.list.find((e) => e.v === 'auto').t), '선택지(데스크톱은 기본 «바로», 폰은 데스크톱이 저장한 «자동») ' + JSON.stringify(b.list))

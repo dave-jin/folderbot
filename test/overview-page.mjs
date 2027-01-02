@@ -9,7 +9,7 @@
  *   O5 연 뒤 파일이 바뀌면 저절로 바뀌지 않고 «그 뒤 바뀐 것이 있어요 · 다시 읽기» 가 선다 · 누르면 새 줄
  *   O6 내 답을 기다리는 세션이 «내가 나설 곳» 맨 위에 서고, 누르면 그 세션으로 간다
  *   O7 state.md 가 없거나 낡았을 때 — 그렇게 말하고 [봇에게 정리 시키기] 가 입력칸에 말을 채운다
- *   O8 폰 — «폴더» 탭의 «한 장» → «문서» 탭에 한 줄기로 · [묻기] 32px · 줄 44px · [묻기] 는 «채팅» 탭으로 넘어가며 덩이가 붙는다
+ *   O8 폰 — 프로젝트 «정보» 탭의 «한 장» → 문서 화면에 한 줄기로 · [묻기] 32px · 줄 44px · [묻기] 는 대화로 넘어가며 덩이가 붙는다
  *   O9 오케스트레이터에는 «한 장» 이 없다
  *   O10 명령 팔레트(⌘P)의 «이 폴더 개요 한 장» 으로도 열린다 · 다시 열어도 탭은 하나
  *   O11 폴더 맨 위 index.html 이 있으면 개요 머리 [index.html] → 문서 칸 (IX)
@@ -22,6 +22,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { phoneTab } from './fixtures/phone.mjs'
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 const must = (cond, msg) => { if (!cond) throw new Error(msg) }
@@ -65,7 +66,7 @@ export async function overviewPage({ br, check, port = 7489, shots = '' }) {
 
     const pg = await br.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 })
     const perrs = []; pg.on('pageerror', (e) => perrs.push(e.message))
-    await pg.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
+    await pg.addInitScript(() => { localStorage.setItem('fb:pjtab', 'info'); localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
     await pg.goto(`${base}/#bot=${bot.id}&s=${s1.id}`)
     await pg.waitForSelector('.composer', { timeout: 10000 })
     await pg.waitForSelector('.panel .ovw .oh .opage', { timeout: 6000 })
@@ -182,14 +183,14 @@ export async function overviewPage({ br, check, port = 7489, shots = '' }) {
     })
     await pg.close()
 
-    await check('O8 폰 — «폴더» 탭의 «한 장» → «문서» 탭에 한 줄기 · [묻기] 32px · 줄 44px · [묻기] 는 «채팅» 탭으로 넘어가며 덩이가 붙는다', async () => {
+    await check('O8 폰 — 프로젝트 «정보» 탭의 «한 장» → 문서 화면에 한 줄기 · [묻기] 32px · 줄 44px · [묻기] 는 대화로 넘어가며 덩이가 붙는다', async () => {
       const ctx = await br.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true })
       const ph = await ctx.newPage(); const errs = []; ph.on('pageerror', (e) => errs.push(e.message))
       try {
         await ph.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
         await ph.goto(`${base}/#bot=${bot.id}&s=${s1.id}`)
-        await ph.waitForSelector('.tabbar', { timeout: 10000 }); await wait(500)
-        await ph.click('.tabbar [data-tab="files"]'); await ph.waitForSelector('.panel .ovw .oh .opage', { timeout: 6000 }); await wait(300)
+        await ph.waitForSelector('.composer', { timeout: 10000 }); await wait(500)
+        await phoneTab(ph, bot.id, 'info'); await ph.waitForSelector('.panel .ovw .oh .opage', { timeout: 6000 }); await wait(300)
         const btn = await ph.evaluate(() => { const r = document.querySelector('.panel .ovw .oh .opage').getBoundingClientRect(); return { h: Math.round(r.height), w: Math.round(r.width) } })
         must(btn.h >= 32 && btn.w >= 44, '폰 «한 장» 단추가 손가락에 작다 ' + JSON.stringify(btn))
         await ph.tap('.panel .ovw .oh .opage'); await ph.waitForSelector('.ovp .ovc', { timeout: 6000 }); await wait(400)
@@ -197,9 +198,9 @@ export async function overviewPage({ br, check, port = 7489, shots = '' }) {
           const p = document.querySelector('.ovp'); const cs = [...p.querySelectorAll('.ovc')].map((c) => c.getBoundingClientRect())
           const asks = [...p.querySelectorAll('.ovc-ask')].map((b) => { const r = b.getBoundingClientRect(); return { t: (b.textContent ?? '').trim(), h: Math.round(r.height), w: Math.round(r.width) } })
           const rows = [...p.querySelectorAll('.ovr')].map((r) => Math.round(r.getBoundingClientRect().height))
-          return { tab: document.querySelector('.tabbar .tb.on')?.dataset.tab, ttl: document.querySelector('.col.doc .hdr .ttl')?.textContent, lefts: new Set(cs.map((c) => Math.round(c.left))).size, n: cs.length, stacked: cs.every((c, i) => i === 0 || c.top >= cs[i - 1].bottom - 1), asks, minRow: Math.min(...rows), sw: document.documentElement.scrollWidth, vw: innerWidth, psw: p.scrollWidth, pcw: p.clientWidth, t17: getComputedStyle(p.querySelector('.ovp-t')).fontSize }
+          return { tab: document.querySelector('.app')?.dataset.view, ttl: [...document.querySelectorAll('.col.doc .hdr .ttl, .col.doc .tabs .tab.on')].map((e) => e.childNodes[0]?.textContent ?? '').join('|'), lefts: new Set(cs.map((c) => Math.round(c.left))).size, n: cs.length, stacked: cs.every((c, i) => i === 0 || c.top >= cs[i - 1].bottom - 1), asks, minRow: Math.min(...rows), sw: document.documentElement.scrollWidth, vw: innerWidth, psw: p.scrollWidth, pcw: p.clientWidth, t17: getComputedStyle(p.querySelector('.ovp-t')).fontSize }
         })
-        must(f.tab === 'doc' && f.ttl === '개요', '폰 «문서» 탭 ' + JSON.stringify({ tab: f.tab, ttl: f.ttl }))
+        must(f.tab === 'doc' && /개요/.test(f.ttl), '폰 «문서» 탭 ' + JSON.stringify({ tab: f.tab, ttl: f.ttl }))
         must(f.n === 4 && f.lefts === 1 && f.stacked, '폰은 덩이가 한 줄기여야 한다 ' + JSON.stringify(f))
         must(f.asks.length === 4 && f.asks.every((a) => a.t === '묻기' && a.h >= 32 && a.w >= 44) && f.minRow >= 44, '[묻기] · 줄의 크기 ' + JSON.stringify({ asks: f.asks, minRow: f.minRow }))
         must(f.sw <= f.vw && f.psw <= f.pcw + 1, '가로 넘침 ' + JSON.stringify(f))
@@ -239,17 +240,17 @@ export async function overviewPage({ br, check, port = 7489, shots = '' }) {
       const og = await br.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 })
       try {
         await og.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
-        await og.goto(`${base}/#bot=orch&full=1`); await og.waitForSelector('.panel', { timeout: 10000 }); await wait(500)
-        must(!(await og.$('.panel .ovw')) && !(await og.$('.opage')), '관리자 패널에 개요 칸이나 «한 장» 이 있다')
+        await og.goto(`${base}/#bot=orch&full=1`); await og.waitForSelector('[data-admin]', { timeout: 10000 }); await wait(500)
+        must(!(await og.$('.ovw')) && !(await og.$('.opage')), '관리자에 개요 칸이나 «한 장» 이 있다')
       } finally { await og.close() }
     })
 
     // IX · 12/8 Dave «index.html 은 개요에서 바로 클릭할 수 있게 해줘» — 볼트 folder-board 가 폴더 맨 위에 그리는 대시보드
-    await check('O11 폴더 맨 위 index.html — 없으면 단추 없음 · 있으면 개요 머리 «한 장» 옆 [index.html] → 문서 칸에 그 html · 폰은 32px 단추 → «문서» 탭', async () => {
+    await check('O11 폴더 맨 위 index.html — 없으면 단추 없음 · 있으면 개요 머리 «한 장» 옆 [index.html] → 문서 칸에 그 html · 폰은 32px 단추 → 문서 화면', async () => {
       must(!(await api(`/bots/${bot.id}/overview`)).board, 'index.html 이 없는데 호스트가 board 를 준다')
       const d = await br.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }); const derrs = []; d.on('pageerror', (e) => derrs.push(e.message))
       try {
-        await d.addInitScript(() => { if (window !== window.top) return; localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
+        await d.addInitScript(() => { if (window !== window.top) return; localStorage.setItem('fb:pjtab', 'info'); localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
         await d.goto(`${base}/#bot=${bot.id}&s=${s1.id}`); await d.waitForSelector('.panel .ovw .oh .opage', { timeout: 10000 }); await wait(300)
         must(!(await d.$('.panel .ovw .oh .oboard')), 'index.html 이 없는데 개요에 단추가 있다')
         writeFileSync(join(abs, 'index.html'), '<!doctype html><meta charset="utf-8"><title>대시보드</title><h1 id="b">폴더 대시보드 시험</h1>')
@@ -270,13 +271,13 @@ export async function overviewPage({ br, check, port = 7489, shots = '' }) {
       const ph = await ctx.newPage(); const errs = []; ph.on('pageerror', (e) => errs.push(e.message))
       try {
         await ph.addInitScript(() => { if (window !== window.top) return; localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
-        await ph.goto(`${base}/#bot=${bot.id}&s=${s1.id}`); await ph.waitForSelector('.tabbar', { timeout: 10000 }); await wait(500)
-        await ph.click('.tabbar [data-tab="files"]'); await ph.waitForSelector('.panel .ovw .oh .oboard', { timeout: 6000 }); await wait(300)
+        await ph.goto(`${base}/#bot=${bot.id}&s=${s1.id}`); await ph.waitForSelector('.composer', { timeout: 10000 }); await wait(500)
+        await phoneTab(ph, bot.id, 'info'); await ph.waitForSelector('.panel .ovw .oh .oboard', { timeout: 6000 }); await wait(300)
         const b = await ph.evaluate(() => { const r = document.querySelector('.panel .ovw .oh .oboard').getBoundingClientRect(); return { h: Math.round(r.height), w: Math.round(r.width), r: Math.round(r.right), vw: innerWidth, sw: document.documentElement.scrollWidth } })
         must(b.h >= 32 && b.w >= 44 && b.r <= b.vw && b.sw <= b.vw, '폰 [index.html] 단추 ' + JSON.stringify(b))
         if (shots) await ph.screenshot({ path: join(shots, 'ov-11-개요-머리-phone.png') })
         await ph.tap('.panel .ovw .oh .oboard'); await ph.waitForSelector('.col.doc iframe.hframe', { timeout: 6000 }); await wait(300)
-        must((await ph.evaluate(() => document.querySelector('.tabbar .tb.on')?.dataset.tab)) === 'doc', '폰에서 «문서» 탭으로 안 넘어갔다')
+        must((await ph.evaluate(() => document.querySelector('.app')?.dataset.view)) === 'doc', '폰에서 문서 화면으로 안 넘어갔다')
         if (shots) await ph.screenshot({ path: join(shots, 'ov-11-index-html-phone.png') })
         must(!errs.length, '화면 오류 ' + errs.join(' | '))
       } finally { await ctx.close() }
@@ -295,7 +296,7 @@ export async function overviewPage({ br, check, port = 7489, shots = '' }) {
       const frameOf = () => d.frameLocator('.docwrap iframe.hframe')
       const docState = () => d.evaluate(() => ({ title: document.querySelector('.docwrap iframe.hframe')?.getAttribute('title') ?? null, tab: document.querySelector('.docwrap .tabs .tab.on')?.getAttribute('data-rel') ?? null, tabs: [...document.querySelectorAll('.docwrap .tabs .tab')].map((t) => t.getAttribute('data-rel')), text: document.querySelector('.docwrap')?.textContent ?? '' }))
       try {
-        await d.addInitScript(() => { if (window !== window.top) return; localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
+        await d.addInitScript(() => { if (window !== window.top) return; localStorage.setItem('fb:pjtab', 'info'); localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
         await d.goto(`${base}/#bot=${bot.id}&s=${s1.id}`); await d.waitForSelector('.panel .ovw .oh .oboard', { timeout: 10000 }); await wait(200)
         await d.click('.panel .ovw .oh .oboard'); await d.waitForSelector('.docwrap iframe.hframe', { timeout: 6000 })
         must(/nav=1/.test(await d.getAttribute('.docwrap iframe.hframe', 'src')), '문서 칸 틀이 nav=1 주소를 안 쓴다')
@@ -328,13 +329,13 @@ export async function overviewPage({ br, check, port = 7489, shots = '' }) {
       const ph = await ctx.newPage(); const errs = []; ph.on('pageerror', (e) => errs.push(e.message))
       try {
         await ph.addInitScript(() => { if (window !== window.top) return; localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
-        await ph.goto(`${base}/#bot=${bot.id}&s=${s1.id}`); await ph.waitForSelector('.tabbar', { timeout: 10000 }); await wait(500)
-        await ph.click('.tabbar [data-tab="files"]'); await ph.waitForSelector('.panel .ovw .oh .oboard', { timeout: 6000 })
+        await ph.goto(`${base}/#bot=${bot.id}&s=${s1.id}`); await ph.waitForSelector('.composer', { timeout: 10000 }); await wait(500)
+        await phoneTab(ph, bot.id, 'info'); await ph.waitForSelector('.panel .ovw .oh .oboard', { timeout: 6000 })
         await ph.tap('.panel .ovw .oh .oboard'); await ph.waitForSelector('.col.doc iframe.hframe', { timeout: 6000 })
         const pf = ph.frameLocator('.col.doc iframe.hframe'); await pf.locator('#f').waitFor({ timeout: 4000 })
         await pf.locator('#f').tap()
         await until(async () => (await ph.evaluate(() => document.querySelector('.col.doc .tabs .tab.on')?.getAttribute('data-rel'))) === '01_기획/기획안.md', '폰 — 파일 링크 → 기획안.md')
-        must((await ph.evaluate(() => document.querySelector('.tabbar .tb.on')?.dataset.tab)) === 'doc', '폰에서 «문서» 탭을 벗어났다')
+        must((await ph.evaluate(() => document.querySelector('.app')?.dataset.view)) === 'doc', '폰에서 문서 화면을 벗어났다')
         await until(async () => /기획/.test(await ph.evaluate(() => document.querySelector('.col.doc .dbody')?.textContent ?? '')), '폰 — 기획안.md 내용')
         if (shots) await ph.screenshot({ path: join(shots, 'ov-12-링크-파일-phone.png') })
         must(!errs.length, '화면 오류 ' + errs.join(' | '))

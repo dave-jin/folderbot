@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { Bot, SessionInfo } from '../core/types'
 import { api } from './api'
 import { sessionUnread } from '../core/unread'
@@ -13,17 +13,14 @@ import { Mark, VendorMark, useProviders } from './Brand'
 import { Float, anchorOf, type Anchor } from './Float'
 import { PROVIDER_LABEL, type ProviderId } from '../core/agents'
 import { fmtElapsed, fmtTime, useStore } from './store'
-import { fitTabs, hiddenDot, type StripDot } from '../core/stripFit'
 import { useEsc } from './esc'
 import { errText } from './errText'
 
 /**
- * 세션 줄 (2026-11-13 Dave 카드 — 가안 «가운데는 대화, 오른쪽은 폴더» · 넘칠 때는 «가 — ＋N 목록»).
+ * 세션 목록 — 이 파일이 세션을 다루는 일(새 세션 · 이름 고치기 · 지우기 · 묻는 세션 올리기 · 채팅/자동화 가르기)의 한 자리다.
  *
- * 세션은 채팅 머리줄 아래 한 줄로 선다. 종전에는 오른쪽 패널의 «세션» 절이었다(9/24 «세션 리스트는 할 일 위에» — 11/12 가안을
- * 고르며 뒤집었다). 이 파일이 세션을 다루는 일(새 세션 · 이름 고치기 · 지우기 · 묻는 세션 올리기 · 채팅/자동화 가르기)의 한 자리다.
- *
- * - 데스크톱: `SessionStrip` — 탭 줄. 다 안 들어가면 들어가는 만큼만 세우고 나머지는 «＋N» 단추의 목록(`core/stripFit`).
+ * - 데스크톱: 프로젝트의 «할 일» 탭 맨 아래 «대화» 묶음(`App.tsx` 의 `PjTalks`). 채팅 머리줄 아래의 탭 줄(2026-11-13)은
+ *   OT · 2027-01-02 «할 일 하나에 대화 하나» 로 걷어냈다 — 대화는 이제 할 일에서 연다.
  * - 폰: 줄을 세우지 않는다. 채팅 머리줄의 단추가 `SessionSheet`(바닥 시트)를 연다.
  * - 목록의 줄(`SessionRows`)은 두 자리가 같이 쓴다.
  *
@@ -34,7 +31,6 @@ import { errText } from './errText'
 type Go = (botId: string, sid?: string) => void
 type Dot = 'run' | 'wait' | 'err' | 'unread' | 'none'
 const dotOf = (x: SessionInfo): Dot => (x.state === 'running' ? 'run' : x.state === 'awaiting_input' ? 'wait' : x.state === 'error' ? 'err' : sessionUnread(x.lastReplyAt, x.readAt) ? 'unread' : 'none')
-const stripDot = (d: Dot): StripDot => (d === 'wait' || d === 'run' || d === 'unread' ? d : '')
 
 function Ticking({ from }: { from?: number }) {
   const [, tick] = useState(0)
@@ -87,7 +83,7 @@ const renInput = (ops: Ops) => <input autoFocus className="rin" value={ops.ren?.
   onKeyDown={(e) => { if (e.nativeEvent.isComposing) return; if (e.key === 'Enter') { e.preventDefault(); void ops.saveRen() } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); ops.setRen(null) } }} />
 
 /**
- * 목록의 줄 — «＋N» 목록과 폰 시트가 같이 쓴다. 종전 오른쪽 패널의 세션 줄과 같은 모양(`.srow`)이다.
+ * 목록의 줄 — 프로젝트의 «대화» 묶음 · 관리자의 지난 주제 · 폰 시트가 같이 쓴다. 종전 오른쪽 패널의 세션 줄과 같은 모양(`.srow`)이다.
  * `autoOpen` 을 주면 끝에 접히는 «자동화» 묶음을 세운다.
  */
 export function SessionRows({ bot, ops, rows, lifts = [], sessionId, go, onPicked, withAuto, withNew }: { bot: Bot; ops: Ops; rows: SessionInfo[]; lifts?: Lift[]; sessionId?: string; go: Go; onPicked?: () => void; withAuto?: boolean; withNew?: boolean }) {
@@ -119,72 +115,6 @@ export function SessionRows({ bot, ops, rows, lifts = [], sessionId, go, onPicke
     {withNew ? <button className="srow sadd" onClick={(e) => { ops.askNew(e.currentTarget as HTMLElement); if (ops.provs.length <= 1) onPicked?.() }}><Icon n="plus" size={11} color="var(--t3)" /><span className="n">새 대화</span></button> : null}
     {withAuto && auto.length ? <>{rows.length || lifts.length || withNew ? <hr className="shr" /> : null}<button className="srow autoh" onClick={togAuto} aria-expanded={autoOpen} title="소통·연결 채널·루틴처럼 봇이 스스로 쓰는 대화 — 오래된 것은 저절로 정리돼요"><Icon n={autoOpen ? 'chevd' : 'chev'} size={9} color="var(--t3)" /><span className="n">자동화</span>{autoDot ? <span className={`dot ${autoDot}`} /> : null}<span className="m">{auto.length}</span></button>{autoOpen ? (foldPast ? auto.filter((x) => !past.includes(x)) : auto).map(row) : null}{autoOpen && foldPast ? <><button className="srow autoh" data-past onClick={() => setPastSet(!pastOpen)} aria-expanded={pastOpen} disabled={pastForced} title="새 대화로 넘어가고 남은 옛 채널 — 7일 지나면 저절로 정리돼요"><Icon n={pastOpen ? 'chevd' : 'chev'} size={9} color="var(--t3)" /><span className="n">지난 채널</span><span className="m">{past.length}</span></button>{pastOpen ? past.map(row) : null}</> : null}</> : null}
   </>
-}
-
-interface Tab { x: SessionInfo; lift?: Lift }
-const GAP = 2
-
-/** 데스크톱 · 채팅 머리줄 아래의 세션 줄 */
-export function SessionStrip({ bot, sessions, sessionId, go, say }: { bot: Bot; sessions: SessionInfo[]; sessionId?: string; go: Go; say: Say }) {
-  const ops = useSessionOps(bot, sessions, sessionId, go, say)
-  const { lifted, chat, auto, askNow } = ops
-  const tabs: Tab[] = [...lifted.map((l) => ({ x: l.s, lift: l })), ...chat.map((x) => ({ x }))]
-  const wrap = useRef<HTMLDivElement>(null); const meas = useRef<HTMLDivElement>(null)
-  const [vis, setVis] = useState<number[] | null>(null)
-  const active = tabs.findIndex((t) => t.x.id === sessionId)
-  const calcRef = useRef<() => void>(() => undefined)
-  calcRef.current = () => {
-    const el = wrap.current, m = meas.current; if (!el || !m) return
-    const ws = [...m.querySelectorAll<HTMLElement>('.stab')].map((e) => Math.ceil(e.getBoundingClientRect().width) + GAP)
-    const wOf = (q: string) => Math.ceil((m.querySelector(q) as HTMLElement | null)?.getBoundingClientRect().width ?? 0) + 6
-    const cs = getComputedStyle(el); const pad = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight)
-    const plusW = wOf('.splus')
-    // 자동화 세션이 있으면 오른쪽 끝 단추는 늘 선다 — 그 자리는 미리 빼 두고, 없으면 넘칠 때만 «＋N» 자리를 쓴다
-    const reserved = auto.length ? Math.max(wOf('.smore.m-more'), wOf('.smore.m-auto')) : 0
-    const next = fitTabs(ws, el.clientWidth - pad - plusW - reserved, auto.length ? 0 : wOf('.smore.m-more'), active)
-    setVis((prev) => (prev && prev.length === next.length && prev.every((v, i) => v === next[i]) ? prev : next))
-  }
-  // 채팅 칸 폭 · 탭의 내용(이름 · 점 · 경과)이 바뀌면 다시 가른다. 글꼴이 늦게 뜨면 폭이 달라지므로 한 번 더 잰다
-  useLayoutEffect(() => {
-    const el = wrap.current, m = meas.current; if (!el || !m) return
-    const run = () => calcRef.current()
-    run()
-    const ro = new ResizeObserver(run); ro.observe(el); ro.observe(m)
-    void document.fonts?.ready.then(run)
-    return () => ro.disconnect()
-  }, [])
-  useLayoutEffect(() => { calcRef.current() }, [tabs.map((t) => t.x.id).join(','), active, auto.length])   // eslint-disable-line react-hooks/exhaustive-deps
-
-  const [menu, setMenu] = useState<Anchor | null>(null); const menuDown = useRef(false)
-  const shown = vis ?? tabs.map((_, i) => i)
-  const hidden = tabs.filter((_, i) => !shown.includes(i))
-  const hd = hiddenDot([...hidden.map((t) => stripDot(dotOf(t.x))), ...auto.map((x) => { const d = dotOf(x); return d === 'wait' || d === 'run' ? d : '' as StripDot })])
-  useEffect(() => { if (menu && !hidden.length && !auto.length) setMenu(null) }, [menu, hidden.length, auto.length])
-
-  const tabEl = (t: Tab, measure = false) => {
-    const { x, lift } = t
-    if (!measure && ops.ren?.id === x.id) return <div key={x.id} className="stab edit">{renInput(ops)}</div>
-    const d: Dot = lift ? (lift.b.state === 'asking' ? (x.state === 'awaiting_input' ? 'wait' : 'run') : lift.b.err ? 'err' : 'unread') : dotOf(x)
-    return <button key={x.id} data-sid={measure ? undefined : x.id} tabIndex={measure ? -1 : undefined} className={`stab ${x.id === sessionId ? 'on' : ''} ${d === 'unread' ? 'unread' : ''} ${lift ? `asklift ${lift.b.state}` : ''}`} title={lift ? `${askLabel(lift.b, askNow)} · ${x.name}` : x.name}
-      onClick={measure ? undefined : () => { if (lift?.b.state === 'answered') askOpened(x.id); go(bot.id, x.id) }} onDoubleClick={measure ? undefined : (e) => { e.stopPropagation(); ops.setRen({ id: x.id, v: x.name }) }}>
-      {d !== 'none' ? <span className={`dot ${d}`} /> : null}<span className="n">{lift ? askLabel(lift.b, askNow) : x.name}</span><VendorMark vendor={x.vendor} size={11} />{x.state === 'running' ? <span className="m"><Ticking from={x.turnStartedAt} /></span> : null}
-      {measure ? null : <span className="ib del" title="대화 지우기" onClick={(e) => { e.stopPropagation(); void ops.del(x) }}><Icon n="x" size={10} /></span>}
-    </button>
-  }
-  const moreLabel = (n: number) => (n ? `＋${n}` : `자동화 ${auto.length}`)
-  return <div className="sstrip" ref={wrap} role="tablist" aria-label="대화">
-    {tabs.length ? shown.map((i) => tabs[i]).filter(Boolean).map((t) => tabEl(t))
-      : <button className="stab sempty" onClick={(e) => ops.askNew(e.currentTarget as HTMLElement)}><Icon n="plus" size={11} /><span className="n">{ops.provs.length > 1 ? 'Claude 나 ChatGPT 로 시작' : '대화 시작'}</span></button>}
-    {tabs.length ? <button className="splus" title="새 대화 (⌘N)" aria-label="새 대화" onClick={(e) => ops.askNew(e.currentTarget as HTMLElement)}><Icon n="plus" size={12} /></button> : null}
-    <span className="gap" />
-    {hidden.length || auto.length ? <button className={`smore ${menu ? 'on' : ''} ${hidden.length ? 'more' : 'auto'}`} aria-expanded={!!menu} aria-haspopup="menu" title={hidden.length ? `가려진 대화 ${hidden.length}개` : '자동화 대화'}
-      onMouseDown={() => { menuDown.current = !!menu }} onClick={(e) => { const was = e.detail === 0 ? !!menu : menuDown.current; setMenu(was ? null : anchorOf(e.currentTarget, { right: true, gap: 6 })) }}>
-      <span>{moreLabel(hidden.length)}</span>{hd ? <span className={`dot ${hd}`} /> : null}<Icon n="chevd" size={9} /></button> : null}
-    {menu ? <Float at={menu} onClose={() => setMenu(null)} className="spop sessm" width={268}><SessionRows bot={bot} ops={ops} rows={hidden.filter((t) => !t.lift).map((t) => t.x)} lifts={hidden.filter((t) => t.lift).map((t) => t.lift as Lift)} sessionId={sessionId} go={go} onPicked={() => setMenu(null)} withAuto /></Float> : null}
-    {ops.pickEl}
-    {/* 폭을 재는 줄 — 보이지 않고 자리도 차지하지 않는다(가로 넘침을 만들면 폭 검사가 빨강이다) */}
-    <div className="smeas" aria-hidden="true"><div ref={meas}>{tabs.map((t) => tabEl(t, true))}<span className="splus"><Icon n="plus" size={12} /></span><span className="smore m-more"><span>＋99</span><span className="dot run" /><Icon n="chevd" size={9} /></span><span className="smore m-auto"><span>자동화 {auto.length}</span><span className="dot run" /><Icon n="chevd" size={9} /></span></div></div>
-  </div>
 }
 
 /** 폰 · 채팅 머리줄의 단추가 여는 세션 목록(바닥 시트) */

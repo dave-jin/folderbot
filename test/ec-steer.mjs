@@ -17,6 +17,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, realpathSync,
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { pathToFileURL } from 'node:url'
+import { phoneAdmin, phoneList } from './fixtures/phone.mjs'
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 const TAB_NAMES = ['전체', '내 답 기다림', '일하는 중', '안 읽음', '쉼']
@@ -145,10 +146,11 @@ export async function ecSteer({ base, data, botId, br, check, shots }) {
     /** 폰 홈(봇 목록) — 대화 머리의 ☰ 로 연다 */
     // PO(2026-12-26) — 세션 창은 플래너 «세션» 보기의 [세션 정리] 가 연다
     const cleanOf = async (pg) => {
-      if (!(await pg.$('[data-clean]'))) { if (await pg.$('.mhome .t-sess')) await pg.tap('.mhome .t-sess'); else { await pg.click('.side.left .td-nav'); await pg.click('.pl-v button:has-text("대화")') } }
-      await pg.waitForSelector('[data-clean]', { timeout: 6000 }); await wait(250); await pg.click('[data-clean]')
+      if (pg.viewportSize().width < 500) return phoneAdmin(pg, 'clean')   // OT · 대화 정리는 «관리자» 의 줄이다
+      if (!(await pg.$('[data-admin]:visible'))) await pg.locator('[data-nav="admin"]:visible').first().click()
+      await pg.click('[data-admin] [data-ad="clean"]', { timeout: 6000 })
     }
-    const phoneHome = async (pg, sid) => { await goto(pg, sid); await pg.evaluate(() => document.activeElement?.blur?.()); await wait(300); await pg.tap('.chat-hdr .hb-menu'); await pg.waitForSelector('.mhome', { timeout: 6000 }); await wait(400) }
+    const phoneHome = async (pg, sid) => { await goto(pg, sid); await pg.evaluate(() => document.activeElement?.blur?.()); await wait(300); await phoneList(pg); await wait(300) }
     const goto = async (pg, sid, bot = botId) => { await pg.goto(`${base}/#bot=${bot}&s=${sid}`); await pg.waitForSelector('.composer .cin', { timeout: 15000 }); await wait(500) }
     const sidOf = (pg) => pg.evaluate(() => new URLSearchParams(location.hash.slice(1)).get('s'))
     const queueOf = (pg) => pg.evaluate(() => [...document.querySelectorAll('.qlist .queue')].map((q) => ({ who: q.querySelector('.qwho')?.textContent ?? '', tx: q.querySelector('.tx')?.textContent ?? '', btns: [...q.querySelectorAll('.qacts .qb')].map((b) => ({ t: b.textContent.trim() || `[${b.getAttribute('aria-label') ?? ''}]`, ic: !!b.querySelector('svg') && !b.textContent.trim(), w: Math.round(b.getBoundingClientRect().width), cls: b.className, title: b.title, off: b.classList.contains('off'), aria: b.getAttribute('aria-disabled'), h: Math.round(b.getBoundingClientRect().height), r: Math.round(b.getBoundingClientRect().right) })) })))
@@ -212,16 +214,18 @@ export async function ecSteer({ base, data, botId, br, check, shots }) {
       must(answers(await chatOf(comm.id)).filter((t) => /^느린 일 끝/.test(t)).length === ends0, '멈춘 턴이 뒤늦게 끝났다(안 멈췄다)')
       must(!((await chatOf(comm.id)).info.queue ?? []).length, '대기열에 남았다')
     })
-    await check('U5 ⌘J — «내 답을 기다리는» 다음 대화로 뛰고(띠와 같은 차례 · 끝이면 처음으로) 카드에 초점 · 키 안내 · ⏎ 로 허용 · 질문 카드는 초점만', async () => {
+    await check('U5 ⌘J — «내 답을 기다리는» 다음 대화로 뛰고(«오늘» 과 같은 차례 · 끝이면 처음으로) 카드에 초점 · 키 안내 · ⏎ 로 허용 · 질문 카드는 초점만', async () => {
       const pg = D.pg
       const a = await newSession('EC 기다림 승인'); await say(a.id, '승인 EC-U5a'); const pa = await pendingOf(a.id)
       const b = await newSession('EC 기다림 질문'); await say(b.id, '질문 EC-U5b'); const pb = await pendingOf(b.id)
       const home = await newSession('EC 보던 대화'); await goto(pg, home.id)
       must(JSON.stringify(KEYS_ROW(await keysOf(pg)))?.includes('⌘J'), '단축키 표(⌘/)에 ⌘J 가 없다')
       const order = await waitingIds(); must(order.includes(a.id) && order.includes(b.id) && order.includes(K.card), '검사 전제 — 기다리는 대화 셋 ' + JSON.stringify(order))
-      // 띠 «내 답을 기다림» 의 줄(위 셋까지)과 같은 차례다
-      const strip = await pg.$$eval('.side.left .wband .cx-it[data-kind="waiting"]', (r) => r.map((x) => x.dataset.sid))
-      must(strip.length >= 1 && JSON.stringify(strip) === JSON.stringify(order.slice(0, strip.length)), '띠의 줄과 차례가 다르다 ' + JSON.stringify({ strip, order }))
+      // «오늘» 의 «내 답을 기다리는 일» 과 같은 차례다(OT 2027-01-02 — 종전에는 왼쪽 띠)
+      await pg.click('[data-nav="today"]:visible'); await pg.waitForSelector('[data-g="w-wait"] [data-sid]', { timeout: 6000 }); await wait(300)
+      const strip = await pg.$$eval('[data-g="w-wait"] [data-sid]', (r) => [...new Set(r.map((x) => x.dataset.sid))])
+      must(strip.length >= 1 && JSON.stringify(strip) === JSON.stringify(order.slice(0, strip.length)), '«오늘» 의 줄과 차례가 다르다 ' + JSON.stringify({ strip, order }))
+      await goto(pg, home.id)
       // 한 바퀴 — 보던 세션은 목록에 없으니 맨 앞부터, 그다음은 차례대로, 끝이면 처음으로
       let cur = home.id; const seen = []
       for (let i = 0; i < order.length + 1; i++) {
@@ -352,15 +356,14 @@ export async function ecSteer({ base, data, botId, br, check, shots }) {
       await pg.evaluate(() => document.activeElement?.blur?.())   // 입력칸에 초점이 남아 있다(일부러 — 키보드를 안 닫는다). 다음 검사를 위해 놓는다
       must(!P.errs.length, '화면 오류 ' + P.errs.join(' | '))
     })
-    await check('P2 폰 — 띠 «내 답을 기다림» 의 [답하기] 가 그 기다리는 대화로 간다 · 카드에 키 안내는 없다', async () => {
+    await check('P2 폰 — «오늘» 의 «내 답을 기다림» 줄을 누르면 그 기다리는 대화로 간다 · 카드에 키 안내는 없다', async () => {
       const pg = P.pg
-      // 왼쪽 목록 A안(2026-11-14) — 상황판 띠(`.cx-strip` · 접고 펴기)는 «내 답을 기다림» 띠(`.cx-strip.wband`)만 남았다. 접힘이 없어져서 «접혀 있으면 편다» 걸음은 지웠다
-      const home = await newSession('EC 폰 홈'); await phoneHome(pg, home.id); await pg.waitForSelector('.mhome .wband', { timeout: 6000 })
+      const home = await newSession('EC 폰 홈'); await phoneHome(pg, home.id); await pg.tap('.tabbar [data-tab="today"]'); await pg.waitForSelector('[data-g="w-wait"] [data-sid]', { timeout: 6000 }); await wait(300)
       const order = await waitingIds(); must(order.includes(K.tabWait), '검사 전제 — 기다리는 대화가 있어야 한다')
-      const rows = await pg.$$eval('.mhome .wband .cx-it[data-kind="waiting"]', (r) => r.map((x) => ({ sid: x.dataset.sid, btn: !!x.querySelector('.cx-reply'), h: Math.round(x.querySelector('.cx-reply')?.getBoundingClientRect().height ?? 0) })))
-      must(rows.length >= 1 && JSON.stringify(rows.map((x) => x.sid)) === JSON.stringify(order.slice(0, rows.length)) && rows.every((x) => x.btn), '띠의 줄 ' + JSON.stringify({ rows, order }))
-      await pg.tap(`.mhome .wband .cx-it[data-sid="${rows[0].sid}"] .cx-reply`)
-      await until(async () => (await sidOf(pg)) === rows[0].sid, '[답하기] → 그 대화', 5000)
+      const rows = (await pg.$$eval('[data-g="w-wait"] [data-sid]', (r) => r.map((x) => ({ sid: x.dataset.sid, h: Math.round(x.getBoundingClientRect().height) })))).filter((x, i, a) => a.findIndex((y) => y.sid === x.sid) === i)
+      must(rows.length >= 1 && JSON.stringify(rows.map((x) => x.sid)) === JSON.stringify(order.slice(0, rows.length)) && rows.every((x) => x.h >= 44), '띠의 줄 ' + JSON.stringify({ rows, order }))
+      await pg.locator(`[data-g="w-wait"] [data-sid="${rows[0].sid}"]`).first().tap()
+      await until(async () => (await sidOf(pg)) === rows[0].sid, '기다리는 줄 → 그 대화', 5000)
       await pg.waitForSelector('.card[data-req]', { timeout: 5000 })
       must(!(await pg.$('.card .pkeys')), '폰 카드에 키 안내가 있다')
       await shot(pg, 'p2-폰-답하기-기다리는-대화')

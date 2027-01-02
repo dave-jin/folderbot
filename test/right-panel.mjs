@@ -1,16 +1,15 @@
 /**
  * ═══ 오른쪽 패널 (2026-11-13 Dave 카드 «이대로 만든다» · 가안 둘째 묶음) ══════════════════════════════
  *
- * 오른쪽은 폴더의 것 셋 — 개요 · 할 일 · 파일 — 과 도구 막대(루틴 · 명령·스킬 · ⋯).
+ * OT · 2027-01-02 «할 일 하나에 대화 하나» 로 오른쪽은 탭 셋이 됐다 — 할 일(대화 묶음 포함) · 파일 · 정보(개요 · 루틴 · 봇이 읽는 것 · 폴더).
+ * 도구 막대(루틴 · 명령·스킬 · ⋯)의 것은 «정보» 탭으로 들어갔다.
  *   R1 호스트 — 개요는 폴더에 있는 것만 모은다(state.md 의 «현재 목표» 줄 그대로 · 제안 수 · 가장 이른 마감)
- *   R2 state.md 가 없어도 칸이 선다 — «없어요 — 봇에게 정리를 시키기» · 누르면 입력칸에 말이 채워진다 · 파일이 생기면 따라 바뀐다
- *   R3 데스크톱 — 위에서부터 개요 · 할 일 · 파일 · 도구 막대 · 옛 절(명령·스킬 · 루틴 · «이 봇» 줄)과 높이 손잡이가 없다 · 가로 넘침 없음
- *   R4 할 일이 많으면 칸이 패널의 45% 를 넘지 않고 «＋N 더»(N = 가려진 줄 수) · 누르면 펼쳐지고 «접기» · 파일 칸은 160px 이상 남는다
- *   R5 할 일이 적으면 칸이 내용만큼이고 «＋N 더» 가 없다
- *   R6 도구 막대 — 루틴 · 명령·스킬 · ⋯ 가 그 자리에 뜬다 · 같은 단추 · ⎋ · 바깥으로 닫힌다 · 루틴 줄을 누르면 그 루틴 창
- *   R7 내 답을 기다리는 세션이 생기면 «답 대기 1» · 누르면 그 세션으로 · 봇이 만든 파일이 «최근 만든 것» 에 선다
- *   R8 폰 — «폴더» 탭은 개요 · 파일 · 도구 막대(명령·스킬 없음 · 단추 44px · 하단 탭 위) · «할 일» 탭에는 개요도 도구 막대도 없다
- *   R9 오케스트레이터 패널은 개요 자리를 비운다 · 도구 막대에 명령·스킬이 없다
+ *   R2 state.md 가 없어도 칸이 선다 — 누르면 입력칸에 말이 채워진다 · 파일이 생기면 따라 바뀐다
+ *   R3 데스크톱 — 탭 셋이 저마다 제 것만 보인다 · 가로 넘침 없음
+ *   R4 할 일이 많으면 칸 안에서 굴러 끝까지 · R5 적으면 안 구른다
+ *   R6 «정보» 탭 — 루틴 줄 → 그 루틴 창 · 봇이 읽는 것 · 폴더 일 셋
+ *   R7 내 답을 기다리는 대화가 생기면 «내 답 기다림 1» · 누르면 그 대화로 · 봇이 만든 파일이 «최근 만든 것» 에 선다
+ *   R8 폰 — 같은 탭 셋 · 누를 것 44px · R9 관리자에는 탭도 개요도 없다
  *
  * 제 호스트를 따로 띄운다(임시 볼트 · 제 포트 · 인증 끔). 스모크가 불러 쓰고(`rightPanel`), 혼자서도 돈다(`node test/right-panel.mjs` · 먼저 `npm run build`).
  */
@@ -19,6 +18,7 @@ import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { phoneTab } from './fixtures/phone.mjs'
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 const must = (cond, msg) => { if (!cond) throw new Error(msg) }
@@ -63,7 +63,7 @@ export async function rightPanel({ br, check, port = 7485, shots = '' }) {
     execSync(`rm -f ${JSON.stringify(join(abs, 'state.md'))}`)
     const pg = await br.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 })
     const perrs = []; pg.on('pageerror', (e) => perrs.push(e.message))
-    await pg.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
+    await pg.addInitScript(() => { localStorage.setItem('fb:pjtab', 'info'); localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
     await pg.goto(`${base}/#bot=${bot.id}&s=${s1.id}`)
     await pg.waitForSelector('.composer', { timeout: 10000 })
     await pg.waitForSelector('.panel .ovw', { timeout: 5000 })
@@ -82,69 +82,46 @@ export async function rightPanel({ br, check, port = 7485, shots = '' }) {
       await until(async () => (await ovText()).includes(GOAL), '목표 줄이 안 따라온다 · ' + await ovText(), 8000)
     })
 
-    await check('R3 데스크톱 — 위에서부터 개요 · 할 일 · 도구 막대, 파일은 왼쪽 고른 폴더 바로 아래 · 높이 손잡이가 없다 · 가로 넘침 없음', async () => {
-      const o = await pg.evaluate(() => {
-        const p = document.querySelector('.panel'); const top = (s) => p.querySelector(s)?.getBoundingClientRect().top ?? -1
-        const og = p.querySelector('.ovw .og'); const lh = og ? parseFloat(getComputedStyle(og).lineHeight) : 0; const rf = document.querySelector('.side.left .rfiles')
-        return { ov: top('.ovw'), todo: top('.tdwrap'), bar: top('.ptools'), barB: p.querySelector('.ptools')?.getBoundingClientRect().bottom ?? 0, pB: p.getBoundingClientRect().bottom,
-          sech: [...p.querySelectorAll('.sech')].map((e) => (e.querySelector('span')?.textContent ?? '').trim()), under: !!rf?.previousElementSibling?.matches('.brow.on, :has(.brow.on)'), tree: !!rf?.querySelector('.trow'), divyCursor: [...p.querySelectorAll('.divy')].map((d) => getComputedStyle(d).cursor),
-          text: (p.querySelector('.ovw')?.textContent ?? '').replace(/\s+/g, ' '), ogLines: og && lh ? Math.round(og.getBoundingClientRect().height / lh) : 0, bar2: [...p.querySelectorAll('.ptools .tb')].map((b) => (b.textContent ?? '').trim() || b.getAttribute('aria-label')),
-          sw: p.scrollWidth, cw: p.clientWidth, docSw: document.documentElement.scrollWidth, vw: innerWidth }
-      })
-      must(o.ov > 0 && o.ov < o.todo && o.todo < o.bar, '순서 ' + JSON.stringify(o))
-      must(o.under && o.tree, '파일이 고른 폴더 바로 아래에 없다 ' + JSON.stringify(o))
-      must(Math.abs(o.barB - o.pB) <= 1, '도구 막대가 패널 바닥에 안 붙었다 ' + JSON.stringify({ barB: o.barB, pB: o.pB }))
-      must(JSON.stringify(o.sech) === JSON.stringify(['할 일']), '이 칸의 절 머리는 할 일 하나 ' + JSON.stringify(o.sech))
-      must(o.divyCursor.every((c) => c !== 'row-resize'), '높이 손잡이가 남았다 ' + JSON.stringify(o))
+    const tab = async (v) => { await pg.click(`.pj-v button[data-v="${v}"]`); await wait(300) }
+    const has = (p = pg) => p.evaluate(() => { const q = document.querySelector('.panel'), on = (x) => !!q.querySelector(x); return { tabs: [...q.querySelectorAll('.pj-v button')].map((b) => b.textContent.trim()), cur: q.querySelector('.pj-v button[aria-checked="true"]')?.dataset.v, ov: on('.ovw'), todo: on('.tdwrap'), talk: on('[data-g="p-talk"]'), tree: on('.trow'), rt: on('[data-g="p-rt"]'), read: on('[data-g="p-read"] .hz'), folder: on('[data-g="p-folder"]'), bar: on('.ptools'), sw: q.scrollWidth, cw: q.clientWidth, docSw: document.documentElement.scrollWidth, vw: innerWidth } })
+    await check('R3 데스크톱 — 탭 셋(할 일 · 파일 · 정보)이 저마다 제 것만 보인다 · 개요 글 · 가로 넘침 없음', async () => {
+      const keys = (v) => ['ov', 'todo', 'talk', 'tree', 'rt', 'read', 'folder', 'bar'].filter((k) => v[k]).join(' ')
+      const want = { todo: 'todo talk', files: 'tree', info: 'ov rt read folder' }
+      for (const v of ['todo', 'files', 'info']) {
+        await tab(v); await until(async () => keys(await has()) === want[v], `«${v}» 탭에 선 것이 다르다 ` + JSON.stringify(await has()), 4000)
+        const o = await has(); must(JSON.stringify(o.tabs) === JSON.stringify(['할 일', '파일', '정보']) && o.cur === v && o.sw <= o.cw + 1 && o.docSw <= o.vw, `«${v}» 탭 ` + JSON.stringify(o))
+        if (shots) await pg.screenshot({ path: join(shots, `rp-3-${v}-desktop.png`) })
+      }
+      const o = await pg.evaluate(() => { const og = document.querySelector('.panel .ovw .og'); return { text: (document.querySelector('.panel .ovw')?.textContent ?? '').replace(/\s+/g, ' '), ogLines: Math.round(og.getBoundingClientRect().height / parseFloat(getComputedStyle(og).lineHeight)) } })
       must(o.text.includes('개요') && o.text.includes(GOAL) && /내가 나설 곳 1/.test(o.text) && /제안 1/.test(o.text) && /마감/.test(o.text) && /state\.md · todo\.md · \d+\/\d+ \d\d:\d\d/.test(o.text), '개요 글 ' + JSON.stringify(o.text))
       must(o.ogLines >= 1 && o.ogLines <= 3, '목표 줄이 세 줄을 넘는다 ' + o.ogLines)
-      must(JSON.stringify(o.bar2) === JSON.stringify(['루틴 1', '명령 · 스킬', '이 봇']), '도구 막대 ' + JSON.stringify(o.bar2))
-      must(o.sw <= o.cw + 1 && o.docSw <= o.vw, '가로 넘침 ' + JSON.stringify(o))
-      if (shots) await pg.screenshot({ path: join(shots, 'rp-3-평소-desktop.png') })
     })
 
-    const list = () => pg.evaluate(() => { const b = document.querySelector('.panel .tdwrap'), p = document.querySelector('.panel').getBoundingClientRect(), bar = document.querySelector('.panel .ptools').getBoundingClientRect(); return { rows: b.querySelectorAll('.todo:not(.addbtn):not(.add), .tprop').length, over: b.scrollHeight - b.clientHeight, barB: Math.round(bar.bottom), pB: Math.round(p.bottom), botB: Math.round(b.getBoundingClientRect().bottom), barT: Math.round(bar.top) } })
-    await check('R4 할 일이 많으면 칸 안에서 굴러 끝까지 보인다 · 도구 막대는 바닥에 그대로', async () => {
+    const list = () => pg.evaluate(() => { const b = document.querySelector('.panel .tdwrap'), p = document.querySelector('.panel').getBoundingClientRect(); return { rows: b.querySelectorAll('.todo:not(.addbtn):not(.add), .tprop').length, over: b.scrollHeight - b.clientHeight, botB: Math.round(b.getBoundingClientRect().bottom), pB: Math.round(p.bottom) } })
+    await check('R4 할 일이 많으면 칸 안에서 굴러 끝까지 보인다 · 칸은 패널을 안 넘는다', async () => {
+      await tab('todo')
       writeFileSync(join(abs, 'todo.md'), Array.from({ length: 40 }, (_, i) => `- [ ] 할 일 ${String(i + 1).padStart(2, '0')}: 설명${i === 0 ? ' 📅 2026-11-21' : ''}`).join('\n') + '\n- [ ] 화면 캡처 정리 <!-- bot:proposed 2026-11-13 -->\n')
       await until(async () => (await list()).rows >= 40, '할 일이 안 따라온다 ' + JSON.stringify(await list())); await wait(300)
-      const a = await list(); must(a.over > 0 && Math.abs(a.barB - a.pB) <= 1 && a.botB <= a.barT + 1, '많을 때 ' + JSON.stringify(a))
+      const a = await list(); must(a.over > 0 && a.botB <= a.pB + 1, '많을 때 ' + JSON.stringify(a))
       if (shots) await pg.screenshot({ path: join(shots, 'rp-4-할일-많음-desktop.png') })
-      const seen = await pg.evaluate(() => { const b = document.querySelector('.panel .tdwrap'); b.scrollTop = b.scrollHeight; const r = [...b.querySelectorAll('.ttx')].find((e) => e.textContent === '할 일 40')?.getBoundingClientRect(), q = b.getBoundingClientRect(); const ok = !!r && r.top >= q.top && r.bottom <= q.bottom + 1; b.scrollTop = 0; return ok })
-      must(seen, '끝까지 굴려도 마지막 할 일이 안 보인다')
+      const seen = await pg.evaluate(() => { const b = document.querySelector('.panel .tdwrap'); const r0 = [...b.querySelectorAll('.ttx')].find((e) => e.textContent === '할 일 40'); r0?.scrollIntoView({ block: 'center' }); const r = r0?.getBoundingClientRect(), q = b.getBoundingClientRect(); const mid = !!r && r.top >= q.top && r.bottom <= q.bottom + 1; b.scrollTop = b.scrollHeight; const t = b.querySelector('[data-g="p-talk"] .sadd')?.getBoundingClientRect(); const end = !!t && t.bottom <= q.bottom + 1; b.scrollTop = 0; return { mid, end } })
+      must(seen.mid && seen.end, '끝까지 굴려도 마지막 할 일이나 «새 대화» 가 안 보인다 ' + JSON.stringify(seen))
     })
 
     await check('R5 할 일이 적으면 구르지 않는다', async () => {
       writeFileSync(join(abs, 'todo.md'), '- [ ] PRD v1.0 확정: 답 받기 📅 2026-11-21\n- [ ] 가격표 확정\n- [ ] 화면 캡처 정리 <!-- bot:proposed 2026-11-13 -->\n')
       await until(async () => (await list()).rows <= 4, '할 일이 안 따라온다'); await wait(300)
-      const a = await list(); must(a.over <= 1 && Math.abs(a.barB - a.pB) <= 1, '적을 때 ' + JSON.stringify(a))
+      const a = await list(); must(a.over <= 1, '적을 때 ' + JSON.stringify(a))
     })
 
-    await check('R6 도구 막대 — 루틴 · 명령·스킬 · ⋯ 가 뜬다 · 같은 단추 · ⎋ · 바깥으로 닫힌다 · 루틴 줄을 누르면 그 루틴 창', async () => {
-      // 루틴
-      await pg.click('.ptools .tb.rt'); await pg.waitForSelector('.spop.rtpop .kv', { timeout: 3000 }); await wait(250)
-      const r = await pg.evaluate(() => { const m = document.querySelector('.spop.rtpop').getBoundingClientRect(); const b = document.querySelector('.ptools .tb.rt').getBoundingClientRect(); return { when: (() => { const w = document.querySelector('.spop.rtpop .kv .rwhen'); return w && w.getBoundingClientRect().width > 4 ? (w.textContent ?? '') : '' })(), rows: [...document.querySelectorAll('.spop.rtpop .kv')].map((x) => (x.querySelector('.n')?.textContent ?? '').trim()), above: m.bottom <= b.top + 1, inVw: m.left >= 0 && m.right <= innerWidth && m.top >= 0, on: document.querySelector('.ptools .tb.rt').classList.contains('on') } })
-      must(JSON.stringify(r.rows) === JSON.stringify(['아침 정리', '루틴 고치기']) && r.above && r.inVw && r.on && r.when.length > 1, '루틴 목록 ' + JSON.stringify(r))
-      if (shots) await pg.screenshot({ path: join(shots, 'rp-6-루틴-desktop.png') })
-      await pg.click('.ptools .tb.rt'); must(await closed('.spop.rtpop'), '같은 단추로 안 닫힌다(루틴)')
-      await pg.click('.ptools .tb.rt'); await pg.waitForSelector('.spop.rtpop'); await wait(200); await pg.keyboard.press('Escape'); must(await closed('.spop.rtpop'), '⎋ 로 안 닫힌다(루틴)')
-      await pg.click('.ptools .tb.rt'); await pg.waitForSelector('.spop.rtpop'); await wait(200); await pg.mouse.click(500, 300); must(await closed('.spop.rtpop'), '바깥을 눌러도 안 닫힌다(루틴)')
-      await pg.click('.ptools .tb.rt'); await pg.waitForSelector('.spop.rtpop .kv'); await wait(200)
-      await pg.click('.spop.rtpop .kv:has-text("아침 정리")'); await pg.waitForSelector('.modal.rted', { timeout: 4000 }); await wait(300)
-      must(!(await pg.$('.spop.rtpop')), '루틴 창이 떴는데 목록이 남았다')
+    await check('R6 «정보» 탭 — 루틴 줄을 누르면 그 루틴 창 · 봇이 읽는 것에 CLAUDE.md · 폴더 일 셋(색 · 빼기 · 은퇴) · 한 줄씩', async () => {
+      await tab('info')
+      const r = await pg.evaluate(() => { const t = (q) => [...document.querySelectorAll(q)].map((x) => (x.textContent ?? '').replace(/\s+/g, ' ').trim()); const w = document.querySelector('[data-g="p-rt"] .rwhen'); return { rt: [...document.querySelectorAll('[data-g="p-rt"] .kv .n')].map((x) => x.textContent.trim()), when: w && w.getBoundingClientRect().width > 4 ? w.textContent : '', read: t('[data-g="p-read"] .n'), folder: t('[data-g="p-folder"] button'), tall: [...document.querySelectorAll('.pj-i button')].map((b) => Math.round(b.getBoundingClientRect().height)).filter((h) => h > 40) } })
+      must(JSON.stringify(r.rt) === JSON.stringify(['아침 정리', '루틴 고치기']) && r.when.length > 1, '루틴 줄 ' + JSON.stringify(r))
+      must(r.read.includes('CLAUDE.md') && !r.tall.length, '봇이 읽는 것 ' + JSON.stringify(r))
+      must(['색 바꾸기', '목록에서 빼기', '은퇴'].every((k) => r.folder.some((x) => x.startsWith(k))), '폴더 일 ' + JSON.stringify(r.folder))
+      await pg.click('[data-g="p-rt"] .kv:has-text("아침 정리")'); await pg.waitForSelector('.modal.rted', { timeout: 4000 }); await wait(300)
       await pg.keyboard.press('Escape'); must(await closed('.modal.rted'), '루틴 창이 안 닫힌다')
-      // 명령 · 스킬 — 다른 단추를 누르면 앞의 것이 닫히고 그것이 뜬다
-      await pg.click('.ptools .tb.rt'); await pg.waitForSelector('.spop.rtpop'); await wait(200)
-      await pg.click('.ptools .tb.cmd'); await pg.waitForSelector('.spop.cmdpop .hsec.cmds .hz', { timeout: 4000 }); await wait(400)
-      const c = await pg.evaluate(() => { const m = document.querySelector('.spop.cmdpop').getBoundingClientRect(); return { rt: !!document.querySelector('.spop.rtpop'), head: (document.querySelector('.spop.cmdpop .ph span')?.textContent ?? ''), plus: !!document.querySelector('.spop.cmdpop .ph .nsb'), rows: [...document.querySelectorAll('.spop.cmdpop .hz .n')].map((x) => (x.textContent ?? '').trim()), inVw: m.left >= 0 && m.right <= innerWidth && m.top >= 0 && m.bottom <= innerHeight, oneLine: [...document.querySelectorAll('.spop.cmdpop .hz')].every((x) => x.getBoundingClientRect().height <= 34) } })
-      must(!c.rt && c.head === '명령 · 스킬' && c.plus && c.rows.includes('CLAUDE.md') && c.inVw && c.oneLine, '명령 · 스킬 목록 ' + JSON.stringify(c))
-      if (shots) await pg.screenshot({ path: join(shots, 'rp-6-명령-스킬-desktop.png') })
-      await pg.keyboard.press('Escape'); must(await closed('.spop.cmdpop'), '⎋ 로 안 닫힌다(명령 · 스킬)')
-      // ⋯
-      await pg.click('.ptools .tb.more'); await pg.waitForSelector('body > div > .menu', { timeout: 3000 }); await wait(250)
-      const m = await pg.evaluate(() => { const el = [...document.querySelectorAll('body > div > .menu')].pop(); const r = el.getBoundingClientRect(); return { t: (el.textContent ?? '').replace(/\s+/g, ' '), inVw: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight } })
-      must(/색 바꾸기/.test(m.t) && /목록에서 빼기/.test(m.t) && /은퇴/.test(m.t) && m.inVw, '⋯ 메뉴 ' + JSON.stringify(m))
-      if (shots) await pg.screenshot({ path: join(shots, 'rp-6-이-봇-desktop.png') })
-      await pg.click('.ptools .tb.more'); must(await closed('body > div > .menu'), '같은 단추로 안 닫힌다(⋯)')
     })
 
     await check('R7 내 답을 기다리는 대화가 생기면 «답 대기 1» · 누르면 그 대화로 · 봇이 만든 파일이 «최근 만든 것» 에', async () => {
@@ -167,49 +144,37 @@ export async function rightPanel({ br, check, port = 7485, shots = '' }) {
     })
     await pg.close()
 
-    await check('R8 폰 — «폴더» 탭은 개요 · 파일 · 도구 막대(명령·스킬 없음 · 44px · 하단 탭 위) · «할 일» 탭에는 개요도 도구 막대도 없다', async () => {
+    await check('R8 폰 — 프로젝트의 탭 셋이 저마다 제 것만 보인다 · 명령·스킬은 없다(9/23) · 누를 것 44px · 루틴 줄을 누르면 그 루틴 창 · 아래에 빈 띠가 없다', async () => {
       const ctx = await br.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true })
       const ph = await ctx.newPage(); const errs = []; ph.on('pageerror', (e) => errs.push(e.message))
       try {
         await ph.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
         await ph.goto(`${base}/#bot=${bot.id}&s=${s1.id}`)
-        await ph.waitForSelector('.tabbar', { timeout: 10000 }); await wait(500)
-        await ph.click('.tabbar [data-tab="files"]'); await ph.waitForSelector('.panel .ovw .og', { timeout: 6000 }); await wait(500)
-        const f = await ph.evaluate(() => {
-          const p = document.querySelector('.panel'); const top = (s) => p.querySelector(s)?.getBoundingClientRect().top ?? -1; const tab = document.querySelector('.tabbar').getBoundingClientRect()
-          const tbs = [...p.querySelectorAll('.ptools .tb')].map((b) => { const r = b.getBoundingClientRect(); return { t: (b.textContent ?? '').trim() || b.getAttribute('aria-label'), w: Math.round(r.width), h: Math.round(r.height), b: Math.round(r.bottom) } })
-          return { ttl: p.querySelector('.hdr .ttl')?.textContent, ov: top('.ovw'), files: top(':scope > .sec.grow'), bar: top('.ptools'), todo: !!p.querySelector('.todo'), tbs, tabT: Math.round(tab.top), sw: document.documentElement.scrollWidth, vw: innerWidth, tree: !!p.querySelector('.trow') }
-        })
-        must(f.ttl === '폴더' && f.ov > 0 && f.ov < f.files && f.files < f.bar && f.tree && !f.todo, '폴더 탭 순서 ' + JSON.stringify(f))
-        must(JSON.stringify(f.tbs.map((x) => x.t)) === JSON.stringify(['루틴 1', '이 봇']), '폰 도구 막대(명령 · 스킬은 9/23 결정대로 뺀다) ' + JSON.stringify(f.tbs))
-        must(f.tbs.every((x) => x.h >= 44 && x.w >= 44 && x.b <= f.tabT + 1) && f.sw <= f.vw, '단추 크기 · 하단 탭 · 가로 넘침 ' + JSON.stringify(f))
-        if (shots) await ph.screenshot({ path: join(shots, 'rp-8-폴더-phone.png') })
-        // AL(`docs/LAYOUT.md` 불변식 1) · 안전영역은 한 곳에서만 센다 — 폰의 패널은 이미 하단 탭 위에 놓이므로 도구 막대가 `--sab` 를 또 더하면 그만큼 빈 띠가 생긴다
-        const gap = () => ph.evaluate(() => Math.round(document.querySelector('.tabbar').getBoundingClientRect().top - Math.max(...[...document.querySelectorAll('.panel .ptools .tb')].map((b) => b.getBoundingClientRect().bottom))))
+        await ph.waitForSelector('.composer', { timeout: 10000 }); await wait(500)
+        const keys = (v) => ['ov', 'todo', 'talk', 'tree', 'rt', 'read', 'folder', 'bar'].filter((k) => v[k]).join(' ')
+        for (const [v, want] of [['files', 'tree'], ['todo', 'todo talk'], ['info', 'ov rt folder']]) {
+          await phoneTab(ph, bot.id, v); await until(async () => keys(await has(ph)) === want, `폰 «${v}» 탭에 선 것이 다르다 ` + JSON.stringify(await has(ph)), 5000)
+          const o = await has(ph); must(o.sw <= o.cw + 1 && o.docSw <= o.vw, `폰 «${v}» 가로 넘침 ` + JSON.stringify(o))
+          if (shots) await ph.screenshot({ path: join(shots, `rp-8-${v}-phone.png`) })
+        }
+        const r = await ph.evaluate(() => { const w = document.querySelector('[data-g="p-rt"] .rwhen'); return { when: w && w.getBoundingClientRect().width > 4 ? w.textContent : '', small: [...document.querySelectorAll('.pj-i button, .pj-v button')].map((b) => [b.textContent.trim().slice(0, 12), Math.round(b.getBoundingClientRect().height)]).filter((x) => x[1] < 44) } })
+        must(r.when.length > 1 && !r.small.length, '폰 «정보» 의 줄 ' + JSON.stringify(r))
+        // AL(`docs/LAYOUT.md` 불변식 1) · 안전영역은 한 곳에서만 센다 — 패널은 이미 하단 탭 위에 놓이므로 `--sab` 를 또 더하면 그만큼 빈 띠가 생긴다
+        const gap = () => ph.evaluate(() => Math.round(document.querySelector('.tabbar').getBoundingClientRect().top - document.querySelector('.panel').getBoundingClientRect().bottom))
         const g0 = await gap(); await ph.evaluate(() => document.documentElement.style.setProperty('--sab', '34px')); await wait(300); const g1 = await gap(); await ph.evaluate(() => document.documentElement.style.removeProperty('--sab')); await wait(300)
-        must(g1 - g0 <= 2 && g0 >= 0, '도구 막대가 안전영역을 또 센다(하단 탭과의 틈이 같이 커진다) ' + JSON.stringify({ g0, g1 }))
-        await ph.click('.ptools .tb.rt'); await ph.waitForSelector('.spop.rtpop .kv', { timeout: 3000 }); await wait(300)
-        const r = await ph.evaluate(() => { const m = document.querySelector('.spop.rtpop').getBoundingClientRect(); const w = document.querySelector('.spop.rtpop .kv .rwhen'); return { when: w && w.getBoundingClientRect().width > 4 ? (w.textContent ?? '') : '', minH: Math.min(...[...document.querySelectorAll('.spop.rtpop .kv')].map((x) => x.getBoundingClientRect().height)), inVw: m.left >= 0 && m.right <= innerWidth && m.top >= 0 && m.bottom <= innerHeight } })
-        must(r.minH >= 44 && r.inVw && r.when.length > 1, '폰 루틴 목록 ' + JSON.stringify(r))
-        if (shots) await ph.screenshot({ path: join(shots, 'rp-8-루틴-phone.png') })
-        await ph.click('.spop.rtpop .kv:has-text("아침 정리")'); await ph.waitForSelector('.modal.rted', { timeout: 4000 }); await wait(300)
-        await ph.evaluate(() => { const c = [...document.querySelectorAll('.modal.rted .modal-f button')].find((x) => /취소/.test(x.textContent ?? '')); c?.click() }); await wait(400)
-        await ph.click('.tabbar [data-tab="todo"]'); await wait(600)
-        const t = await ph.evaluate(() => { const p = document.querySelector('.panel'); return { ttl: p.querySelector('.hdr .ttl')?.textContent, ov: !!p.querySelector('.ovw'), bar: !!p.querySelector('.ptools'), todo: !!p.querySelector('.todo') } })
-        must(t.ttl === '할 일' && !t.ov && !t.bar && t.todo, '할 일 탭 ' + JSON.stringify(t))
-        if (shots) await ph.screenshot({ path: join(shots, 'rp-8-할일-phone.png') })
+        must(Math.abs(g1 - g0) <= 2, '패널이 안전영역을 또 센다 ' + JSON.stringify({ g0, g1 }))
+        await ph.tap('[data-g="p-rt"] .kv:has-text("아침 정리")'); await ph.waitForSelector('.modal.rted', { timeout: 4000 })
         must(!errs.length, '화면 오류 ' + errs.join(' | '))
       } finally { await ctx.close() }
     })
 
-    // 2026-12-10 — 오케스트레이터 ⋯ 에는 «모두 읽음» 하나뿐이라 안 읽은 것이 없으면 ⋯ 도 없다(안 읽은 것이 있을 때는 menu-audit 가 잰다)
-    await check('R9 관리자 패널은 개요 자리를 비운다 · 도구 막대에 명령·스킬이 없다', async () => {
+    await check('R9 관리자에는 프로젝트의 탭도 개요도 없다 · 루틴 · 파일 · 정리 대기로 가는 단추가 있다', async () => {
       const og = await br.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 })
       try {
         await og.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
-        await og.goto(`${base}/#bot=orch&full=1`); await og.waitForSelector('.composer', { timeout: 10000 }); await og.waitForSelector('.panel .ptools', { timeout: 5000 }); await wait(500)
-        const o = await og.evaluate(() => { const p = document.querySelector('.panel'); return { ttl: p.querySelector('.hdr .ttl')?.textContent, ov: !!p.querySelector('.ovw'), bar: [...p.querySelectorAll('.ptools .tb')].map((b) => (b.textContent ?? '').trim().replace(/\s*\d+$/, '') || b.getAttribute('aria-label')), sech: [...p.querySelectorAll('.sech')].map((e) => (e.querySelector('span')?.textContent ?? '').trim()) } })
-        must(o.ttl === '이 볼트에서' && !o.ov && JSON.stringify(o.bar) === JSON.stringify(['루틴']) && o.sech.includes('Inbox'), '관리자 패널 ' + JSON.stringify(o))
+        await og.goto(`${base}/#bot=orch&full=1`); await og.waitForSelector('[data-admin]', { timeout: 10000 }); await wait(500)
+        const o = await og.evaluate(() => ({ ov: !!document.querySelector('.ovw'), seg: !!document.querySelector('.pj-v'), ad: [...document.querySelectorAll('[data-admin] [data-ad]')].map((b) => b.dataset.ad) }))
+        must(!o.ov && !o.seg && ['routines', 'files', 'inbox', 'settings'].every((k) => o.ad.includes(k)), '관리자 ' + JSON.stringify(o))
         if (shots) await og.screenshot({ path: join(shots, 'rp-9-관리자-desktop.png') })
       } finally { await og.close() }
     })

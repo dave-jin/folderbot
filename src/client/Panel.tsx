@@ -131,7 +131,8 @@ export function Panel({ look = 'list', setLook, onAll, time, onTask, bot, sessio
      */}
     {only === 'info' ? <div className="pj-i">
       <section data-g="p-rt"><div className="wg-h"><span>이 프로젝트의 루틴</span></div>{rtRows}</section>
-      <section data-g="p-read"><div className="wg-h"><span>봇이 읽는 것</span></div>{onLinks ? <button className="kv" data-links onClick={onLinks}><Icon n="link" size={13} /><span className="n">이어진 폴더</span></button> : null}<HarnessList bot={bot} onOpenFile={onOpenFile} say={say} filesTick={filesTick} close={() => undefined} /></section>
+      {/* 지침 · 명령 · 스킬은 폰에서 뺀다(2026-09-23 Dave «하네스나 스킬 같은 건 모바일에서 보고 쓸 일이 없으니 제외») — 폰에는 이어진 폴더만 */}
+      {phone && !onLinks ? null : <section data-g="p-read"><div className="wg-h"><span>봇이 읽는 것</span></div>{onLinks ? <button className="kv" data-links onClick={onLinks}><Icon n="link" size={13} /><span className="n">이어진 폴더</span></button> : null}{phone ? null : <HarnessList bot={bot} onOpenFile={onOpenFile} say={say} filesTick={filesTick} close={() => undefined} />}</section>}
       <section data-g="p-folder"><div className="wg-h"><span>폴더</span></div>{moreRows}</section>
     </div> : null}
     {only === 'todo' || tab ? null : <div className={`pfoot ptools ${only ? 'sm' : ''}`}>

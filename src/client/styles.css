@@ -300,8 +300,8 @@ b,strong { color:var(--w); font-weight:600 }
 /* 채팅 외양은 **cursor 스타일**로 되돌렸다 (2026-09-13 Dave: «이전 스타일이 더 나»).
    ⛔ 「A · 문서처럼」의 26px 리듬 · 오른쪽 정렬 · 58ch · 머리줄 · 턴 경계선은 전부 되돌렸다.
    ✅ 남긴 것은 **기계 접기(.mach)** 와 **문서 링크칩(.pchip)** 둘뿐이다 — Dave 가 콕 집어 원한 것. */
-.chat-body { display:flex; flex-direction:column; gap:16px; padding:calc(var(--hh) + var(--sstrip, 0px) + var(--topchip, 0px) + 22px) 24px calc(var(--footh) + 12px + var(--settle, 0px)); width:100%; max-width:760px; align-self:center; flex:1 }
-.pinq { position:absolute; top:calc(var(--hh) + var(--sstrip, 0px) + var(--topchip, 0px) + 10px); left:50%; translate:-50% 0; width:calc(100% - 48px); max-width:712px; z-index:4; border:1px solid var(--hair); border-radius:8px; padding:8px 14px; color:var(--w); font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; box-shadow:var(--sh-1); cursor:pointer; animation:fadein var(--t-mid) var(--ease) }
+.chat-body { display:flex; flex-direction:column; gap:16px; padding:calc(var(--hh) + var(--topchip, 0px) + 22px) 24px calc(var(--footh) + 12px + var(--settle, 0px)); width:100%; max-width:760px; align-self:center; flex:1 }
+.pinq { position:absolute; top:calc(var(--hh) + var(--topchip, 0px) + 10px); left:50%; translate:-50% 0; width:calc(100% - 48px); max-width:712px; z-index:4; border:1px solid var(--hair); border-radius:8px; padding:8px 14px; color:var(--w); font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; box-shadow:var(--sh-1); cursor:pointer; animation:fadein var(--t-mid) var(--ease) }
 /* ⛔ 등장 애니메이션(4px 떠오르기)을 쓰지 않는다 — 글이 흘러드는 동안 다시 돌면 «다가가면 도망가는» 단추가 된다 */
 /* 🔴 가운데 맞춤은 `translate`(독립 속성)로 — `transform` 으로 두면 `.rb:active { transform:scale(.96) }` 이 **덮어써**
    누르는 순간 -50% 가 사라지고 단추가 오른쪽으로 반 폭 튄다(2026-09-17 Dave 폰 실측 · CLAUDE.md §5 «translate·scale 은 독립 속성»). */
@@ -2349,26 +2349,6 @@ code.code-path.root { text-decoration:underline dashed color-mix(in srgb, var(--
   .drill-w .wbtn { height:38px; padding:0 14px; font-size:14px; border-radius:12px } .drill-w .rld { min-height:32px; font-size:14px } .drill-w .meta .cut { font-size:13px }
 }
 
-/* ── 세션 줄 (2026-11-13 Dave 카드 · 가안 «가운데는 대화, 오른쪽은 폴더») ───────────────────────────────
-   채팅 머리줄 아래 한 줄. 넘치면 들어가는 만큼만 세우고 나머지는 «＋N» 단추의 목록으로 보낸다(`SessionStrip.tsx` · `core/stripFit`).
-   줄 높이(34)는 `--sstrip` 로 채팅 본문 · 고정 질문 · 놓기 자리가 같이 읽는다 — 줄이 없으면(폰 · 서브에이전트를 열어 보는 중) 0 이다. */
-.col.chat.has-strip { --sstrip:34px }
-.col.chat.has-strip .chat-hdr::after { display:none }
-.sstrip { position:absolute; left:0; right:0; top:var(--hh); height:34px; z-index:4; display:flex; align-items:center; gap:2px; padding:0 8px; background:var(--bg); border-bottom:1px solid var(--hair); min-width:0 }
-.sstrip::after { content:''; position:absolute; left:0; right:0; top:100%; height:28px; background:linear-gradient(180deg, var(--bg), var(--fade0)); pointer-events:none }
-.sstrip .gap { flex:1; min-width:0 }
-.stab { position:relative; flex:none; display:flex; align-items:center; gap:6px; max-width:168px; height:26px; padding:0 10px; border-radius:6px; font-size:13px; color:var(--t2); white-space:nowrap }
-.stab:hover { background:var(--hover); color:var(--t) } .stab.on { background:var(--sel); color:var(--w) }
-.stab .n { min-width:0; overflow:hidden; text-overflow:ellipsis } .stab.unread .n { color:var(--w); font-weight:600 }
-.stab .m { font-size:11px; color:var(--t3); font-family:var(--mono); flex:none } .stab .dot { flex:none }
-.stab .del { position:absolute; right:3px; top:3px; width:20px; height:20px; border-radius:6px; display:none; align-items:center; justify-content:center; color:var(--t3); background:var(--hover) }
-.stab.on .del { background:var(--sel) } .stab:hover .del { display:inline-flex } .stab .del:hover { color:var(--err) }
-.stab.edit { padding:0 4px; background:var(--sel) } .stab.edit .rin { width:150px; background:var(--bg2); border:1px solid var(--line2); border-radius:6px; height:22px; padding:0 6px; color:var(--w); font-size:13px; font-family:inherit; outline:0 }
-.stab.asklift { background:color-mix(in srgb, var(--run) 10%, transparent); color:var(--w) } .stab.asklift.answered { background:color-mix(in srgb, var(--done) 12%, transparent) }
-.splus { flex:none; width:26px; height:26px; border-radius:6px; display:inline-flex; align-items:center; justify-content:center; color:var(--t2) } .splus:hover { background:var(--hover); color:var(--w) }
-.smore { flex:none; display:inline-flex; align-items:center; gap:6px; height:26px; padding:0 9px; border:1px solid var(--line2); border-radius:6px; font-size:12px; color:var(--t); white-space:nowrap } .smore:hover, .smore.on { background:var(--sel); color:var(--w) }
-/* 폭을 재는 줄 — 보이지 않고 자리도 없다. 가로 넘침을 만들면 폭 검사(`fit.mjs`)가 빨강이다 */
-.smeas { position:absolute; left:0; top:0; width:0; height:0; overflow:hidden; visibility:hidden; pointer-events:none } .smeas > div { display:inline-flex; align-items:center; width:max-content }
 /* 뜨는 목록 — «＋N» 의 세션 목록 · 진행 줄의 «뒤에서 도는 일». 줄은 `.srow` · `.bgtasks` 를 그대로 쓴다 */
 .spop { background:var(--box); border:1px solid var(--line2); border-radius:8px; box-shadow:var(--sh-2); padding:5px 0; display:flex; flex-direction:column; gap:1px; font-size:13px }
 .spop .shr, .tsheet.sesssheet .shr { border:0; border-top:1px solid var(--line); margin:4px 0; width:100%; flex:none }
@@ -2575,7 +2555,7 @@ code.code-path.root { text-decoration:underline dashed color-mix(in srgb, var(--
 .topicmark button { display:inline-flex; align-items:center; gap:6px; color:var(--t2); border:1px solid var(--line); border-radius:999px; padding:3px 10px; font-size:12px } .topicmark button:hover { color:var(--w) } .topicmark small { color:var(--t3) }
 .app.phone .topicmark button { min-height:36px; padding:0 14px }
 /* «‹ 오케스트레이터로» — 카드에서 넘어온 폴더 봇 대화 위 */
-.retorch { position:absolute; top:calc(var(--hh) + var(--sstrip, 0px) + 6px); left:16px; z-index:5; display:inline-flex; align-items:center; gap:6px; height:30px; padding:0 12px; border:1px solid var(--hair); border-radius:999px; font-size:12px; color:var(--w) }
+.retorch { position:absolute; top:calc(var(--hh) + 6px); left:16px; z-index:5; display:inline-flex; align-items:center; gap:6px; height:30px; padding:0 12px; border:1px solid var(--hair); border-radius:999px; font-size:12px; color:var(--w) }
 .app.phone .retorch { top:calc(var(--hh) + 6px); left:12px; height:36px; padding:0 14px; font-size:13px }
 /* 폰 · «작업 N · 기다림 M» 칩 */
 .orchbar { position:absolute; top:calc(var(--hh) + 6px); left:0; right:0; display:flex; justify-content:center; z-index:5; pointer-events:none }
@@ -3276,10 +3256,11 @@ body:has(.shw) .app.app .toast.toast { top:calc(var(--sat) + 12px); bottom:auto;
 .cpt-f { gap:8px; margin-top:14px } .cpt-f .sp { flex:1 } .cpt-f .btn.ghost { margin-left:-12px } .cpt-k { margin:10px 0 0; font-size:12px; color:var(--t3) } .cpt-h { margin:14px -8px -4px; padding-top:8px; border-top:1px solid var(--line) } .cpt-h .prow.prow { display:flex; align-items:center; gap:9px; width:100%; min-height:34px; padding:6px 9px; border-radius:8px } .cpt-h .prow.prow.on, .cpt-h .prow:hover { background:var(--sel) } .cpt-h .prow.prow .n { flex:0 1 auto; max-width:none; min-width:0 } .cpt-h .prow.prow .sb { flex:none; margin-left:auto; max-width:40%; font-size:12px; color:var(--t3) } .cpt-h .sgrp { padding:4px 9px; font-size:12px; color:var(--t3) }
 .sheet .cpt { padding:4px 18px calc(var(--sab) + 12px) } .sheet .cpt-c { gap:8px } .sheet .cpt-c button { min-height:44px; padding:0 14px; font-size:14px } .sheet .cpt-f .btn { min-height:44px; padding:0 16px; font-size:16px } .sheet .cpt-f .btn.ghost { margin-left:-16px } .sheet .cpt-r { font-size:14px } .sheet .cpt-h .prow.prow { min-height:48px; font-size:16px } .sheet .cpt-h :is(.sgrp, .prow .sb) { font-size:14px }
 /* 관리자 */
+.app.phone .ad-b > [data-ad="usage"] { min-height:44px }
 .ad-b { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; display:flex; flex-direction:column; align-items:stretch; padding:12px 14px 16px } .ad-b > * { flex:none } .ad-p { margin:0 0 12px; font-size:12px; line-height:1.6; color:var(--t2) } .ad-b > .btn.primary { align-self:flex-start } .ad-t { display:flex; flex-wrap:wrap; gap:6px; margin:14px 0 10px } .ad-t .btn { min-height:28px; padding:3px 10px; font-size:12px } .ad-t .btn b { font-variant-numeric:tabular-nums } .ad-t .btn b.bad { color:var(--err) } .ad-b > section { margin-top:14px } .ad-f.sb-foot.two { margin-top:auto; padding:16px 0 0; font-size:12px; color:var(--t2) } .ad-f .r2 { display:flex; align-items:center; gap:8px; min-width:0 }
 .col.side.ad.ph { background:var(--bg) } .ad.ph .ad-b { padding:8px 16px calc(var(--sab) + 24px) } .app.phone .ad .ad-p { font-size:14px } .app.phone .ad :is(.ad-b > .btn.primary, .ad-t .btn) { min-height:44px; padding:0 14px; font-size:14px }
 /* 프로젝트 칸 — 할 일 · 파일 · 정보 */
-.pj-n { display:inline-flex; align-items:center; gap:8px; min-width:0 } .pj-s { flex:none; padding:8px 12px 4px } .pj-i { padding:8px 0 16px } .pj-i > section + section { margin-top:16px } .pj-i .wg-h { padding:0 16px } .pj-i .ph { display:flex; align-items:center; gap:8px; min-height:30px; margin-top:8px; padding:0 8px 0 16px; border:0; font-size:12px; font-weight:400; color:var(--t2) } .pj-i .ph .c { color:var(--t3) } .pj-i .ph .sp { flex:1 } .app.phone .pj-i .ph { min-height:44px; font-size:14px } .pj-i .shd { padding-left:16px }
+.pj-n { display:inline-flex; align-items:center; gap:8px; min-width:0 } .pj-s { flex:none; padding:8px 12px 4px } .pj-i { padding:8px 0 16px } .pj-i > section + section { margin-top:16px } .pj-i .wg-h { padding:0 16px } .pj-i .ph { display:flex; align-items:center; gap:8px; min-height:30px; margin-top:8px; padding:0 8px 0 16px; border:0; font-size:12px; font-weight:400; color:var(--t2) } .pj-i .ph .c { color:var(--t3) } .pj-i .ph .sp { flex:1 } .pj-i .shd { padding-left:16px }
 .pj-i > [data-g=p-folder] > button { display:flex; align-items:center; gap:9px; width:100%; min-height:32px; padding:4px 16px; color:var(--t2) } .pj-i > [data-g=p-folder] > button:hover { color:var(--w); background:var(--hover) } .pj-i > [data-g=p-folder] .k { font-size:12px; color:var(--t3) } .app.phone .pj-i > [data-g=p-folder] > button { min-height:48px; font-size:16px }
 .panel.pj .tdwrap > .sec.grow { min-height:0 }   /* 할 일이 적어도 아래의 «대화» 가 화면 밖으로 밀리지 않게 */ .pj .wg { padding:0 16px } .pj .pj-t { padding:0 0 12px } .pj .pj-t .wg-h { padding:0 16px } .app.phone .pj-s .seg { display:flex } .app.phone .pj-s .seg button { flex:1; min-height:44px; text-align:center; justify-content:center; font-size:14px }
 /* 폰 — 아래 탭 셋과 적는 알약 */

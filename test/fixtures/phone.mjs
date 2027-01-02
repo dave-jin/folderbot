@@ -35,3 +35,13 @@ export const phoneList = async (ph) => {
   }
   throw new Error(`폰에서 프로젝트 목록까지 못 갔다 — ${await at()}`)
 }
+/** 폰의 «관리자» 에서 한 줄 — 얼굴 단추는 «오늘» 과 프로젝트 목록의 머리에 있다. 화면 밖에 그려 둔 것도 있어 «있나» 가 아니라 자리를 옮긴 뒤 누른다 */
+export const phoneAdmin = async (ph, key) => {
+  if (!(await ph.$('[data-admin]:visible'))) {
+    await phoneList(ph); await ph.locator('.tabbar [data-tab="today"]').tap(); await wait(500)
+    const n = await ph.evaluate(() => [...document.querySelectorAll('[data-nav="admin"]')].findIndex((x) => { const r = x.getBoundingClientRect(); return r.width && x.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) }))
+    if (n < 0) throw new Error('폰 «오늘» 에 관리자 단추가 안 보인다')
+    await ph.locator('[data-nav="admin"]').nth(n).tap(); await ph.waitForSelector('[data-admin]:visible', { timeout: 6000 }); await wait(300)
+  }
+  await ph.locator(`[data-admin] [data-ad="${key}"]:visible`).first().tap()
+}

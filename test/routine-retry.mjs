@@ -20,6 +20,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { phoneTab } from './fixtures/phone.mjs'
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 const must = (cond, msg) => { if (!cond) throw new Error(msg) }
@@ -142,12 +143,12 @@ export async function routineRetry({ br, check, port = 7495, shots = '' }) {
       const ctx = await br.newContext(phone ? { viewport: vp, deviceScaleFactor: 2, hasTouch: true, isMobile: true } : { viewport: vp, deviceScaleFactor: 1 })
       const pg = await ctx.newPage(); const errs = []; pg.on('pageerror', (e) => errs.push(e.message))
       await pg.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
-      await pg.goto(phone ? `${base}/` : `${base}/#bot=${A.id}`); await pg.waitForSelector(`${phone ? '.mhome' : '.side.left'} .numrow .t-rt`, { timeout: 10000 }); await wait(700)
+      await pg.goto(phone ? `${base}/` : `${base}/#bot=${A.id}`); await pg.waitForSelector('[data-nav="admin"]:visible', { timeout: 10000 }); await wait(700)
       return { pg, ctx, errs }
     }
-    /** 루틴 보드를 연다 — 데스크톱은 왼쪽 목록의 «루틴» 칸, 폰은 봇 목록 화면의 같은 칸 */
-    const openBoard = async (pg, phone) => {
-      await pg.click(`${phone ? '.mhome' : '.side.left'} .numrow .t-rt`); await pg.waitForSelector('.modal.rt .rtgrp', { timeout: 6000 }); await wait(300)
+    /** 루틴 보드를 연다 — 관리자의 «루틴» 단추(맥 · 폰 같음 · OT 2027-01-02) */
+    const openBoard = async (pg) => {
+      await pg.locator('[data-nav="admin"]:visible').first().click(); await pg.click('[data-admin] [data-ad="routines"]', { timeout: 6000 }); await pg.waitForSelector('.modal.rt .rtgrp', { timeout: 6000 }); await wait(300)
     }
     const failGroup = (pg) => pg.evaluate(() => {
       const g = document.querySelector('.modal.rt .rtgrp[data-state="fail"]'); if (!g) return null
@@ -198,11 +199,12 @@ export async function routineRetry({ br, check, port = 7495, shots = '' }) {
       await pg.keyboard.press('Escape'); await wait(250)
     })
 
-    /** 그 봇의 루틴 시트를 연다 — 오른쪽 패널(폰은 «폴더» 화면)의 도구 막대 › 루틴 › 이름 */
+    /** 그 봇의 루틴 시트를 연다 — 프로젝트의 «정보» 탭 › 루틴 이름 */
     const openSheet = async (page, name) => {
-      await page.waitForSelector('.panel .ptools .tb.rt', { timeout: 6000 }); await page.click('.panel .ptools .tb.rt')
-      await page.waitForSelector('.spop.rtpop button.kv', { timeout: 3000 }); await wait(200)
-      must(await page.evaluate((n) => { const b = [...document.querySelectorAll('.spop.rtpop button.kv')].find((x) => x.querySelector('.n')?.textContent === n); b?.click(); return !!b }, name), `루틴 목록에 «${name}» 이 없다`)
+      if (await page.$('.app.phone')) await phoneTab(page, A.id, 'info')
+      else { if (!(await page.$('.pj-v button:visible'))) { await page.click(`.side.left .brow[data-id="${A.id}"]`); await wait(600) } await page.click('.pj-v button[data-v="info"]') }
+      await page.waitForSelector('[data-g="p-rt"] button.kv', { timeout: 4000 }); await wait(200)
+      must(await page.evaluate((n) => { const b = [...document.querySelectorAll('[data-g="p-rt"] button.kv')].find((x) => x.querySelector('.n')?.textContent === n); b?.click(); return !!b }, name), `루틴 목록에 «${name}» 이 없다`)
       await page.waitForSelector('.modal.rted .rtretry', { timeout: 4000 }); await wait(250)
     }
     const segOf = (page) => page.$eval('.modal.rted .rtretry', (s) => ({ on: s.querySelector('button.on')?.getAttribute('data-v'), label: s.closest('.field').querySelector('label').textContent, hint: s.closest('.field').querySelector('small')?.textContent ?? '' }))
@@ -252,9 +254,8 @@ export async function routineRetry({ br, check, port = 7495, shots = '' }) {
         if (shots) await mp.screenshot({ path: join(shots, 'rr-9-확인-phone.png') })
         await mp.tap('.modal.conf [data-conf="cancel"]'); await wait(300)
         await mp.keyboard.press('Escape'); await wait(300)
-        // 시트 — 그 봇의 «폴더» 화면에서 연다
+        // 시트 — 그 프로젝트의 «정보» 탭에서 연다
         await mp.goto(`${base}/#bot=${A.id}`); await mp.reload(); await mp.waitForSelector('.composer .cin', { timeout: 8000 }); await wait(500)
-        await mp.evaluate(() => { const t = [...document.querySelectorAll('.tabbar button, .mtabs button')].find((x) => /폴더/.test(x.textContent ?? '')); t?.click() }); await wait(500)
         await openSheet(mp, 'RR 끔')
         const s = await mp.$eval('.modal.rted .rtretry', (x) => { x.scrollIntoView({ block: 'center' }); const r = x.getBoundingClientRect(); const b = x.querySelector('button').getBoundingClientRect(); return { l: Math.round(r.left), r: Math.round(r.right), vw: innerWidth, sw: document.documentElement.scrollWidth, bh: Math.round(b.height), on: x.querySelector('button.on')?.getAttribute('data-v') } })
         must(s.l >= 0 && s.r <= s.vw && s.sw <= s.vw, '🔴 폰 시트에서 켬/끔이 화면 밖으로 나간다 ' + JSON.stringify(s))

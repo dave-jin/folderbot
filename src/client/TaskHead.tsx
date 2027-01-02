@@ -53,7 +53,9 @@ export interface HeadP {
 type Pop = { k: 'proj' | 'only' | 'day' | 'past' | 'more' | 'agent'; at: Anchor }
 export function TaskHead(p: HeadP) {
   const { s } = useStore(), { w, cur, x, acts, phone } = p, t = w.todo, provs = useProviders(), more = useRef<HTMLButtonElement>(null)
-  const [pop, setPop] = useState<Pop | null>(null), close = () => setPop(null), at = (k: Pop['k'], right = false) => (e: React.MouseEvent<HTMLElement>) => setPop({ k, at: anchorOf(e.currentTarget, { right }) })
+  const [pop, setPop] = useState<Pop | null>(null), close = () => setPop(null), at = (k: Pop['k'], right = false) => (e: React.MouseEvent<HTMLElement>) => { const open = e.detail === 0 ? pop?.k : was.current; was.current = undefined; setPop(open === k ? null : { k, at: anchorOf(e.currentTarget, { right }) }) }
+  // 같은 단추를 다시 누르면 닫힌다 — 누르는 순간 바깥 누르기가 먼저 닫아 버려, 눌리기 전에 무엇이 떠 있었는지 적어 둔다
+  const was = useRef<Pop['k'] | undefined>(undefined), note = () => { was.current = pop?.k }
   const own = cur && ofOrch(cur), bot = own ? s.bots.find((b) => b.orchestrator) : s.bots.find((b) => b.id === (cur && !cur.loose ? cur.botId : w.botId)), title = plainTitle(t?.title ?? w.title)
   const today = x?.d.day ?? '', past = cur && w.cur && cur.id !== w.cur.id, talks = [...(w.cur ? [w.cur] : []), ...w.past], when = t?.sched ?? '', auto = !!cur && !t && (own || !!cur.routine || !!cur.channel || !!cur.comm)
   const name = bot ? (bot.orchestrator ? '관리자' : bot.displayName || bot.name) : '프로젝트 없음', moving = cur?.moving
@@ -85,11 +87,11 @@ export function TaskHead(p: HeadP) {
       {t && x ? <><hr /><button data-th-done onClick={run(() => void x.done(t))}><Icon n="check" size={14} /><span className="el">{t.done ? '다시 하기' : '할 일 끝냄'}</span></button></> : null}
     </Float> : null}
   </>
-  if (phone) return <div className="th ph" data-th={w.key}>
+  if (phone) return <div className="th ph" data-th={w.key} onMouseDownCapture={note}>
     <div className="th-1">{p.back ? <button className="rb glassb" data-th-back onClick={p.back.run} title={`${p.back.name}로`} aria-label={`${p.back.name}로`}><Icon n="back" size={20} /></button> : null}<b className="th-t" title={title}>{title}</b>{p.sync}{p.onNew ? <button className="rb glassb" data-new-work onClick={p.onNew} title="새로 적기" aria-label="새로 적기"><Icon n="plus" size={20} /></button> : null}{moreBtn}</div>
     <div className="th-2">{check}{chip}{pastBtn && past ? pastBtn : null}<span className="sp" />{p.tab ? <Seg label="무엇을 볼까" cls="th-s th-v" value={p.tab.v === 'doc' ? p.pane?.v ?? 'doc' : 'chat'} options={p.pane ? [['chat', '대화'], ['task', '할 일'], ['file', '문서']] : [['chat', '대화'], ['doc', '문서']]} onChange={(v: 'chat' | 'doc' | 'task' | 'file') => { if (v === 'task' || v === 'file') p.pane?.set(v); p.tab?.set(v === 'chat' ? 'chat' : 'doc') }} /> : null}</div>{pops}
   </div>
-  return <div className="th" data-th={w.key}>
+  return <div className="th" data-th={w.key} onMouseDownCapture={note}>
     {p.back ? <button className="btn ghost sm th-b" data-th-back onClick={p.back.run}><Icon n="back" size={12} />{p.back.name}</button> : null}
     {check}<b className="th-t" title={title}>{title}</b>{keep}{chip}{dayBtn}{pastBtn}<span className="sp" />{p.sync}{pane}
     {p.doc ? <button className="btn ghost sm" data-th-doc aria-pressed={p.doc.on} onClick={p.doc.toggle} title="문서 칸 (⌘⇧D)">{p.doc.on ? '문서 접기' : '문서 펴기'}</button> : null}{moreBtn}{pops}
