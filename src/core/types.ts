@@ -1,4 +1,5 @@
 /** Folder Bot — 호스트·클라이언트가 공유하는 순수 타입 (Electron/DOM 의존 없음) */
+import type { MoveTo } from './loose'
 import type { FocusLast, FocusTimer } from './focus'
 import type { FocusCfg } from './focusCfg'
 import type { Draft } from './draft'
@@ -154,6 +155,10 @@ export interface SessionInfo {
   delegatedFrom?: string
   /** OS · 오케스트레이터가 맡긴 마지막 턴의 답 요약 — 작업 카드 밑(`core/oneThread`) */
   replySum?: ReplySum
+  /** OT · 프로젝트 없는 대화 — `botId` 는 오케스트레이터지만 오케스트레이터의 대화가 아니다(`core/loose`) */
+  loose?: boolean
+  /** OT · 하던 일이 끝나면 옮길 자리 */
+  moving?: MoveTo
   /** PO · 이 세션이 맡은 할 일의 번호(todo.md 줄의 `t:`) — 상태는 `core/taskSess` 가 셈한다 */
   task?: string
   /** GD · 할 일을 넘겨 열었지만 아직 안 보낸 세션 — `fill` 시킬 말을 짓는 중 · `ready` 입력칸에 채워 뒀다(사람이 고쳐서 보낸다) */
@@ -377,6 +382,8 @@ export type Frame =
   /** BQ-9 · 연결(Bridge) 화면을 다시 읽어라 — 편지 들어옴·보냄·끊김·설정. 내용은 싣지 않는다(`GET /api/bridges`) */
   | { ev: 'bridges' }
   /** DR · 입력창 초안이 바뀌었다 — 같은 세션을 연 다른 기기가 받아 이어 쓴다. 보내서 비우면 draft 는 null */
+  /** OT · 대화가 다른 봇으로 옮겨 갔다 — 그 대화를 보던 화면이 주소를 따라 옮긴다 */
+  | { ev: 'moved'; sid: string; from: string; to: string; loose?: boolean }
   | { ev: 'draft'; botId: string; sid: string; draft: Draft | null; by: string }
   /** FM · 포커스 모드가 바뀌었다 — focus 가 null 이면 꺼졌다. `last` 는 끝났지만 아직 안 고른 집중 · `ear` 는 소리를 낼 화면. 재접속 때는 `/api/state` 로 맞춘다 */
   | { ev: 'focus'; focus: FocusTimer | null; last: FocusLast | null; ear: string }

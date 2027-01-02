@@ -30,6 +30,7 @@ import { TaskTools } from './taskTools'
 import { giveTask, type GiveIn, type GiveOut } from './give'
 import { live } from '../core/taskSess'
 import { INBOX_ID } from '../core/day'
+import { LOOSE_RULES_MD } from '../core/loose'
 import { plainTitle } from '../core/docTodo'
 import { headSum, turnReply } from '../core/oneThread'
 import { llmTodoPrompt } from './todoPromptLLM'
@@ -143,7 +144,7 @@ export class Host {
     this.notifier = new Notifier(cfg)
     this.notifier.onEvent = (n) => this.broadcast({ ev: 'notify', n })
     this.day = new DayService({ root: this.registry.root, dataDir: dataDir(), host: () => hostname(), bots: () => this.registry.bots(), inboxRel: () => this.registry.rules.roles.inbox[0],
-      broadcast: (f) => { this.broadcast(f); this.alarmsSoon() }, noteTitle: (id, t) => this.noteTodoTitle(id, t), log: (m) => this.log(m), calOwner: () => (this.ownsRoutines() ? undefined : this.routineOwner()) })
+      broadcast: (f) => { this.broadcast(f); this.alarmsSoon() }, noteTitle: (id, t) => this.noteTodoTitle(id, t), moveTalks: (t, a, b) => this.moveTalks(t, a, b), log: (m) => this.log(m), calOwner: () => (this.ownsRoutines() ? undefined : this.routineOwner()) })
     // AL · 일정 · 시간을 잡은 할 일 · 아침 모음 — 주인 맥 하나만 울린다
     this.alarms = new Alarms({ file: join(dataDir(), 'alarms.json'), gcal: this.day.gcal, day: this.day, prefs: () => this.notifier.prefs(), owner: () => this.ownsRoutines(), log: (m) => this.log(m), habits: () => this.day.habits.alarms(),
       ring: (r) => this.notifier.emit(r.kind, ORCH_ID, r.title, r.body, undefined, { ref: r.ref, silent: r.silent, until: r.until }) })
@@ -167,7 +168,7 @@ export class Host {
     setOauthToken(cfg.claudeOauthToken)
     // BT · 세션 토큰이 든 설정을 0600 파일로 넘긴다(argv 에 토큰을 싣지 않는다) — host/mcpAuth.ts
     this.sessions.mcpUrl = (sid, botId) => this.mcpAuth.configFile(botId, sid, cfg.port)
-    this.sessions.systemPromptFor = (bot) => this.systemPrompt(bot)
+    this.sessions.systemPromptFor = (bot, loose) => this.systemPrompt(bot, loose)
     this.sessions.botOf = (id) => this.registry.bot(id)
     // 🔴 폴더를 옮기면 봇 줄은 레지스트리가, 세션 cwd·봇 id 는 여기서 같은 신호로 고친다(2026-11-20) — 도구 답 글이 쓸 수를 채운다
     this.registry.on('moved', (list: BotMoved[]) => {
@@ -253,6 +254,13 @@ export class Host {
     //    먼저 보내면 화면은 늘 «오류도 없고 다음 실행도 모르는» 낡은 판을 받는다.
     this.registry.on('bots', (bots: Bot[], meta?: { reorderedBy?: 'orchestrator' }) => { this.routines.reschedule(bots); this.routineNotes.sync(bots); this.broadcast({ ev: 'bots', bots, ...(meta ?? {}) }); this.watcher.sync(bots) })
     this.sessions.on('sessions', (botId: string) => this.broadcast({ ev: 'sessions', botId, sessions: this.sessions.list(botId) }))
+    // OT · 대화가 옮겨 갔다 — 쓰다 만 글 · 로그인을 기다리던 말 · 그 대화를 보던 화면이 따라간다
+    this.sessions.on('moved', (r: SessionRec, from: string) => {
+      const draft = this.drafts.move(from, r.botId, r.id)
+      for (const q of this.queued) if (q.sessionId === r.id) q.botId = r.botId
+      if (draft && from !== r.botId) this.broadcast({ ev: 'draft', botId: r.botId, sid: r.id, draft, by: 'move' })
+      this.broadcast({ ev: 'moved', sid: r.id, from, to: r.botId, ...(r.loose ? { loose: true } : {}) })
+    })
     this.sessions.on('chat', (sessionId: string, item, replace: boolean) => this.broadcast({ ev: 'chat', sessionId, item, replace }))
     this.sessions.on('files', (botId: string) => this.broadcast({ ev: 'files', botId }))
     this.sessions.on('task', (r: SessionRec, task: BgTask) => this.broadcast({ ev: 'task', sessionId: r.id, botId: r.botId, task }))   // EA · 맡긴 일 한 줄
@@ -323,8 +331,9 @@ export class Host {
     })
   }
 
-  systemPrompt(bot: Bot): string {
+  systemPrompt(bot: Bot, loose = false): string {
     const parts: string[] = []
+    if (loose) return [LOOSE_RULES_MD, this.registry.todoRules() ?? TODO_RULES_PROMPT, DEVICE_RULES_MD, VISUAL_RULES_MD].join('\n\n')   // OT · 오케스트레이터 지침을 안 준다
     // BH · orch_ask — 볼트의 orchestrator.md·폴더 CLAUDE.md 가 옛 판이어도 규칙이 닿게 시스템 프롬프트로도 준다(DEVICE_RULES_MD 와 같은 이유)
     if (bot.orchestrator) { const op = this.registry.orchestratorPrompt(); parts.push(op); if (!op.includes('봇이 보낸 요청')) parts.push(ORCH_REQUEST_RULES_MD); else if (!op.includes('Dave 가 직접 한 말')) parts.push(`## 봇이 보낸 요청에 붙은 Dave 원문 (orch_ask)\n${DAVE_SAID_RULES_MD}`) }   // CS · 옛 orchestrator.md 에도 닿게
     else parts.push(`너는 Folder Bot 의 봇이다. 폴더 "${bot.rel}" 안에서 일한다. 산출물은 이 폴더에 둔다.\n${ORCH_ASK_HINT}\n${ORCH_REPORT_HINT}`)
@@ -374,13 +383,33 @@ export class Host {
   give(x: GiveIn): GiveOut {
     return giveTask({
       day: this.day, orchId: ORCH_ID, bot: (id) => this.registry.bot(id), sessions: (t) => this.sessions.ofTask(t),
-      open: (id, name, task) => this.sessions.create(this.registry.bot(id)!, name, { task, unsent: 'fill' }).id,
+      open: (id, name, task, loose) => this.sessions.create(this.registry.bot(id)!, name, { task, unsent: 'fill', loose }).id,
       blank: (id, sid) => isEmptyDraft(this.drafts.get(id, sid)), refill: (sid) => this.sessions.setUnsent(sid, 'fill'),
       // ⚠ 초안을 먼저 알리고 표시를 바꾼다 — 화면은 `ready` 를 보고 입력칸을 풀고 초점을 준다
-      fill: (id, sid, v) => { if (!this.sessions.get(sid)?.unsent) return; const draft = this.drafts.set(id, sid, { ...v, at: Date.now() }, 'give'); this.broadcast({ ev: 'draft', botId: id, sid, draft, by: 'give' }); this.sessions.setUnsent(sid, 'ready') },
+      fill: (_id, sid, v) => { const r = this.sessions.get(sid); if (!r?.unsent) return; const id = r.botId /* OT · 짓는 사이 다른 폴더로 옮겨졌을 수 있다 */, draft = this.drafts.set(id, sid, { ...v, at: Date.now() }, 'give'); this.broadcast({ ev: 'draft', botId: id, sid, draft, by: 'give' }); this.sessions.setUnsent(sid, 'ready') },
       fail: (sid, why) => { this.log(`넘긴 할 일의 시킬 말을 못 채웠어요 · ${sid} · ${why}`); this.sessions.failStart(sid, why) },
       write: (t) => llmTodoPrompt(t)
     }, x)
+  }
+  /**
+   * OT · 할 일이 다른 프로젝트로 갔다 — 그 할 일의 대화(지난 대화까지)를 함께 옮긴다. 인박스로 가면 프로젝트 없는 대화가 된다.
+   * 오케스트레이터에게 맡긴 대화처럼 그 할 일의 폴더에 있지 않던 것은 제자리에 둔다.
+   */
+  private moveTalks(task: string, from: string, to: string): void {
+    const at = (s: { botId: string; loose?: boolean }, place: string) => (place === INBOX_ID ? !!s.loose : s.botId === place && !s.loose)
+    const bot = this.registry.bot(to === INBOX_ID ? ORCH_ID : to); if (!bot) return
+    for (const s of this.sessions.ofTask(task)) if (at(s.moving ? { botId: s.moving.botId, loose: s.moving.loose } : s, from)) try { this.sessions.moveTo(s.id, bot, to === INBOX_ID) } catch (e) { this.log(`할 일은 옮겼지만 대화를 못 옮겼어요 · ${s.id} · ${(e as Error).message}`) }
+  }
+  /**
+   * OT · 대화를 다른 프로젝트로. 할 일의 대화면 할 일이 함께 간다(`only` 면 대화만). `to` 는 봇 id · `inbox`(프로젝트 없음) · 오케스트레이터(되돌릴 때만).
+   * 문서에 적은 할 일은 그 문서와 함께 있어야 하므로 대화만 간다.
+   */
+  moveSession(sid: string, to: string, only = false): { how: 'moved' | 'later' | 'same'; from: string; task: boolean } {
+    const r = this.sessions.get(sid); if (!r) throw new Error('세션을 찾지 못했어요')
+    const loose = to === INBOX_ID, bot = this.registry.bot(loose ? ORCH_ID : to); if (!bot) throw new Error('옮길 프로젝트를 찾지 못했어요')
+    const from = r.loose ? INBOX_ID : r.botId, hit = !only && r.task && to !== ORCH_ID ? this.day.byTask(r.task) : null
+    if (hit && !hit.rel && hit.botId === from && from !== to) { this.day.assign(hit.t.line, hit.t.title, to, from); return { how: r.moving ? 'later' : 'moved', from, task: true } }
+    return { how: this.sessions.moveTo(sid, bot, loose), from, task: false }
   }
   /** BE · 봇당 4개 — 쉬는 워커가 있으면 재우고 자리를 낸다. 전부 일하는 중이면 까닭을 돌려준다 */
   private noRoom(botId: string): string | null {
@@ -410,7 +439,7 @@ export class Host {
     // 🔴 봇끼리 오가는 말은 받는 봇의 «🤝 소통» 세션 하나로 (2026-10-02 Dave) — 세션을 집어 보냈으면 그 세션으로(답 돌려주기)
     if (!r && from && !name) r = this.sessions.commOf(bot, from)
     if (!r) {
-      const list = this.sessions.list(bot.id).filter((x) => sessArea(x) === 'chat')   // 사람의 «이어서» 는 자동화 세션(소통·채널·루틴·봇끼리)으로 가지 않는다(CC)
+      const list = this.sessions.list(bot.id).filter((x) => sessArea(x) === 'chat' && !x.loose)   // 사람의 «이어서» 는 자동화 세션(소통·채널·루틴·봇끼리)으로 가지 않는다(CC)
       if (!name && list.length && !from) r = this.sessions.get(list[0].id)
       if (!r) {
         // BE · 봇당 4개도 같은 규칙 — 넘치면 그 봇의 가장 오래 안 쓴 쉬는 워커를 재운다. 전부 일하는 중일 때만 거절한다.

@@ -5,6 +5,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { secretAt } from './outside'
 import type { BotMoved, Registry } from './registry'
 import { ORCH_ID } from './registry'
+import { INBOX_ID } from '../core/day'
+import { LOOSE_TOOLS } from '../core/loose'
 import type { Host } from './host'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { existsSync } from 'node:fs'
@@ -121,13 +123,17 @@ const BRIDGE_SEND: Tool = { name: 'bridge_send', description: '연결(Bridge) �
  * 다른 봇으로 넘기면 볼트 규칙 ①(폴더 봇끼리 직접 말하지 않는다)이 무너지므로 호스트가 막는다(callTool 'bot_send').
  */
 const BOT_SEND_SELF: Tool = { name: 'bot_send', description: '파일을 고쳐야 하는 일을 이 봇 자신의 «🤝 소통» 세션에 넘긴다(bot 에는 이 봇 이름). 이 채널은 다른 봇에게는 넘길 수 없다 — 다른 폴더가 필요하면 상대에게 오케스트레이터로 다시 물어 달라고 답한다. 소통 세션의 턴이 끝나면 결과가 이 채널로 돌아온다 — 원 편지 id 를 re 로 단 done 편지로 돌려준다.', inputSchema: obj({ bot: { type: 'string', description: '이 봇 자신(이름·경로·id)' }, text: { type: 'string' }, re: { type: 'string', description: '이 일이 어느 편지의 일인지(편지 id) — 이 턴의 편지가 하나면 비워도 된다' } }, ['bot', 'text']) }
-export function mcpTools(botId: string, bridge = false, directChannel = false): Tool[] {
+export function mcpTools(botId: string, bridge = false, directChannel = false, loose = false): Tool[] {
+  if (loose) return COMMON.filter((t) => LOOSE_TOOLS.has(t.name))   // 🔴 OT · 프로젝트 없는 대화는 오케스트레이터 자리에 있어도 오케스트레이터가 아니다
   const base = botId === ORCH_ID ? [...COMMON, ...ORCH] : directChannel ? [...COMMON, BOT_SEND_SELF] : COMMON
   return bridge || directChannel ? [...base, BRIDGE_SEND] : base
 }
 const canBridge = (host: Host, botId: string): boolean => !!host.bridges?.peersFor(botId).length
 /** DA · 이 세션이 폴더 봇의 연결 채널인가(오케스트레이터 채널은 아니다) */
 const directChannelOf = (host: Host, botId: string, sid: string): string | null => { const r = sid ? host.sessions.get(sid) : undefined; return r?.channel && r.botId === botId && botId !== ORCH_ID ? r.channel : null }
+
+/** 이 세션이 쓸 수 있는 도구 — 목록과 호출이 같은 판정을 쓴다 */
+const toolsFor = (host: Host, botId: string, sid: string): Tool[] => mcpTools(botId, canBridge(host, botId), !!directChannelOf(host, botId, sid), !!(sid && host.sessions.get(sid)?.loose))
 
 export async function handleMcp(host: Host, botId: string, req: IncomingMessage, res: ServerResponse, body: string, sid = ''): Promise<void> {
   let msg: Rpc
@@ -136,10 +142,10 @@ export async function handleMcp(host: Host, botId: string, req: IncomingMessage,
   const error = (code: number, message: string) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, error: { code, message } })) }
   if (msg.method === 'initialize') return reply({ protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'folderbot', version: host.version } })
   if (msg.method === 'notifications/initialized' || msg.method === 'ping') { res.writeHead(msg.id === undefined ? 202 : 200, { 'content-type': 'application/json' }); res.end(msg.id === undefined ? '' : JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: {} })); return }
-  if (msg.method === 'tools/list') return reply({ tools: mcpTools(botId, canBridge(host, botId), !!directChannelOf(host, botId, sid)) })
+  if (msg.method === 'tools/list') return reply({ tools: toolsFor(host, botId, sid) })
   if (msg.method === 'tools/call') {
     const name = String(msg.params?.name ?? ''); const args = (msg.params?.arguments ?? {}) as Record<string, unknown>
-    if (!mcpTools(botId, canBridge(host, botId), !!directChannelOf(host, botId, sid)).some((t) => t.name === name)) return error(-32601, `이 봇은 ${name} 을 쓸 수 없어요`)
+    if (!toolsFor(host, botId, sid).some((t) => t.name === name)) return error(-32601, `이 봇은 ${name} 을 쓸 수 없어요`)
     // BS · 루틴·다른 봇·편지가 시작한 턴에서는 되돌리기 어려운 도구를 거절한다(core/turnGuard)
     const rec0 = sid ? host.sessions.get(sid) : undefined
     const blocked = turnBlock(name, rec0?.turnFrom, rec0?.turnGrant)
@@ -386,7 +392,7 @@ async function callTool(host: Host, botId: string, name: string, a: Record<strin
     }
     case 'todo_update': {
       const { key: _, ...to } = a, [op] = readOps([{ ...to, op: 'update', key: s('key') }]); if (op.op !== 'update') throw new Error('못 읽었어요')
-      const { op: _o, key, ...rest } = op, r = host.tasks.update(key, rest, botId === ORCH_ID ? undefined : botId); return `고쳤어요 · ${r.title} · ${r.folder}${r.next ? ` · 다음은 ${r.next}` : ''}`
+      const { op: _o, key, ...rest } = op, r = host.tasks.update(key, rest, host.sessions.get(sid)?.loose ? INBOX_ID : botId === ORCH_ID ? undefined : botId); return `고쳤어요 · ${r.title} · ${r.folder}${r.next ? ` · 다음은 ${r.next}` : ''}`
     }
     case 'todo_replan': return replanText(await host.day.replan.run(a.dry === true), a.dry === true)
     case 'todo_add': case 'todo_propose': {

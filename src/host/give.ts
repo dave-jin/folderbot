@@ -16,7 +16,7 @@ import { DayError, type DayService } from './day'
  * 하던 세션의 대화와 입력칸은 건드리지 않는다.
  * - 답은 세션을 만든 즉시 돌려준다. 시킬 말을 짓는 데(Haiku) 몇 초가 걸리는 동안은 `unsent: 'fill'` 이고 화면이 입력칸을 잠근다.
  * - 아직 안 보낸 세션이나 도는 세션이 있으면 새로 만들지 않고 그것을 돌려준다. 고쳐 둔 글은 덮지 않고, 비어 있을 때만 다시 채운다. `again` 이면 하나 더 연다.
- * - 인박스의 일은 먼저 그 폴더로 옮긴다. 워커는 보낼 때 뜨므로 여기서는 봇의 자리를 보지 않는다.
+ * - OT · 인박스의 일을 폴더 없이 넘기면 프로젝트 없는 대화가 열린다(2027-01-02). 폴더를 고르면 먼저 그 폴더로 옮긴다. 워커는 보낼 때 뜨므로 여기서는 봇의 자리를 보지 않는다.
  */
 export interface GiveIn { who: string; line: number; title: string; /** 인박스의 일이 갈 폴더 · 오케스트레이터에게 맡길 때는 그 이름 */ to?: string; /** 고쳐 쓴 시킬 말 — 할 일에도 남긴다 */ prompt?: string; again?: boolean }
 export interface GiveOut { sid: string; botId: string; folder: string; made: boolean; /** 화면이 목록 프레임을 기다리지 않고 바로 그 세션으로 간다 */ info?: SessionInfo }
@@ -26,7 +26,7 @@ export interface GiveDeps {
   bot: (id: string) => { id: string; name: string; abs: string } | undefined
   sessions: (task: string) => SessionInfo[]
   /** 안 보낸 세션을 만든다(`unsent: 'fill'`) */
-  open: (botId: string, name: string, task: string) => string
+  open: (botId: string, name: string, task: string, loose?: boolean) => string
   /** 그 세션의 입력칸이 비었나 */
   blank: (botId: string, sid: string) => boolean
   /** 다시 짓는 중으로 */
@@ -39,21 +39,21 @@ export interface GiveDeps {
 export interface GiveDraft { text: string; attach: DraftAtt[] }
 export function giveTask(d: GiveDeps, x: GiveIn): GiveOut {
   const t = d.day.claim(x.who, x.line, x.title), inbox = t.botId === INBOX_ID, orch = x.to === d.orchId
-  if (inbox && !x.to) throw new DayError(400, '어느 폴더로 넘길지 골라 주세요')
+  const loose = inbox && !x.to
   if (!inbox && x.to && !orch && x.to !== t.botId) throw new DayError(400, '이 할 일은 다른 폴더에 있어요 — 먼저 옮겨 주세요')
-  const bot = d.bot(orch ? d.orchId : inbox ? x.to! : t.botId); if (!bot) throw new DayError(404, '폴더를 찾지 못했어요')
+  const bot = d.bot(orch || loose ? d.orchId : inbox ? x.to! : t.botId); if (!bot) throw new DayError(404, '폴더를 찾지 못했어요')
   const write = (sid: string, to: { id: string; name: string; abs: string }) => { void (async () => {
     try { d.fill(to.id, sid, await giveDraft(d, t.id, to, x.prompt?.trim())) } catch (e) { d.fail(sid, (e as Error).message) }
   })() }
+  if (inbox && !orch && !loose) d.day.assign(t.line, t.title, bot.id, t.who)   // OT · 먼저 옮긴다 — 하던 대화가 있으면 함께 따라온다
   const l = x.again ? [] : d.sessions(t.id), on = l.find((s) => live(s)) ?? l.find((s) => s.unsent && s.botId === bot.id)
   if (on) {
     const own = d.bot(on.botId)
     if (own && on.unsent === 'ready' && d.blank(on.botId, on.id)) { d.refill(on.id); write(on.id, own) }
     return { sid: on.id, botId: on.botId, folder: own?.name ?? bot.name, made: false, info: d.sessions(t.id).find((s) => s.id === on.id) }
   }
-  if (inbox && !orch) d.day.assign(t.line, t.title, bot.id, t.who)
   if (x.prompt?.trim()) d.day.setPrompt(t.id, x.prompt.trim())
-  const sid = d.open(bot.id, plainTitle(t.title), t.id)
+  const sid = d.open(bot.id, plainTitle(t.title), t.id, loose)
   write(sid, bot)
   return { sid, botId: bot.id, folder: bot.name, made: true, info: d.sessions(t.id).find((s) => s.id === sid) }
 }

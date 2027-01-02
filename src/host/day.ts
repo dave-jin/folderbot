@@ -42,6 +42,8 @@ export interface DayDeps {
   broadcast: (f: Frame) => void
   /** 호스트가 쓴 줄이라고 적어 둔다 — 봇 줄 지키는 장치(CK-3)가 사람 줄을 제안으로 돌리지 않게 */
   noteTitle: (botId: string, title: string) => void
+  /** OT · 할 일이 다른 폴더로 갔다 — 그 할 일의 대화도 옮긴다 */
+  moveTalks?: (task: string, from: string, to: string) => void
   log?: (m: string) => void
   gcal?: Gcal
   /** 이 볼트의 캘린더를 다른 맥이 맞추면 그 맥 이름 — 루틴과 같은 주인(`.claude/ops.yml` 의 `host`). 여기가 맞추면 undefined */
@@ -397,9 +399,9 @@ export class DayService {
     return { id, title: t.title, line: t.line, botId: p.id, who: keyOf(p) }
   }
   /** 번호로 할 일을 다 읽는다 */
-  byTask(id: string): { t: TodoItem; botId: string; abs: string; /** 볼트에서 본 파일 */ at: string; note: TaskDetail } | null {
+  byTask(id: string): { t: TodoItem; botId: string; abs: string; /** 볼트에서 본 파일 */ at: string; note: TaskDetail; /** 문서에 적은 일 — 그 문서와 함께 있어야 한다 */ rel?: string } | null {
     const x = this.byId(id); if (!x) return null; const rel = x.p.rel ?? basename(todoPath(x.p.abs))
-    return { t: x.t, botId: x.p.id, abs: x.p.abs, at: rel, note: this.detail(keyOf(x.p), x.t.line, x.t.title) }
+    return { t: x.t, botId: x.p.id, abs: x.p.abs, at: rel, ...(x.p.rel ? { rel: x.p.rel } : {}), note: this.detail(keyOf(x.p), x.t.line, x.t.title) }
   }
   setPrompt(id: string, prompt: string): void { const x = this.byId(id); if (!x) return; const r = noteWrite(x.p.abs, x.t.line, { prompt: prompt.slice(0, 4000) }, x.p.rel); if (r) this.sent(x.p, r.items) }
   /** 세션을 지울 때 — 그 세션이 한 일 한 줄을 «지난 경위» 에 남긴다. 같은 말은 두 번 적지 않는다 */
@@ -474,6 +476,7 @@ export class DayService {
     const to = this.place(toId); if (!to || to.abs === p.abs) throw new DayError(404, '옮길 폴더를 찾지 못했어요')
     if (p.rel) throw new DayError(400, '문서에 적은 일은 그 문서와 함께 있어요 — 문서를 옮기면 같이 가요')
     this.carry(p, t, to, section); this.sync.kick()
+    if (t.id) this.d.moveTalks?.(t.id, p.id, to.id)   // OT · 그 할 일의 대화도 함께 간다
     return to.name
   }
   private carry(p: Place, t: TodoItem, to: Place, section: string): void {

@@ -995,7 +995,7 @@ export class Gateway {
           if (v === 'bad') return json(400, { error: '세션 id 를 쓸 수 없어요' })
           if (v === 'same') return json(200, h.sessions.info(h.sessions.get(id)!))
         }
-        const s = h.sessions.create(bot, String(b.name ?? '새 세션'), { permissionMode: isPermMode(b.permissionMode) ? b.permissionMode : undefined, model: b.model ? String(b.model) : undefined, vendor: vd, id })
+        const s = h.sessions.create(bot, String(b.name ?? '새 세션'), { permissionMode: isPermMode(b.permissionMode) ? b.permissionMode : undefined, model: b.model ? String(b.model) : undefined, vendor: vd, id, ...(b.loose === true && bot.orchestrator ? { loose: true } : {}) })
         return json(200, h.sessions.info(s))
       }
       if (sub === 'send' && m === 'POST') {
@@ -1504,6 +1504,8 @@ export class Gateway {
         }
         return json(404, { error: 'not found' })
       }
+      // OT · 다른 프로젝트로 옮기기 — `to` 는 봇 id · `inbox`(프로젝트 없음) · 오케스트레이터(되돌릴 때). 할 일의 대화면 할 일이 함께 간다(`only` 면 대화만)
+      if (sub === 'move' && m === 'POST') { const b = await body(); try { return json(200, { ok: true, ...h.moveSession(r.id, String(b.to ?? ''), b.only === true), info: h.sessions.info(r) }) } catch (e) { return json(400, { error: (e as Error).message }) } }
       // CC · 자동화 세션(소통·채널)에 보낸 사람 말은 새 채팅으로 갈라진다 — 화면이 그 세션으로 넘어가게 id 를 돌려준다
       if (sub === 'send' && m === 'POST') { const b = await body(); const sid = h.sendToBot(bot, String(b.text), r.id, undefined, undefined, { client: clientOf(who, b.client) }); return json(200, { ok: true, sessionId: sid }) }
       // CL-1 B · 고쳐 다시 = 되감기 — 못 하면 { ok: false } 로 답하고 화면이 A(이어서 고치기)로 보낸다

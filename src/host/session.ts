@@ -4,7 +4,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { EventEmitter } from 'node:events'
 import { randomUUID } from 'node:crypto'
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, utimesSync } from 'node:fs'
 import { dirname, join, sep } from 'node:path'
 import { homedir } from 'node:os'
 import { transition, shouldNotify } from '../core/stateMachine'
@@ -27,7 +27,8 @@ import { channelSpawn, channelVerdict, type Trust } from '../core/bridges'
 import { DOOR_HIDE } from '../core/todoDoor'
 import { DOOR_SERVER } from '../core/doorApps'
 import { compactReason, rotateReason } from '../core/compact'
-import { extraComms, forkHandover, migrateArea, takeoverMode } from '../core/autoArea'
+import { autoKind, extraComms, forkHandover, migrateArea, takeoverMode } from '../core/autoArea'
+import { movedPrelude, type MoveTo } from '../core/loose'
 import { askAdd, askClose, askSeen, type AskMark } from '../core/askMark'
 import { atomicWrite, dataDir, ensureDir } from './paths'
 import { rewindPoint } from '../core/rewind'
@@ -113,20 +114,25 @@ export function transcriptPath(cwd: string, sid: string): string | null {
 /**
  * 🔴 폴더를 옮긴 세션의 CLI 기록을 새 경로 자리에도 둔다 (2026-11-20). CLI 는 기록을 «cwd 를 바꾼 이름» 폴더에 두는데,
  *    폴더를 옮기면 새 cwd 의 자리에는 기록이 없다. 다른 자리의 기록으로 `--resume` 하는지는 CLI 판마다 다를 수 있어,
- *    워커를 띄우기 직전에 새 자리에 없으면 찾은 기록(서브에이전트 폴더 포함)을 복사한다. 옛 파일은 지우지 않는다.
+ *    워커를 띄우기 직전에 찾은 기록(서브에이전트 폴더 포함)을 복사한다. 옛 파일은 지우지 않는다.
+ * 🔴 OT · **가장 새 기록을 가져온다** (2027-01-02). 대화를 다른 프로젝트로 옮겼다가 되돌리면 새 자리에 이미 옛 기록이 있다.
+ *    종전에는 «있으면 그대로» 라 그사이 한 말을 통째로 잊었다(실측). 있어도 다른 자리 것이 더 새것이면 덮는다 —
+ *    같은 세션 id 의 기록은 이어 쓰기만 하므로 새것이 옛것을 품는다.
  * ⚠ 띄우기 직전에만 한다 — 옮길 때 복사하면 그때 돌던 턴이 옛 자리에 마저 쓴 내용이 빠진다.
  * @returns 복사했으면 true
  */
 export function carryTranscript(cwd: string, sid: string): boolean {
   const base = process.env.CLAUDE_CONFIG_DIR ? join(process.env.CLAUDE_CONFIG_DIR, 'projects') : join(homedir(), '.claude', 'projects')
   const slugs = [cwd.normalize('NFC'), cwd, cwd.normalize('NFD')].map((c) => c.replace(/[^a-zA-Z0-9]/g, '-'))
-  if (slugs.some((sl) => existsSync(join(base, sl, `${sid}.jsonl`)))) return false
-  const src = transcriptPath(cwd, sid); if (!src) return false
-  const dest = join(base, slugs[0])
+  const at = (d: string) => { const f = join(base, d, `${sid}.jsonl`); try { const st = statSync(f); return { f, d, t: st.mtimeMs, size: st.size } } catch { return null } }
   try {
+    const have = slugs.map(at).find((x) => x)
+    const src = readdirSync(base).map(at).filter((x) => x !== null).sort((a, b) => b.t - a.t || b.size - a.size)[0]
+    if (!src || (have && (src.f === have.f || src.t <= have.t || slugs.includes(src.d)))) return false
+    const dest = join(base, have?.d ?? slugs[0])
     mkdirSync(dest, { recursive: true })
-    copyFileSync(src, join(dest, `${sid}.jsonl`))
-    const sub = join(dirname(src), sid)
+    copyFileSync(src.f, join(dest, `${sid}.jsonl`)); utimesSync(join(dest, `${sid}.jsonl`), new Date(), new Date(src.t))   // 시각도 같게 — 다시 띄울 때 또 덮지 않는다
+    const sub = join(base, src.d, sid)
     if (existsSync(sub)) cpSync(sub, join(dest, sid), { recursive: true })
     return true
   } catch { return false }
@@ -386,6 +392,12 @@ export interface SessionRec {
   adopted?: boolean
   exChannel?: boolean
   exComm?: boolean
+  /** OT · 프로젝트 없는 대화 — 기록은 오케스트레이터 자리에 있지만 오케스트레이터가 아니다(도구 · 지침을 안 받는다 · `core/loose`) */
+  loose?: boolean
+  /** OT · 답이 끝나면 옮길 자리 — 도는 턴과 뒤에서 도는 일은 끊지 않는다 */
+  moving?: MoveTo
+  /** OT · 옮긴 뒤 아직 말을 안 보냈다 — 첫 말 앞에 «어디서 어디로 옮겼다» 를 워커에게만 한 번 알린다 */
+  movedFrom?: { botId: string; loose?: boolean; name: string; abs: string }
   /** CC · 갈라 연 채팅의 첫 턴에 워커에게만 앞세우는 맥락 — 화면의 사람 말과 자동 제목에는 안 붙는다 */
   prelude?: string
   /** BV-2 · 갈아타기 중(인수인계를 쓰는 턴) · 새 채널이 받은 인수인계 — 다음에 보내는 말 앞에 한 번 붙는다 */
@@ -479,6 +491,8 @@ export interface ManagerEvents {
   activity: (s: SessionRec) => void
   permission: (s: SessionRec, req: PermissionRequest) => void
   sessions: (botId: string) => void
+  /** OT · 대화가 다른 봇으로 옮겨 갔다 — 초안 · 보류된 말 · 화면 주소가 따라간다 */
+  moved: (s: SessionRec, fromBot: string) => void
   files: (botId: string) => void
   /** EA · 맡긴 일 한 줄이 생기거나 바뀌었다 */
   task: (s: SessionRec, t: BgTask) => void
@@ -519,7 +533,7 @@ export class SessionManager extends EventEmitter {
    */
   maxLive = 15
   mcpUrl: (sid: string, botId: string) => string | undefined = () => undefined
-  systemPromptFor: (bot: Bot) => string = () => ''
+  systemPromptFor: (bot: Bot, loose?: boolean) => string = () => ''
   bin?: string
   /** 새 세션이 물려받는 기본값 — 기존 세션은 만들 때의 값을 유지한다 */
   /**
@@ -580,7 +594,7 @@ export class SessionManager extends EventEmitter {
   }
   info(r: SessionRec): SessionInfo {
     const w = this.workers.get(r.id)
-    return { id: r.id, botId: r.botId, name: r.name, vendor: r.vendor, state: r.state, cliSessionId: r.cliSessionId, createdAt: r.createdAt, lastActivity: r.lastActivity, inflight: r.inflight, lastReplyAt: r.lastReplyAt, readAt: r.readAt, alive: !!w?.alive, hibernated: !w && !!r.cliSessionId, bg: bgRunCount(r.tasks, r.items), pending: w ? [...w.pending.values()] : [], lastError: r.lastError, routine: r.routine, ...(r.comm ? { comm: true } : {}), ...(r.task ? { task: r.task } : {}), ...(r.unsent ? { unsent: r.unsent } : {}), ...(r.channel ? { channel: r.channel } : {}), ...(r.delegatedFrom && !r.comm ? { delegated: true } : {}), ...(r.delegatedFrom ? { delegatedFrom: r.delegatedFrom } : {}), ...(r.adopted ? { adopted: true } : {}), ...(r.exChannel ? { exChannel: true } : {}), ...(r.exComm ? { exComm: true } : {}), ...(r.queue?.length ? { queue: r.queue } : {}), ...(r.held ? { held: true } : {}), ...(r.stopped ? { stopped: r.stopped } : {}), activity: r.activity, turnStartedAt: r.turnStartedAt, ...(r.docReq ? { docReq: r.docReq } : {}), model: r.model, effort: r.effort, permissionMode: r.permissionMode, ...(this.liveModeOf(r, w) ? { liveMode: this.liveModeOf(r, w) } : {}), ...(r.modeApplied ? { modeApplied: r.modeApplied } : {}), ctx: r.ctx, restartPending: r.restartPending, ...(r.slash?.length ? { slashN: r.slash.length } : {}), ...(r.asks?.length ? { asks: r.asks } : {}), ...(r.replySum ? { replySum: r.replySum } : {}) }
+    return { id: r.id, botId: r.botId, name: r.name, vendor: r.vendor, state: r.state, cliSessionId: r.cliSessionId, createdAt: r.createdAt, lastActivity: r.lastActivity, inflight: r.inflight, lastReplyAt: r.lastReplyAt, readAt: r.readAt, alive: !!w?.alive, hibernated: !w && !!r.cliSessionId, bg: bgRunCount(r.tasks, r.items), pending: w ? [...w.pending.values()] : [], lastError: r.lastError, routine: r.routine, ...(r.comm ? { comm: true } : {}), ...(r.loose ? { loose: true } : {}), ...(r.moving ? { moving: r.moving } : {}), ...(r.task ? { task: r.task } : {}), ...(r.unsent ? { unsent: r.unsent } : {}), ...(r.channel ? { channel: r.channel } : {}), ...(r.delegatedFrom && !r.comm ? { delegated: true } : {}), ...(r.delegatedFrom ? { delegatedFrom: r.delegatedFrom } : {}), ...(r.adopted ? { adopted: true } : {}), ...(r.exChannel ? { exChannel: true } : {}), ...(r.exComm ? { exComm: true } : {}), ...(r.queue?.length ? { queue: r.queue } : {}), ...(r.held ? { held: true } : {}), ...(r.stopped ? { stopped: r.stopped } : {}), activity: r.activity, turnStartedAt: r.turnStartedAt, ...(r.docReq ? { docReq: r.docReq } : {}), model: r.model, effort: r.effort, permissionMode: r.permissionMode, ...(this.liveModeOf(r, w) ? { liveMode: this.liveModeOf(r, w) } : {}), ...(r.modeApplied ? { modeApplied: r.modeApplied } : {}), ctx: r.ctx, restartPending: r.restartPending, ...(r.slash?.length ? { slashN: r.slash.length } : {}), ...(r.asks?.length ? { asks: r.asks } : {}), ...(r.replySum ? { replySum: r.replySum } : {}) }
   }
   /**
    * EB · 이 세션이 **실제로** 도는(돌) 모드 — 살아 있는 워커가 말한 값이 정본이다. 워커가 없거나 아직 말해 주지 않았으면,
@@ -628,9 +642,9 @@ export class SessionManager extends EventEmitter {
    * BO · `id` 는 화면이 미리 정한 새 세션 id 다 — 화면이 호스트 답을 기다리지 않고 그 세션으로 먼저 간다(2026-10-08).
    * ⚠ 형식이 틀리거나 이미 쓰인 id(지운 기록 파일 포함)는 받지 않는다 — 부르는 쪽(`gateway`)이 먼저 거른다(`acceptId`).
    */
-  create(bot: Bot, name: string, opts: { permissionMode?: PermissionMode; model?: string; effort?: string; routine?: string; vendor?: 'claude' | 'codex'; delegatedFrom?: string; comm?: boolean; id?: string; channel?: string; trust?: Trust; task?: string; unsent?: 'fill' } = {}): SessionRec {
+  create(bot: Bot, name: string, opts: { permissionMode?: PermissionMode; model?: string; effort?: string; routine?: string; vendor?: 'claude' | 'codex'; delegatedFrom?: string; comm?: boolean; id?: string; channel?: string; trust?: Trust; task?: string; unsent?: 'fill'; loose?: boolean } = {}): SessionRec {
     const id = opts.id ?? `s_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
-    const r: SessionRec = { id, botId: bot.id, name, cwd: bot.repo ?? bot.abs, cliSessionId: null, state: 'idle', createdAt: Date.now(), lastActivity: Date.now(), items: [], ctxFresh: true, routine: opts.routine, ...(opts.task ? { task: opts.task, named: true } : {}), ...(opts.unsent ? { unsent: opts.unsent } : {}), ...(opts.delegatedFrom ? { delegatedFrom: opts.delegatedFrom } : {}), ...(opts.comm ? { comm: true } : {}), ...(opts.channel ? { channel: opts.channel, trust: opts.trust ?? 'propose', named: true } : {}), permissionMode: (opts.vendor ?? bot.vendor) === 'codex' ? undefined : opts.permissionMode ?? this.defaultPermissionMode, ...(opts.permissionMode && (opts.vendor ?? bot.vendor) !== 'codex' ? { modeExplicit: true } : {}), vendor: opts.vendor ?? bot.vendor, model: opts.model ?? this.defaults[opts.vendor ?? bot.vendor].model, effort: opts.effort ?? this.defaults[opts.vendor ?? bot.vendor].effort }
+    const r: SessionRec = { id, botId: bot.id, name, cwd: bot.repo ?? bot.abs, cliSessionId: null, state: 'idle', createdAt: Date.now(), lastActivity: Date.now(), items: [], ctxFresh: true, routine: opts.routine, ...(opts.loose ? { loose: true } : {}), ...(opts.task ? { task: opts.task, named: true } : {}), ...(opts.unsent ? { unsent: opts.unsent } : {}), ...(opts.delegatedFrom ? { delegatedFrom: opts.delegatedFrom } : {}), ...(opts.comm ? { comm: true } : {}), ...(opts.channel ? { channel: opts.channel, trust: opts.trust ?? 'propose', named: true } : {}), permissionMode: (opts.vendor ?? bot.vendor) === 'codex' ? undefined : opts.permissionMode ?? this.defaultPermissionMode, ...(opts.permissionMode && (opts.vendor ?? bot.vendor) !== 'codex' ? { modeExplicit: true } : {}), vendor: opts.vendor ?? bot.vendor, model: opts.model ?? this.defaults[opts.vendor ?? bot.vendor].model, effort: opts.effort ?? this.defaults[opts.vendor ?? bot.vendor].effort }
     this.recs.set(id, r)
     this.persist(r)
     this.emit('sessions', bot.id)
@@ -706,6 +720,39 @@ export class SessionManager extends EventEmitter {
     if (intoBot) for (const id of extraComms([...this.recs.values()])) { const r = this.recs.get(id)!; r.comm = undefined; r.exComm = true; this.persist(r) }
     this.emit('sessions', fromBot); if (intoBot) this.emit('sessions', intoBot)
     return { sessions, running }
+  }
+  /** OT · 지금 옮기면 하던 일이 끊기나 — 도는 턴 · 걸린 질문 · 뒤에서 도는 일 */
+  private midWork(r: SessionRec): boolean { return r.state === 'running' || r.state === 'awaiting_input' || !!this.workers.get(r.id)?.pending.size || !!r.rotating || bgRunCount(r.tasks, r.items) > 0 }
+  /**
+   * 🔴 OT · **대화 하나를 다른 프로젝트로 옮긴다** (2027-01-02 Dave «할 일 하나에 대화 하나»). 대화 id · 기록 · 모델은 그대로이고
+   *    자리(cwd)와 봇(지침 · 도구)이 바뀐다. 쉬는 워커는 재우고, 다음 말에 새 자리에서 `--resume` 한다(`carryTranscript`).
+   *    일하는 중이면 끊지 않고 `moving` 으로 적어 뒀다가 끝나면 옮긴다(`settleMove`).
+   *    «항상 허용» 은 옛 폴더에서 한 약속이라 가져가지 않는다.
+   * @returns moved 옮겼다 · later 끝나면 옮긴다 · same 이미 거기 있다
+   */
+  moveTo(id: string, to: Bot, loose = false): 'moved' | 'later' | 'same' {
+    const r = this.recs.get(id); if (!r) throw new Error('세션을 찾지 못했어요')
+    if (r.comm || r.channel || autoKind(this.info(r))) throw new Error('자동으로 도는 세션은 옮길 수 없어요')
+    if (r.botId === to.id && !!r.loose === loose) { if (r.moving) { r.moving = undefined; this.persist(r); this.emit('sessions', r.botId) } return 'same' }
+    if (this.midWork(r)) { r.moving = { botId: to.id, ...(loose ? { loose: true } : {}) }; this.persist(r); this.emit('sessions', r.botId); return 'later' }
+    const fromBot = r.botId, from = r.movedFrom ?? { botId: r.botId, ...(r.loose ? { loose: true } : {}), name: this.placeName(r.botId, r.loose), abs: r.cwd }
+    const w = this.workers.get(r.id); if (w) { w.kill(); this.workers.delete(r.id); this.clearApprovals(r.id) }
+    const back = from.botId === to.id && !!from.loose === loose
+    Object.assign(r, { botId: to.id, cwd: to.repo ?? to.abs, loose: loose || undefined, moving: undefined, grants: undefined, docReq: undefined, restartPending: false, movedFrom: back || !r.cliSessionId ? undefined : from })
+    // 옮긴 자취는 한 줄 — 말 없이 잇달아 옮기면 그 줄을 고친다
+    if (r.items.length) { const last = r.items[r.items.length - 1], text = `${back ? '다시 ' : ''}«${this.placeName(to.id, loose)}» 로 옮겼어요`, again = last.kind === 'system' && / 로 옮겼어요$/.test(last.text); this.push(r, { id: again ? last.id : itemId('s'), t: Date.now(), kind: 'system', text }, again) }
+    this.persist(r); this.emit('moved', r, fromBot)
+    this.emit('sessions', fromBot); if (fromBot !== to.id) this.emit('sessions', to.id)
+    return 'moved'
+  }
+  /** 사람이 읽는 자리 이름 */
+  private placeName(botId: string, loose?: boolean): string { const b = this.botOf(botId); return loose ? '프로젝트 없음' : b ? b.displayName || b.name : botId }
+  /** OT · 끝나기를 기다리던 옮기기 — 일이 끝났으면 지금 옮긴다. 그사이 갈 곳이 없어졌으면 그만둔다 */
+  settleMove(r: SessionRec): boolean {
+    if (!r.moving || this.midWork(r)) return false
+    const m = r.moving, to = this.botOf(m.botId); r.moving = undefined
+    if (!to) { this.persist(r); this.emit('sessions', r.botId); return false }
+    return this.moveTo(r.id, to, !!m.loose) === 'moved'
   }
   /**
    * BW · 지운 지 7일 지난 세션 파일을 휴지통으로 (2026-10-09 · 맥미니 실측 317개 중 154개가 지운 표시만 남아 있었다).
@@ -1174,6 +1221,7 @@ export class SessionManager extends EventEmitter {
   /** 턴이 끝났다 — ① 대기 말이 있으면 하나 내보낸다 ② 없으면 컨텍스트가 클 때 압축한다 */
   afterTurn(r: SessionRec): void {
     if (!this.recs.has(r.id) || r.state === 'running' || r.state === 'awaiting_input') return
+    this.settleMove(r)   // OT · 기다리던 옮기기가 먼저다 — 대기 말은 새 자리에서 나간다
     const bot = this.botOf(r.botId); if (!bot) return
     if (r.rotating) { this.finishRotate(r, bot); return }
     if (r.held) return   // CL-1 · 사람이 멈췄다 — 대기 말도 압축도 사람이 [이어 보내기] 할 때까지
@@ -1218,7 +1266,7 @@ export class SessionManager extends EventEmitter {
     if (nr.queue?.length) this.afterTurn(nr)
   }
   /** 호스트가 다시 뜬 뒤 — 남아 있던 대기열을 내보낸다 */
-  drainAll(): void { for (const r of this.recs.values()) if (r.queue?.length) this.afterTurn(r) }
+  drainAll(): void { for (const r of this.recs.values()) if (r.queue?.length || r.moving) this.afterTurn(r) }
   /**
    * 자동 압축 — `/compact` 를 사람 말 대신 **시스템 줄**로 적고 보낸다(대화에 사람이 안 한 말이 서지 않게).
    * 압축 뒤 컨텍스트 측정값은 다음 턴에 새로 온다 — 그때까지 옛 값으로 또 압축하지 않게 지운다.
@@ -1250,7 +1298,7 @@ export class SessionManager extends EventEmitter {
       // ⚠ 모델 이름은 CLI 마다 다르다 — Claude 이름(claude-opus-5)을 Codex 에 넘기면 그 자리에서 죽는다.
       //    Codex 것처럼 보이는 이름만 넘기고 아니면 CLI 의 기본값에 맡긴다.
       ? new CodexWorker({ cwd: r.cwd, resume: r.cliSessionId, model: fitsProvider('codex', r.model) ? r.model : undefined, effort: r.effort, sandbox: this.codexSandbox, apiKey: this.openaiApiKey, addDirs: extraDirs(bot) })
-      : new ClaudeWorker({ cwd: r.cwd, resume: r.cliSessionId, ...(r.rewindAt ? { resumeAt: r.rewindAt } : {}), permissionMode: this.modeFor(r), explicitMode: true /* 🔴 늘 넘긴다 — 안 넘기면 CLI 가 그 맥의 설정(맥미니는 auto)을 따른다 */, addDirs: extraDirs(bot), mcpConfig: this.mcpUrl(r.id, bot.id), model: r.model, effort: r.effort, grants: r.channel ? undefined : r.grants, name: `${bot.name}-${r.name}`, appendSystemPrompt: this.systemPromptFor(bot) || undefined, bin: this.bin, ...(r.channel ? channelWorkerSpec(r.trust ?? 'propose', r.daveMay) : {}) })
+      : new ClaudeWorker({ cwd: r.cwd, resume: r.cliSessionId, ...(r.rewindAt ? { resumeAt: r.rewindAt } : {}), permissionMode: this.modeFor(r), explicitMode: true /* 🔴 늘 넘긴다 — 안 넘기면 CLI 가 그 맥의 설정(맥미니는 auto)을 따른다 */, addDirs: extraDirs(bot), mcpConfig: this.mcpUrl(r.id, bot.id), model: r.model, effort: r.effort, grants: r.channel ? undefined : r.grants, name: `${r.loose ? '프로젝트 없음' : bot.name}-${r.name}`, appendSystemPrompt: this.systemPromptFor(bot, r.loose) || undefined, bin: this.bin, ...(r.channel ? channelWorkerSpec(r.trust ?? 'propose', r.daveMay) : {}) })
     this.workers.set(r.id, w)
     /**
      * 🔴 CL-1 B · 갈아 끼운 옛 워커(되감기가 죽인 것)의 줄·종료는 버린다 — 늦게 온 `exit` 가 새 워커를 띄운 뒤
@@ -1414,6 +1462,7 @@ export class SessionManager extends EventEmitter {
     for (const t of changed) this.emit('task', r, t)
     // BG · 턴 밖에서 도는 수가 바뀌면 세션 정보(`bg`)도 다시 보낸다 — 종전에는 다음 상태 변화까지 «진행 중» 띠·탭이 몰랐다
     if (bgRunCount(r.tasks, r.items) !== before) this.emit('sessions', r.botId)
+    if (r.moving) queueMicrotask(() => this.settleMove(r))   // OT · 뒤에서 돌던 일이 턴 없이 끝났을 때
     this.persistSoon(r)
   }
   /** EA · 맡긴 일 한 줄을 고친다 — 열쇠는 도구 호출 id. 없는 줄이면 아무 일도 안 한다 */
@@ -1668,7 +1717,7 @@ export class SessionManager extends EventEmitter {
     if (!resend) this.push(r, { id: itemId('u'), t: Date.now(), kind: 'user', text, ...(from ? { from } : {}) })
     // J-1 · 워커에게만 기기 블록을 앞세운다 — 채팅에는 사람의 글 그대로
     // 🔴 남아 있던 미뤄진 질문은 이 글로 닫는다 — 안 닫으면 같은 질문 카드가 둘 선다(ClaudeWorker.sendClosingAsks)
-    const pre = slash ? undefined : r.prelude; if (!slash) r.prelude = undefined
+    const pre = slash ? undefined : [r.movedFrom ? movedPrelude(r.movedFrom, { name: this.placeName(r.botId, r.loose), abs: r.cwd }) : '', r.prelude].filter(Boolean).join('\n\n'); if (!slash) { r.prelude = undefined; r.movedFrom = undefined }
     const wtext = slash ? text.trim() : withClient(pre ? `${pre}\n\n---\n\n${text}` : text, client)
     const closed = w instanceof ClaudeWorker ? w.sendClosingAsks(wtext) : (w.send(wtext), [])
     for (const id of closed) this.closeTool(r, id, '글로 답했어요', true)

@@ -17,8 +17,8 @@ export const VAULT_OPS = 'orch'
  * 세션이 어느 갈래 카드인가. 순서가 우선순위다 — orch → comm → channel(bridge) → 입양 안 된 루틴 → folder.
  * 입양된 루틴(`adopted`)은 사람이 이어 쓴 세션이라 folder 로 본다.
  */
-export function cardChannel(rec: { botId: string; comm?: boolean; channel?: unknown; routine?: string; adopted?: boolean }): CardChannel {
-  if (rec.botId === VAULT_OPS) return 'orch'
+export function cardChannel(rec: { botId: string; loose?: boolean; comm?: boolean; channel?: unknown; routine?: string; adopted?: boolean }): CardChannel {
+  if (rec.botId === VAULT_OPS) return rec.loose ? 'folder' : 'orch'   // OT · 프로젝트 없는 대화는 한 가지 일이다 — 조각내지 않는다
   if (rec.comm) return 'comm'
   if (rec.channel != null) return 'bridge'
   if (rec.routine && !rec.adopted) return 'routine'

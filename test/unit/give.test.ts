@@ -21,7 +21,7 @@ beforeEach(() => {
   day = new DayService({ root, dataDir: mkdtempSync(join(tmpdir(), 'fb-dd-')), host: () => 'mac', bots: () => bots, inboxRel: () => undefined, broadcast: () => {}, noteTitle: () => {} })
   d = {
     day, orchId: 'orch', bot: (id) => bots.find((b) => b.id === id), sessions: (t) => made.filter((s) => s.task === t) as SessionInfo[],
-    open: (botId, name, task) => { const id = `s_${made.length + 1}`; made.push({ id, botId, name, task, state: 'idle', unsent: 'fill', cliSessionId: null, createdAt: Date.now(), lastActivity: Date.now(), pending: [] }); return id },
+    open: (botId, name, task, loose) => { const id = `s_${made.length + 1}`; made.push({ id, botId, name, task, ...(loose ? { loose } : {}), state: 'idle', unsent: 'fill', cliSessionId: null, createdAt: Date.now(), lastActivity: Date.now(), pending: [] }); return id },
     blank: (_b, sid) => !box.get(sid), refill: (sid) => { made.find((s) => s.id === sid)!.unsent = 'fill' },
     fill: (b, sid, v) => { if (v.text.includes('터져라')) throw new Error('못 적었어요'); filled.push({ bot: b, sid, ...v }); box.set(sid, v.text); made.find((s) => s.id === sid)!.unsent = 'ready' }, fail: (sid, why) => failed.push(`${sid} ${why}`), write: async (t) => { wrote++; asked.push(t); return '초안을 읽고 다듬어 줘.' }
   }
@@ -55,8 +55,8 @@ describe('PO · GD · 폴더로 넘기기', () => {
   })
   it('GD · 도는 세션이 있으면 안 보낸 것보다 그것이 먼저다', () => { giveTask(d, at('강의안')); giveTask(d, { ...at('강의안'), again: true }); Object.assign(made[1], { unsent: undefined, state: 'running' }); expect(giveTask(d, at('강의안'))).toMatchObject({ sid: 's_2', made: false }) })
   it('도는 세션이 없으면 다시 넘길 때 새 세션이 열린다', () => { giveTask(d, at('강의안')); Object.assign(made[0], { unsent: undefined, cliSessionId: 'c', lastReplyAt: 5, readAt: 5 }); expect(giveTask(d, at('강의안'))).toMatchObject({ sid: 's_2', made: true }) })
-  it('인박스의 일은 폴더를 골라야 하고, 고르면 그 폴더로 옮겨 간 뒤 그 세션에 채운다', async () => {
-    expect(() => giveTask(d, at('우유 사기'))).toThrow('어느 폴더로'); expect(made).toHaveLength(0)
+  it('OT · 인박스의 일은 폴더를 안 고르면 프로젝트 없는 대화로 열리고, 고르면 그 폴더로 옮겨 간 뒤 그 세션에 채운다', async () => {
+    const a = giveTask(d, at('우유 사기')); expect(a).toMatchObject({ botId: 'orch', made: true }); expect(made[0]).toMatchObject({ loose: true }); expect(md('')).toContain('우유'); made.length = 0; filled.length = 0; await tick(); filled.length = 0
     giveTask(d, { ...at('우유 사기'), to: 'b2' }); await tick(); expect(md('책')).toContain('우유 사기'); expect(md('')).not.toContain('우유'); expect(row('우유 사기')).toMatchObject({ botId: 'b2', id: made[0].task }); expect(filled[0].bot).toBe('b2')
   })
   it('오케스트레이터에게 맡기면 할 일은 제자리에 있고 세션만 거기서 돈다. 인박스의 일만 «폴더 없는 일» 로 짓는다', async () => { giveTask(d, { ...at('강의안'), to: 'orch' }); expect(made[0].botId).toBe('orch'); expect(row('강의안').botId).toBe('b1'); giveTask(d, { ...at('우유 사기'), to: 'orch' }); expect(row('우유 사기').botId).toBe('inbox'); await tick(); expect(asked.map((x) => !!x.orch)).toEqual([false, true]) })

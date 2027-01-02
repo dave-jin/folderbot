@@ -41,6 +41,12 @@ export class DraftStore {
     return isEmptyDraft(d) ? null : d
   }
 
+  /** OT · 대화가 다른 봇으로 옮겨 갔다 — 쓰다 만 글이 따라간다 */
+  move(fromBot: string, toBot: string, sid: string): Draft | null {
+    const a = this.key(fromBot, sid), d = this.map.get(a); if (!d || fromBot === toBot) return d ?? null
+    this.map.delete(a); this.map.set(this.key(toBot, sid), d); this.flushSoon(); return d
+  }
+
   private flushSoon(): void {
     if (this.t) return
     this.t = setTimeout(() => { this.t = null; this.flush() }, 500)
