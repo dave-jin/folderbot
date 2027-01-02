@@ -8578,7 +8578,7 @@ try {
       const to = '2. Projects/2026-12-05_이동검사'
       const mv = await mcp('tools/call', { name: 'folder_move', arguments: { from: made.rel, to } })
       const text = mv.result?.content?.[0]?.text ?? ''
-      if (!/봇 1개가 같은 id·대화째 따라 옮겨졌어요\(대화 1개\)/.test(text)) fail('🔴 MV: folder_move 답에 «따라 옮겨졌어요» 가 없다 · ' + text)
+      if (!/봇 1개가 같은 id·세션째 따라 옮겨졌어요\(세션 1개\)/.test(text)) fail('🔴 MV: folder_move 답에 «따라 옮겨졌어요» 가 없다 · ' + text)
       const after = (await api('/bots')).find((x) => x.id === bot.id)
       if (!after || after.rel !== to) fail('🔴 MV: 옮긴 봇이 같은 id 로 목록에 없다 · ' + JSON.stringify(after))
       if (!(await api(`/bots/${bot.id}/sessions`)).some((x) => x.id === s1.id)) fail('🔴 MV: 옮긴 뒤 그 봇의 대화가 사라졌다')
