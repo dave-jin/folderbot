@@ -133,7 +133,9 @@ const canBridge = (host: Host, botId: string): boolean => !!host.bridges?.peersF
 const directChannelOf = (host: Host, botId: string, sid: string): string | null => { const r = sid ? host.sessions.get(sid) : undefined; return r?.channel && r.botId === botId && botId !== ORCH_ID ? r.channel : null }
 
 /** 이 세션이 쓸 수 있는 도구 — 목록과 호출이 같은 판정을 쓴다 */
-const toolsFor = (host: Host, botId: string, sid: string): Tool[] => mcpTools(botId, canBridge(host, botId), !!directChannelOf(host, botId, sid), !!(sid && host.sessions.get(sid)?.loose))
+const toolsFor = (host: Host, botId: string, sid: string): Tool[] => mcpTools(botId, canBridge(host, botId), !!directChannelOf(host, botId, sid), !!sid && notOrch(host, botId, sid))
+/** 🔴 OT · 프로젝트 없는 대화도 `/mcp/orch` 로 들어온다. 그 대화를 프로젝트로 옮기거나 지운 뒤 옛 주소로 부르면 «모르는 대화» 가 되므로, 관리자 대화로 확인된 것에만 관리자 도구를 연다 */
+const notOrch = (host: Host, botId: string, sid: string): boolean => { const r = host.sessions.get(sid); return !!r?.loose || (botId === ORCH_ID && r?.botId !== ORCH_ID) }
 
 export async function handleMcp(host: Host, botId: string, req: IncomingMessage, res: ServerResponse, body: string, sid = ''): Promise<void> {
   let msg: Rpc
@@ -396,9 +398,10 @@ async function callTool(host: Host, botId: string, name: string, a: Record<strin
     }
     case 'todo_replan': return replanText(await host.day.replan.run(a.dry === true), a.dry === true)
     case 'todo_add': case 'todo_propose': {
-      const b = reg.bot(botId); if (!b) throw new Error('봇을 못 찾았어요')
+      const rec = sid ? host.sessions.get(sid) : undefined
+      const b = reg.bot(rec?.loose && rec.moving ? rec.moving.botId : botId); if (!b) throw new Error('봇을 못 찾았어요')   // OT · 답이 끝나면 옮길 대화의 할 일은 갈 프로젝트에 적는다
       const due = s('due').trim(); if (due && !/^\d{4}-\d{2}-\d{2}$/.test(due)) throw new Error('마감은 YYYY-MM-DD 로 주세요(바깥에서 정해진 날만)')
-      const rec = sid ? host.sessions.get(sid) : undefined; const from = rec?.turnFrom
+      const from = rec?.turnFrom
       // 사람이 «할 일로 적어 줘» 한 턴의 todo_add 만 정식 줄 — 나머지는 제안(CK-3 규칙 2와 그 예외)
       const proposed = name === 'todo_propose' || (from !== undefined && !host.routineAdds(rec) && (from !== 'human' || !asksTodo(lastHumanText(rec?.items ?? []))))   // `todo: add` 를 켠 루틴도 바로 넣는다
       // OT · 프로젝트 없는 대화가 남긴 첫 할 일은 그 대화의 할 일이다 — 번호로 잇는다

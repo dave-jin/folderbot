@@ -24,7 +24,7 @@ function mkHost() {
     },
     afterBotsChanged: vi.fn(),
     routines: { decorate: (_id: string, r: unknown[]) => r },
-    sessions: { get: () => ({}) },
+    sessions: { get: () => ({ botId: 'orch' }) },
     runRoutine: vi.fn(() => 's_rt'),
     routineNotes: { record: vi.fn(), sync: vi.fn() },
     routineOverview: vi.fn(() => ({ summary: '요약', problems: [], changes: [] })),

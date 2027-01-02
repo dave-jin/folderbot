@@ -100,7 +100,7 @@ describe('BS · 루틴 문구와 권한 모드는 같은 값에서', () => {
   it('MCP 에서 실제로 막힌다 — 루틴 턴의 folder_move 는 reg.move 를 부르지 않는다', async () => {
     const move = vi.fn()
     const recs: Record<string, { turnFrom?: string }> = { s_rt: { turnFrom: 'routine' }, s_me: { turnFrom: 'human' } }
-    const host = { version: 't', registry: { move, bots: () => [] }, sessions: { get: (id: string) => recs[id] }, afterBotsChanged: vi.fn() }
+    const host = { version: 't', registry: { move, bots: () => [] }, sessions: { get: (id: string) => ({ botId: 'orch', ...recs[id] }) }, afterBotsChanged: vi.fn() }
     const blocked = await mcp(host, 'orch', 's_rt', 'folder_move', { from: 'a', to: 'b' })
     expect(blocked.isError).toBe(true); expect(blocked.text).toMatch(/예약된 루틴/); expect(move).not.toHaveBeenCalled()
     const ok = await mcp(host, 'orch', 's_me', 'folder_move', { from: 'a', to: 'b' })

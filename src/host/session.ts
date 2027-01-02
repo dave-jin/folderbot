@@ -112,13 +112,16 @@ export function transcriptPath(cwd: string, sid: string): string | null {
   return null
 }
 
+/** `long` 이 `short` 의 내용으로 시작하나 — 이어 쓴 기록인지 본다 */
+const startsWithFile = (long: string, short: string): boolean => { const a = readFileSync(short), b = readFileSync(long); return a.length <= b.length && a.equals(b.subarray(0, a.length)) }
 /**
  * 🔴 폴더를 옮긴 세션의 CLI 기록을 새 경로 자리에도 둔다 (2026-11-20). CLI 는 기록을 «cwd 를 바꾼 이름» 폴더에 두는데,
  *    폴더를 옮기면 새 cwd 의 자리에는 기록이 없다. 다른 자리의 기록으로 `--resume` 하는지는 CLI 판마다 다를 수 있어,
  *    워커를 띄우기 직전에 찾은 기록(서브에이전트 폴더 포함)을 복사한다. 옛 파일은 지우지 않는다.
  * 🔴 OT · **가장 새 기록을 가져온다** (2027-01-02). 대화를 다른 프로젝트로 옮겼다가 되돌리면 새 자리에 이미 옛 기록이 있다.
  *    종전에는 «있으면 그대로» 라 그사이 한 말을 통째로 잊었다(실측). 있어도 다른 자리 것이 더 새것이면 덮는다 —
- *    같은 세션 id 의 기록은 이어 쓰기만 하므로 새것이 옛것을 품는다.
+ *    같은 세션 id 의 기록은 이어 쓰기만 하므로 새것이 옛것을 품는다. 품지 않으면(터미널에서 옛 자리의 대화를 따로 이은 때)
+ *    덮기 전에 사본을 옆에 남긴다. 쓰다 멈춘 파일이 «더 새것» 으로 남지 않게 다 쓴 뒤에 이름을 바꾼다.
  * ⚠ 띄우기 직전에만 한다 — 옮길 때 복사하면 그때 돌던 턴이 옛 자리에 마저 쓴 내용이 빠진다.
  * @returns 복사했으면 true
  */
@@ -132,7 +135,9 @@ export function carryTranscript(cwd: string, sid: string): boolean {
     if (!src || (have && (src.f === have.f || src.t <= have.t || slugs.includes(src.d)))) return false
     const dest = join(base, have?.d ?? slugs[0])
     mkdirSync(dest, { recursive: true })
-    copyFileSync(src.f, join(dest, `${sid}.jsonl`)); utimesSync(join(dest, `${sid}.jsonl`), new Date(), new Date(src.t))   // 시각도 같게 — 다시 띄울 때 또 덮지 않는다
+    const to = join(dest, `${sid}.jsonl`), half = `${to}.half`
+    if (have && !startsWithFile(src.f, have.f)) copyFileSync(have.f, join(dest, `${sid}.before-${Math.round(have.t)}`))
+    copyFileSync(src.f, half); utimesSync(half, new Date(), new Date(src.t)); renameSync(half, to)   // 시각도 같게 — 다시 띄울 때 또 덮지 않는다
     const sub = join(base, src.d, sid)
     if (existsSync(sub)) cpSync(sub, join(dest, sid), { recursive: true })
     return true
@@ -754,7 +759,7 @@ export class SessionManager extends EventEmitter {
   private placeName(botId: string, loose?: boolean): string { const b = this.botOf(botId); return loose ? '프로젝트 없음' : b ? b.displayName || b.name : botId }
   /** OT · 끝나기를 기다리던 옮기기 — 일이 끝났으면 지금 옮긴다. 그사이 갈 곳이 없어졌으면 그만둔다 */
   settleMove(r: SessionRec): boolean {
-    if (!r.moving || this.midWork(r)) return false
+    if (!r.moving || !this.recs.has(r.id) || this.midWork(r)) return false   // 기다리는 사이 지운 대화면 옮길 것이 없다
     const m = r.moving, to = this.botOf(m.botId); r.moving = undefined
     if (!to) { this.persist(r); this.emit('sessions', r.botId); return false }
     return this.moveTo(r.id, to, !!m.loose) === 'moved'

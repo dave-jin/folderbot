@@ -405,6 +405,8 @@ export class Host {
     const bot = this.registry.bot(to === INBOX_ID ? ORCH_ID : to); if (!bot) return
     for (const s of this.sessions.ofTask(task)) if (at(s.moving ? { botId: s.moving.botId, loose: s.moving.loose } : s, from)) try { this.sessions.moveTo(s.id, bot, to === INBOX_ID) } catch (e) { this.log(`할 일은 옮겼지만 대화를 못 옮겼어요 · ${s.id} · ${(e as Error).message}`) }
   }
+  /** OT · 대화가 있는 자리 — 답이 끝나면 옮기기로 한 대화는 **갈 곳**이 자리다. 할 일은 이미 거기 있다 */
+  placeOf(r: SessionRec): string { const at = r.moving ?? r; return at.loose ? INBOX_ID : at.botId }
   /**
    * OT · 대화를 다른 프로젝트로. 할 일의 대화면 할 일이 함께 간다(`only` 면 대화만). `to` 는 봇 id · `inbox`(프로젝트 없음) · 오케스트레이터(되돌릴 때만).
    * 문서에 적은 할 일은 그 문서와 함께 있어야 하므로 대화만 간다.
@@ -412,7 +414,7 @@ export class Host {
   moveSession(sid: string, to: string, only = false): { how: 'moved' | 'later' | 'same'; from: string; task: boolean } {
     const r = this.sessions.get(sid); if (!r) throw new Error('대화를 찾지 못했어요')
     const loose = to === INBOX_ID, bot = this.registry.bot(loose ? ORCH_ID : to); if (!bot) throw new Error('옮길 프로젝트를 찾지 못했어요')
-    const from = r.loose ? INBOX_ID : r.botId, hit = !only && r.task && to !== ORCH_ID ? this.day.byTask(r.task) : null
+    const from = this.placeOf(r), hit = !only && r.task && to !== ORCH_ID ? this.day.byTask(r.task) : null
     if (hit && !hit.rel && hit.botId === from && from !== to) { this.day.assign(hit.t.line, hit.t.title, to, from); return { how: r.moving ? 'later' : 'moved', from, task: true } }
     return { how: this.sessions.moveTo(sid, bot, loose), from, task: false }
   }
@@ -437,7 +439,7 @@ export class Host {
     if (r.channel || r.comm || r.routine || (r.botId === ORCH_ID && !r.loose)) throw new Error('이 대화는 할 일로 남길 수 없어요')
     const hit = r.task ? this.day.byTask(r.task) : null
     if (hit) { if (day !== undefined) this.day.plan(hit.rel ? `${hit.botId}|${hit.rel}` : hit.botId, hit.t.line, hit.t.title, day, null); return { task: r.task!, folder: hit.botId, title: hit.t.title, made: false } }
-    const id = r.task ?? newTodoId(), m = this.day.make(r.loose ? INBOX_ID : r.botId, { title: r.name, id, ...(day ? { day } : {}) })
+    const id = r.task ?? newTodoId(), m = this.day.make(this.placeOf(r), { title: r.name, id, ...(day ? { day } : {}) })
     this.sessions.setTask(sid, id); return { task: id, folder: m.folder, title: m.title, made: true }
   }
   /** OT · 어느 프로젝트의 일인지 첫 답 뒤에 한 번 — 문서에 적은 할 일은 그 문서와 함께 있어야 하니 묻지 않는다 */

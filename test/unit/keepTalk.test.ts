@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { handleMcp } from '../../src/host/mcp'
 
 /** OT · 대화와 할 일 잇기 · 프로젝트 제안 — 호스트 하나를 실제로 세워 잰다 (2027-01-02) */
 let host: InstanceType<typeof import('../../src/host/host').Host>, root: string, data: string
@@ -27,6 +28,26 @@ describe('tagTalk · keepTalk', () => {
     expect(k).toMatchObject({ made: true, title: '이사 업체 비교' }); expect(md('')).toContain(`- [ ] 이사 업체 비교 <!-- t:${k.task} -->`); expect(host.sessions.get(r.id)!.task).toBe(k.task)
     expect(host.keepTalk(r.id, '2099-02-03')).toMatchObject({ made: false, task: k.task }); expect(md('').match(/이사 업체 비교/g)).toHaveLength(1); expect(md('')).toContain('2099-02-03')
     expect(host.moveSession(r.id, id('이사'))).toMatchObject({ how: 'moved', task: true }); expect(md('1. Projects/이사')).toContain(k.task); expect(host.sessions.get(r.id)).toMatchObject({ botId: id('이사'), loose: undefined })
+  })
+  const busy = (name: string, text = '느린일 길게') => { const r = host.sessions.create(orch(), name, { loose: true }); host.sessions.send(r, orch(), text); return r }
+  const rest = (r: { id: string }) => { host.sessions.interrupt(host.sessions.get(r.id)!); return until(() => host.sessions.get(r.id)!.state !== 'running') }
+  it('🔴 답하는 중에 옮겼다가 되돌리거나 다른 곳을 고르면 할 일과 대화가 함께 간다', async () => {
+    const r = busy('되돌릴 일'), k = host.keepTalk(r.id), has = (rel: string) => md(rel).includes(k.task)
+    expect(host.moveSession(r.id, id('이사'))).toMatchObject({ how: 'later', task: true }); expect(has('1. Projects/이사')).toBe(true)
+    expect(host.moveSession(r.id, id('강의'))).toMatchObject({ task: true, from: id('이사') }); expect([has('1. Projects/이사'), has('1. Projects/강의')]).toEqual([false, true]); expect(host.sessions.get(r.id)!.moving).toEqual({ botId: id('강의') })
+    expect(host.moveSession(r.id, 'inbox')).toMatchObject({ task: true }); expect([has('1. Projects/강의'), has('')]).toEqual([false, true]); expect(host.sessions.get(r.id)).toMatchObject({ loose: true, moving: undefined }); await rest(r)
+    expect(host.sessions.get(r.id)!.loose).toBe(true)
+  }, 15000)
+  it('🔴 옮기기를 기다리는 동안 할 일로 남기면 갈 프로젝트에 적힌다 — 사람이 눌러도, 봇이 적어도', async () => {
+    const a = busy('누른 일'); host.moveSession(a.id, id('이사')); expect(host.keepTalk(a.id).folder).toBe('이사'); expect(md('1. Projects/이사')).toContain('누른 일'); expect(md('')).not.toContain('누른 일')
+    const b = busy('봇이 적을 일'); host.moveSession(b.id, id('이사')); let out = ''
+    await handleMcp(host, 'orch', {} as never, { writeHead() { return this }, end(s?: string) { out = s ?? '' } } as never, JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'todo_propose', arguments: { title: '봇이 적은 줄' } } }), b.id)
+    expect(out).toContain('제안으로'); expect(md('1. Projects/이사')).toContain('봇이 적은 줄'); expect(md('')).not.toContain('봇이 적은 줄'); await rest(a); await rest(b)
+  }, 15000)
+  it('🔴 관리자 자리의 주소라도 그 대화가 관리자 대화가 아니면 관리자 도구를 안 연다 — 프로젝트로 옮겼거나 지운 뒤의 옛 주소', async () => {
+    const tools = async (sid: string) => { let out = ''; await handleMcp(host, 'orch', {} as never, { writeHead() { return this }, end(s?: string) { out = s ?? '' } } as never, JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }), sid); return (JSON.parse(out).result.tools as { name: string }[]).map((t) => t.name) }
+    const o = host.sessions.create(orch(), '관리'), r = host.sessions.create(orch(), 'x', { loose: true }); expect(await tools(o.id)).toContain('folder_move'); expect(await tools(r.id)).not.toContain('folder_move')
+    host.moveSession(r.id, id('이사')); expect(await tools(r.id)).not.toContain('folder_move'); host.sessions.remove(r.id); expect(await tools(r.id)).not.toContain('folder_move')
   })
   it('새로 시작하면 앞의 것과 같은 일이 된다 — 할 일로 안 남긴 대화도', () => {
     const a = host.sessions.create(orch(), '아이디어', { loose: true }), t = host.tagTalk({ after: a.id })

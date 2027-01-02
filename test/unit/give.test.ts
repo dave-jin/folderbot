@@ -37,6 +37,10 @@ describe('PO · GD · 폴더로 넘기기', () => {
     const note = day.byTask(id2)!.t.note!; expect(filled[0].text).toBe('초안을 읽고 다듬어 줘.'); expect(filled[0].attach).toEqual([{ rel: `todo.assets/notes/${note}.md`, abs: join(root, `강의/todo.assets/notes/${note}.md`), name: '☐ 강의안' }, { rel: '슬라이드.md', abs: join(root, '강의/슬라이드.md') }])
     expect(readFileSync(filled[0].attach[0].abs, 'utf8')).toContain('- 표 줄이기'); expect(asked[0]).toMatchObject({ title: '강의안', due: '2026-12-30', links: [{ url: 'https://a.kr/x', title: '참고' }], files: ['슬라이드.md'], images: 0 }); expect(asked[0].desc).toContain('- 표 줄이기')
   })
+  it('🔴 프로젝트 없이 여는 것과 관리자에게 맡기는 것은 서로의 안 보낸 대화를 열지 않는다', () => {
+    const o = giveTask(d, { ...at('우유 사기'), to: 'orch' }), l = giveTask(d, at('우유 사기')); expect(l.sid).not.toBe(o.sid); expect(made.map((s) => !!s.loose)).toEqual([false, true])
+    expect(giveTask(d, { ...at('우유 사기'), to: 'orch' }).sid).toBe(o.sid); expect(giveTask(d, at('우유 사기')).sid).toBe(l.sid)
+  })
   it('지은 시킬 말은 할 일에 남아 다음에는 다시 짓지 않는다. 고쳐 쓴 말이 있으면 그 말로 간다', async () => {
     giveTask(d, at('강의안')); await tick(); giveTask(d, { ...at('강의안'), again: true }); await tick(); expect(wrote).toBe(1)
     giveTask(d, { ...at('강의안'), again: true, prompt: '표만 고쳐 줘' }); await tick(); expect(wrote).toBe(1); expect(filled[2].text.startsWith('표만 고쳐 줘')).toBe(true)

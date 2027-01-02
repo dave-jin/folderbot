@@ -46,7 +46,7 @@ export function giveTask(d: GiveDeps, x: GiveIn): GiveOut {
     try { d.fill(to.id, sid, await giveDraft(d, t.id, to, x.prompt?.trim())) } catch (e) { d.fail(sid, (e as Error).message) }
   })() }
   if (inbox && !orch && !loose) d.day.assign(t.line, t.title, bot.id, t.who)   // OT · 먼저 옮긴다 — 하던 대화가 있으면 함께 따라온다
-  const l = x.again ? [] : d.sessions(t.id), on = l.find((s) => live(s)) ?? l.find((s) => s.unsent && s.botId === bot.id)
+  const l = x.again ? [] : d.sessions(t.id), on = l.find((s) => live(s)) ?? l.find((s) => s.unsent && s.botId === bot.id && !!s.loose === loose)   // 관리자와 «프로젝트 없음» 은 봇 번호가 같다
   if (on) {
     const own = d.bot(on.botId)
     if (own && on.unsent === 'ready' && d.blank(on.botId, on.id)) { d.refill(on.id); write(on.id, own) }

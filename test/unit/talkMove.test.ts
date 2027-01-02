@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Bot } from '../../src/core/types'
@@ -35,6 +35,12 @@ describe('carryTranscript — 가장 새 기록으로 잇는다', () => {
     const A = dir('x'), B = dir('y'), f = put(A, 'c2', '하나\n둘\n셋\n', 3000); put(B, 'c2', '하나\n', 1000)
     expect(S.carryTranscript(A, 'c2')).toBe(false); expect(readFileSync(f, 'utf8')).toContain('셋')
   })
+  it('🔴 두 자리의 기록이 갈라졌으면 덮기 전에 사본을 남긴다 — 이어 쓴 것뿐이면 안 남긴다', () => {
+    const A = dir('x'), B = dir('y'), at = join(cfg, 'projects', slug(A)); put(A, 'c3', '하나\n둘\n', 1000); put(B, 'c3', '하나\n터미널에서 한 말\n', 2000)
+    expect(S.carryTranscript(A, 'c3')).toBe(true); const kept = readdirSync(at).filter((f) => f.startsWith('c3.') && f !== 'c3.jsonl'); expect(kept).toHaveLength(1)
+    expect(kept[0].endsWith('.jsonl')).toBe(false); expect(readFileSync(join(at, kept[0]), 'utf8')).toBe('하나\n둘\n')   // `.jsonl` 로 끝나면 CLI 가 다른 대화로 센다
+    const C = dir('z'), c = join(cfg, 'projects', slug(C)); put(C, 'c4', '하나\n', 1000); put(B, 'c4', '하나\n둘\n', 2000); S.carryTranscript(C, 'c4'); expect(readdirSync(c)).toEqual(['c4.jsonl'])
+  })
 })
 
 describe('SessionManager.moveTo', () => {
@@ -50,6 +56,9 @@ describe('SessionManager.moveTo', () => {
   it('기다리는 동안 제자리로 다시 고르면 옮기기를 그만둔다', async () => {
     const sm = mk(), r = sm.create(bots[1], 'x'); sm.send(r, bots[1], '느린일'); sm.moveTo(r.id, bots[2]); expect(sm.moveTo(r.id, bots[1])).toBe('same'); expect(r.moving).toBeUndefined(); await until(() => r.state === 'done'); expect(r.botId).toBe('a')
   }, 12000)
+  it('🔴 옮기기를 기다리던 대화를 지우면 옮기기도 끝난다 — 터지지 않는다', () => {
+    const sm = mk(), r = sm.create(bots[1], 'x'), got: string[] = []; sm.on('moved', () => got.push('moved')); r.moving = { botId: 'b' }; sm.remove(r.id); expect(() => sm.settleMove(r)).not.toThrow(); expect(got).toEqual([])
+  })
   it('옮긴 뒤 첫 말 앞에만 어디서 왔는지 알리고, 대화에는 사람 말 그대로 선다. 말 없이 되돌리면 안 알린다', () => {
     const sm = mk(), r = sm.create(bots[1], 'x'); r.cliSessionId = 'zz'; sm.moveTo(r.id, bots[2]); expect(r.movedFrom).toMatchObject({ botId: 'a', name: '강의' })
     sm.moveTo(r.id, bots[1]); expect(r.movedFrom).toBeUndefined()
