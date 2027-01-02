@@ -1459,7 +1459,7 @@ function Main() {
     tab={phone ? { v: onDoc ? 'doc' : 'chat', set: (v) => setView(v) } : undefined}
     onNew={phone ? () => openCap() : undefined} onPresent={curSess ? togglePresent : undefined}
     onFocus={!phone && focusIdle0 && (work.todo || (work.botId && !looseOn)) ? () => { const t = work.todo; if (t) void startFocus({ id: t.botId }, { line: t.line, title: t.title, rel: t.rel }, go, say); else openFocusStart({ botId: work.botId }) } : undefined}
-    onGive={work.todo ? () => giveTodo(work.todo!) : undefined} /> : null
+    onGive={work.todo ? () => { const t = work.todo!; if (work.cur) giveTodo(t); else giving.api.give(t, null, t.botId === INBOX_ID ? { loose: true } : {}) } : undefined}   /* 첫 대화면 첨부까지 챙겨 새로 채우고, 하던 대화가 있으면 거기에 채운다 */ /> : null
   /** 넓은 맥 — 머리 하나가 문서 칸과 대화 칸 위에 함께 걸친다. 두 칸이 떨어져 있으면 대화 칸 위에만 */
   const headAt = (() => { const a = colX('c'), d = colX('d'), near = docOn && Math.abs(shownCols.indexOf('d') - shownCols.indexOf('c')) === 1; return { left: near ? Math.min(a, d) : a, width: near ? fit.c + fit.d + 1 : fit.c, near } })()
   const taskKey = useRef('')
