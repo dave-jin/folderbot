@@ -144,12 +144,12 @@ const AGAIN = [4000, 15_000, 60_000]
 const flying = new Set<string>()
 
 // ───────── 창 ─────────
-export function TaskWindow({ x, t, by, onKey, close, from = '할 일', nav }: { x: Ctx; /** PT · 폰 — 보던 목록에서 몇 번째인가. 위아래 화살표로 앞뒤 일을 본다 */ nav?: { at: number; n: number; go: (by: 1 | -1) => void }; /** PT · 폰 — 어느 화면 위에 떴나. «‹» 옆에 적힌다 */ from?: string; t: TaskRow; by: HTMLElement | null; /** 이름이나 폴더가 바뀌면 새 열쇠 */ onKey: (k: string) => void; close: () => void }) {
+export function TaskWindow({ x, t, by, onKey, close, from = '할 일', nav, inline }: { x: Ctx; /** OT · 문서 칸에 서는 꼴 — 떠 있는 창이 아니라 칸이다. 대화는 옆 칸에, 닫기 · 끝냄은 머리 막대에 있다 */ inline?: boolean; /** PT · 폰 — 보던 목록에서 몇 번째인가. 위아래 화살표로 앞뒤 일을 본다 */ nav?: { at: number; n: number; go: (by: 1 | -1) => void }; /** PT · 폰 — 어느 화면 위에 떴나. «‹» 옆에 적힌다 */ from?: string; t: TaskRow; by: HTMLElement | null; /** 이름이나 폴더가 바뀌면 새 열쇠 */ onKey: (k: string) => void; close: () => void }) {
   const { c, d, say, phone } = x, { s } = useStore(), inbox = t.botId === INBOX_ID, bid = inbox ? 'orch' : t.botId
   const [at] = useState(() => beside(by)), [v, setV] = useState<TaskDetail | null>(null), [name, setName] = useState(t.title), [first, setFirst] = useState(t.first), [body, setBodyS] = useState('')
   const [pop, setPop] = useState<Pop | null>(null), [past, setPast] = useState(false), [wide, setWide] = useState(false), [ask, setAsk] = useState(false), [look, setLook] = useState<TaskFile | null>(null), [over, setOver] = useState(false), [busy, setBusy] = useState(0)
   const box = useRef<HTMLDivElement>(null), pic = useRef<HTMLInputElement>(null), file = useRef<HTMLInputElement>(null), ed = useRef<EditorApi | null>(null), edBox = useRef<HTMLDivElement>(null)
-  useEsc(close, !!phone); const edge = useSwipeClose(close, !!phone), see = useGive(), sess = useSessOf(t)
+  useEsc(close, !!phone && !inline); const edge = useSwipeClose(close, !!phone && !inline), see = useGive(), sess = useSessOf(t)
 
   // ── 보내기 한 줄 ──
   const who = useRef<Who>(lineOf(t)), row = useRef(t); row.current = t
@@ -294,7 +294,7 @@ export function TaskWindow({ x, t, by, onKey, close, from = '할 일', nav }: { 
   const adds = <><button className="ib tkd-i" title="링크 넣기" aria-label="링크 넣기" onClick={open('link')}><Icon n="link" size={15} /></button><button className="ib tkd-i" title="파일 붙이기" aria-label="파일 붙이기" onClick={open('clip')}><Icon n="att" size={15} /></button></>
   /** 적던 글까지 저장한 뒤에 넘긴다 — 봇이 옛 글을 읽지 않게 */
   const ready = async () => { await flush(); while (waiting.current) await q.current; if (dirty.current.size) { say('적은 글이 아직 저장되지 않았어요. 잠시 뒤에 다시 넘겨 주세요'); return null } return { ...row.current, ...who.current } }
-  const give = done ? null : <GiveSplit t={t} to={t.folder} phone={phone} ready={ready} close={close} />
+  const give = done || inline ? null : <GiveSplit t={t} to={t.folder} phone={phone} ready={ready} close={close} />
   /** 폰의 ⋯ — 단추 하나에 다 못 싣는 다른 길 */
   const hand = (f: (w: TaskRow) => void) => { shut(); void ready().then((w) => { if (w) f(w as TaskRow) }) }
 
@@ -312,8 +312,8 @@ export function TaskWindow({ x, t, by, onKey, close, from = '할 일', nav }: { 
     : <Float at={pop.at} onClose={shut} className="menu tkd-m" width={210} sheet="이 할 일">
       {phone && v ? <button data-star onClick={() => { shut(); star() }}><Icon n="imp" size={14} />{v.flag ? '중요 표시 빼기' : '중요 표시'}</button> : null}
       {phone && !done ? <button data-some onClick={() => { shut(); void move(t.someday ? (w) => x.toDay(w, null) : x.someday) }}><Icon n="archive" size={14} />{t.someday ? '할 일로' : '언젠가로'}</button> : null}
-      {phone && see && !done && !inbox ? <button onClick={() => hand((w) => { see.cont(w); close() })}><Icon n="chat" size={14} />하던 세션에 이어서 넘기기</button> : null}
-      {phone && see && !done && !inbox ? <button data-give-orch onClick={() => hand((w) => see.give(w, null, { to: see.orchId, after: close }))}><Icon n="sub" size={14} />오케스트레이터에게 맡기기</button> : null}
+      {phone && see && !done && !inbox && !inline ? <button onClick={() => hand((w) => { see.cont(w); close() })}><Icon n="chat" size={14} />하던 세션에 이어서 넘기기</button> : null}
+      {phone && see && !done && !inbox && !inline ? <button data-give-loose onClick={() => hand((w) => see.give(w, null, { to: see.orchId, after: close }))}><Icon n="sub" size={14} />프로젝트 없이 대화하기</button> : null}
       {done || t.rel || inbox || v?.prompt || ask ? null : <button onClick={() => { shut(); setAsk(true) }}><Icon n="chat" size={14} />봇에게 맡길 글 쓰기</button>}
       {t.calUrl ? <a href={t.calUrl} target="_blank" rel="noreferrer" onClick={shut}><Icon n="cal" size={14} />구글 캘린더에서 열기</a> : null}
       {t.rel || inbox ? null : <button onClick={() => { shut(); x.openAt?.(bid, 'todo.md') }}><Icon n="doc" size={14} />todo.md 에서 보기</button>}
@@ -331,7 +331,7 @@ export function TaskWindow({ x, t, by, onKey, close, from = '할 일', nav }: { 
     {v && !t.rel && !inbox && (v.prompt || ask) ? <Prompt key={bid} bid={bid} who={who} text={v.prompt} say={say} load={load} auto={ask} /> : null}
     {v?.links.length ? <section className="tkd-s"><h4>링크</h4>{v.links.map((l) => <div key={l.url} className="tkd-l"><a href={l.url} target="_blank" rel="noreferrer" title={l.url}><Fav url={l.url} /><span className="n el">{l.title || hostOf(l.url)}</span><span className="h el">{l.title ? hostOf(l.url) : l.url.replace(/^https?:\/\/(www\.)?/, '')}</span></a><button className="ib" title="링크 빼기" aria-label={`«${l.title || hostOf(l.url)}» 링크 빼기`} onClick={() => void prop({ links: v.links.filter((k) => k !== l) }, { links: v.links }, '링크를 뺐어요')}><Icon n="x" size={12} /></button></div>)}</section> : null}
     {v?.files.length ? <section className="tkd-s"><h4>첨부</h4><div className="tkd-fs">{v.files.map((f) => <div key={f.rel} className={`tkd-a ${f.image && !f.gone ? 'im' : ''} ${f.gone ? 'gone' : ''}`}><button className="o" onClick={() => openFile(f)} title={f.rel}>{f.image && !f.gone ? <img src={rawUrl(v.base, f.rel)} alt={f.name} loading="lazy" /> : <><Icon n={f.dir ? 'folder' : 'doc'} size={16} /><span className="b"><span className="n el">{f.name}</span><span className="h el">{f.gone ? '파일이 없어졌어요' : f.own ? sizeOf(f.size) : '볼트 문서'}</span></span></>}</button><button className="ib rm" title={f.own ? '첨부 빼기' : '가리키기 그만하기'} aria-label={`«${f.name}» 빼기`} onClick={() => void prop({ files: v.files.filter((k) => k !== f).map((k) => k.rel) }, { files: v.files.map((k) => k.rel) }, '첨부를 뺐어요')}><Icon n="x" size={12} /></button></div>)}</div></section> : null}
-    {sess.length ? <section className="tkd-s tkd-ses"><h4>이 할 일의 세션 {sess.length}</h4>{sess.map((w) => <SessRow key={w.id} x={w} bot={s.bots.find((k) => k.id === w.botId)} phone={phone} pick={() => { close(); see?.see(w, keyOf(t)) }} />)}</section> : null}
+    {sess.length && !inline ? <section className="tkd-s tkd-ses"><h4>이 할 일의 세션 {sess.length}</h4>{sess.map((w) => <SessRow key={w.id} x={w} bot={s.bots.find((k) => k.id === w.botId)} phone={phone} pick={() => { close(); see?.see(w, keyOf(t)) }} />)}</section> : null}
     {busy ? <div className="tkd-busy" role="status"><span className="spin" />넣는 중이에요</div> : null}
   </>
   const drop = {
@@ -352,19 +352,21 @@ export function TaskWindow({ x, t, by, onKey, close, from = '할 일', nav }: { 
   const chipOf: Record<string, ReactNode> = { time: chip('time', 'clock', timed ? hm(t.at!) : '시각', timed, '시각'), rep: chip('rep', 'loop', t.rep ? ruleText(t.rep, true) : '반복', !!t.rep, '반복'), sec: chip('sec', 'sort', sec || '섹션', !!sec, '섹션'), tag: tagChip }
   const more4 = <>{v?.flag || extra.some(([, set]) => set) || wide ? <div className="tkd-cs">{v?.flag ? <button className="tkd-c imp" onClick={star} aria-label="중요 표시 빼기"><Icon n="imp" size={14} />중요</button> : null}{extra.filter(([, set]) => set || wide).map(([k]) => chipOf[k])}</div> : null}
     {rest.length && !wide ? <button className="pt-mo" onClick={() => setWide(true)}>{rest.map(([k]) => ({ time: '시각', rep: '반복', sec: '섹션', tag: '태그' })[k]).join(', ')}도 정하기</button> : null}</>
-  const win = <div ref={box} {...edge} className={`tkd ${phone ? 'ph ph-layer' : ''} ${over ? 'over' : ''} ${done ? 'fin' : ''}`} role="dialog" aria-label="할 일 고치기" style={phone ? undefined : { maxHeight: window.innerHeight - at.y - 10 }} {...drop}
+  const win = <div ref={box} {...edge} className={`tkd ${inline ? 'inl' : ''} ${phone ? inline ? 'ph' : 'ph ph-layer' : ''} ${over ? 'over' : ''} ${done ? 'fin' : ''}`} role={inline ? 'region' : 'dialog'} aria-label={inline ? '할 일 내용' : '할 일 고치기'} style={phone || inline ? undefined : { maxHeight: window.innerHeight - at.y - 10 }} {...drop}
     onMouseDownCapture={(e) => { if (pop && box.current?.contains(e.target as Node) && !pop.by.contains(e.target as Node)) setPop(null) }}>
-    {phone ? <><div className="tkd-h"><button className="tk-back" onClick={close}><Icon n="back" size={18} /><span className="el">{from}</span></button><span className="sp" />{nav ? <span className="pt-nv"><button className="ib tkd-i up" disabled={nav.at <= 0} onClick={() => nav.go(-1)} aria-label="앞의 할 일"><Icon n="chevd" size={16} /></button><span aria-label={`${nav.n}개 가운데 ${nav.at + 1}번째`}>{nav.at + 1} / {nav.n}</span><button className="ib tkd-i" disabled={nav.at >= nav.n - 1} onClick={() => nav.go(1)} aria-label="다음 할 일"><Icon n="chevd" size={16} /></button></span> : null}{more}</div>
+    {phone && inline ? <><div className="tkd-b">{title}{cells}{more4}<div className="tkd-in">{inner}</div></div>
+      <div className="tkd-ft"><button className="btn pl-plus" aria-label="사진 · 파일 · 링크 넣기" onClick={open('clip')}><Icon n="plus" size={20} /></button><span className="sp" />{more}</div></>
+      : phone ? <><div className="tkd-h"><button className="tk-back" onClick={close}><Icon n="back" size={18} /><span className="el">{from}</span></button><span className="sp" />{nav ? <span className="pt-nv"><button className="ib tkd-i up" disabled={nav.at <= 0} onClick={() => nav.go(-1)} aria-label="앞의 할 일"><Icon n="chevd" size={16} /></button><span aria-label={`${nav.n}개 가운데 ${nav.at + 1}번째`}>{nav.at + 1} / {nav.n}</span><button className="ib tkd-i" disabled={nav.at >= nav.n - 1} onClick={() => nav.go(1)} aria-label="다음 할 일"><Icon n="chevd" size={16} /></button></span> : null}{more}</div>
       <div className="tkd-b">{title}{cells}{more4}<div className="tkd-in">{inner}</div></div>
       <div className="tkd-ft"><button className="btn pl-plus" aria-label="사진 · 파일 · 링크 넣기" onClick={open('clip')}><Icon n="plus" size={20} /></button>{give}</div></>
-      : <><div className="tkd-h">{when}{done ? <span className="tkd-done">끝낸 일{t.doneAt ? ` · ${dueText(t.doneAt)}` : ''}</span> : null}<span className="sp" />{flag}{more}<button className="ib tkd-i" onClick={close} title="닫기 ⎋" aria-label="닫기"><Icon n="x" size={14} /></button></div>
+      : <><div className="tkd-h">{when}{done ? <span className="tkd-done">끝낸 일{t.doneAt ? ` · ${dueText(t.doneAt)}` : ''}</span> : null}<span className="sp" />{flag}{more}{inline ? null : <button className="ib tkd-i" onClick={close} title="닫기 ⎋" aria-label="닫기"><Icon n="x" size={14} /></button>}</div>
         <div className="tkd-b">{title}<div className="tkd-in">{inner}</div></div>
         <div className="tkd-ft">{place}{tagChip}{adds}<span className="sp" />{give}</div></>}
     <input ref={pic} type="file" accept="image/*" multiple hidden onChange={(e) => { const l = [...(e.target.files ?? [])]; e.target.value = ''; void addFiles(l) }} />
     <input ref={file} type="file" multiple hidden onChange={(e) => { const l = [...(e.target.files ?? [])]; e.target.value = ''; void addFiles(l) }} />
     {pops}{look && v ? <Look src={rawUrl(v.base, look.rel)} name={look.name} close={() => setLook(null)} /> : null}
   </div>
-  return phone ? createPortal(win, document.body) : <Float at={at} by={by} keep onClose={close} className="tkd-pop" width={EDIT_W}>{win}</Float>
+  return inline ? win : phone ? createPortal(win, document.body) : <Float at={at} by={by} keep onClose={close} className="tkd-pop" width={EDIT_W}>{win}</Float>
 }
 
 // ───────── 고르는 창들 ─────────
