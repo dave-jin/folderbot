@@ -1380,11 +1380,12 @@ function Main() {
   const openN = new Map<string, number>(); for (const t of tasks.d?.todos ?? []) if (!t.done && !t.someday) openN.set(t.botId, (openN.get(t.botId) ?? 0) + 1)
   const allN = [...openN.values()].reduce((a, n) => a + n, 0), ansN = groups.wait.length, newVer = !!upd?.staged?.ready
   const adminRow = rows.flatMap(([, l]) => l).find((x) => x.b.orchestrator), adminOn = place === 'admin' || !!peerId
+  const shown = !phone || view !== 'list'   // 중간 폭의 덮인 목록은 보던 화면 위에 뜨므로 표시를 남긴다
   const adminDot = newVer || unread ? <span className="dot new" title={newVer ? '새 판이 있어요' : `읽지 않은 알림 ${unread}`} /> : null
   const adminFace = <button className="rb orchb" data-nav="admin" onClick={() => openAdmin()} title="관리자" aria-label="관리자"><FolderBot color={orchBot?.color ?? '#e08850'} size={26} mood={adminRow?.sum.mood ?? 'idle'} unread={adminRow?.sum.unread} recent={adminRow?.sum.recent} mono />{adminDot}</button>
   const homeEl = <Home onStart={(rel) => void startAt(rel)} onFind={openFind} rows={rows} go={go} setModal={setModal} onAsk={(text) => { go('orch'); setView('chat'); if (text) setSendReq({ botId: 'orch', text, n: Date.now() }); else setFocusReq(Date.now()) }} say={say} railSort={railSort} setRailSort={setRailSort} prefetch={prefetch} openN={openN} admin={adminFace} />
   /** PL · 프로젝트 줄 하나 — 끌어 놓기 · 우클릭 · 마감 바꾸기. 오른쪽 숫자는 열린 할 일 수다 */
-  const railRow = ({ b, sum }: Row[1][number]) => { const here = b.id === bot.id && view !== 'list' && place === 'proj', dot = botK.get(b.id)
+  const railRow = ({ b, sum }: Row[1][number]) => { const here = b.id === bot.id && shown && place === 'proj', dot = botK.get(b.id)
     return <button key={b.id} data-id={b.id} className={`brow ${here ? 'on' : ''} ${railQ.trim() && found.at === b.id ? 'kb' : ''} ${sum.unread ? 'unread' : ''} ${overBot === b.id ? 'dover' : ''} ${dragBot === b.id ? 'dsrc' : ''} ${fm.home === b.id ? 'fhome' : ''}`} aria-current={here ? 'page' : undefined}
       draggable={!b.orchestrator}
       onDragStart={(e) => { setDragBot(b.id); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/x-fb-bot', b.id) }}
@@ -1404,13 +1405,13 @@ function Main() {
         {/* OT · 메뉴 넷 — 새로 적기 · 오늘 · 모든 일 · 프로젝트 · (맨 아래) 관리자. 도는 일 · 답 기다림 띠는 «오늘» 의 묶음이 대신한다 */}
         <div className="td-top">
           <button className="btn primary ov-new" data-new-work onClick={() => openCap()}><Icon n="plus" size={14} /><span>새로 적기</span><span className="k">⌘N</span></button>
-          {menuRow('today', '오늘', 'plan', place === 'today' && view !== 'list', openToday, ansN ? <span className="bd ans">답 {ansN}</span> : null)}
-          {menuRow('all', '모든 일', 'list', place === 'all' && view !== 'list', () => openTodo('all'), allN ? <span className="bd">{allN}</span> : null)}
+          {menuRow('today', '오늘', 'plan', place === 'today' && shown, openToday, ansN ? <span className="bd ans">답 {ansN}</span> : null)}
+          {menuRow('all', '모든 일', 'list', place === 'all' && shown, () => openTodo('all'), allN ? <span className="bd">{allN}</span> : null)}
         </div>
         <FolderFind f={found} set={setRailQ} onGo={railGo} onStart={(rel) => { setRailQ(''); void startAt(rel) }} onAdd={() => setModal('picker')} addTip={`폴더 선택 · 시작${idle ? ` — 후보 ${idle}` : ''}`}
           sort={<RailSortBtn opts={sortOpts} cur={railSort} set={(k) => setRailSort(k as RailSort)} n={s.bots.filter((b) => !b.orchestrator).length} onFolders={() => setModal('folders')} />} />
         <div className="sb-list">
-          {searching && !found.keys.length ? <div className="kv rnohit">«{railQ.trim()}» 이 든 폴더가 없어요</div> : null}
+          {searching && !found.keys.length ? <div className="kv rnohit">«{railQ.trim()}» 이 든 프로젝트가 없어요</div> : null}
           {found.rows.map(([sec, all]) => { const list = searching ? all : all.filter((x) => !x.b.orchestrator);   // 맨 위 봇은 프로젝트가 아니다 — 맨 아래 «관리자» 다
             return <div key={sec}>
             {list.length ? <div className="secl">{sec === '관제' ? '볼트' : sec}</div> : null}
@@ -1436,7 +1437,7 @@ function Main() {
           <button onClick={async () => { const c = railCtx; if (!(await askConfirm({ title: `${c.name} 봇을 은퇴시킬까요?`, body: '폴더를 Archive 로 옮기고 봇을 쉬게 해요. 대화 기록은 보관돼요.', ok: '은퇴', danger: true }))) return; try { const r = await api<{ to: string }>(`/bots/${c.id}/retire`, { body: {} }); say(`${r.to} 로 은퇴`); await refresh(); go('orch') } catch (e) { say(errText('못 은퇴시켰어요', e)) } }}><Icon n="archive" size={13} /><span style={{ flex: 1 }}>은퇴 (Archive 로)</span></button>
         </div></Float> : null}
         <div className="sb-foot two">
-          {menuRow('admin', '관리자', 'gear', adminOn && view !== 'list', () => openAdmin(), adminDot)}
+          {menuRow('admin', '관리자', 'gear', adminOn && shown, () => openAdmin(), adminDot)}
           {updAsk && upd ? <UpdateAsk st={upd} onApply={updApply} onLater={() => setUpdAsk('')} onDawn={desk?.update?.dawn ? updDawn : undefined} /> : null}
         </div>
       </div>

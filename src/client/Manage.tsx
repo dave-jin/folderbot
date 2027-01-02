@@ -22,7 +22,7 @@ export function FolderSheet({ rows, onClose, go, onPick }: { rows: { b: Bot; sum
   const cands = s.candidates.filter((c) => !c.active).length
   // 처음엔 오래 쉼을 접어 둔다 — 대부분의 폴더가 여기 있어 위 묶음을 밀어낸다
   const [idleOpen, setIdleOpen] = useState(false)
-  return <Modal size="s" cls="fsheet" grip raw title="폴더봇" sub={`${n}개`} onClose={onClose}>
+  return <Modal size="s" cls="fsheet" grip raw title="프로젝트 현황" sub={`${n}개`} onClose={onClose}>
     <div className="bbody">
       {(['wait', 'run', 'rest', 'idle'] as FolderGroup[]).map((k) => groups[k].length ? <div key={k} className={`fgrp g-${k}`}>
         <button className="gh" onClick={() => (k === 'idle' ? setIdleOpen((o) => !o) : undefined)} aria-expanded={k === 'idle' ? idleOpen : undefined}>{GROUP_LABEL[k]}<span className="c">{groups[k].length}</span>{k === 'idle' ? <Icon n={idleOpen ? 'chevd' : 'chev'} size={11} /> : null}</button>
