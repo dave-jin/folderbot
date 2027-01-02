@@ -14,6 +14,7 @@ import { INBOX_ID } from '../core/day'
 import { ofOrch } from '../core/loose'
 import { stateOf } from '../core/taskSess'
 import { plainTitle } from '../core/docTodo'
+import { ro } from '../core/askMark'
 import { PROVIDER_LABEL, type ProviderId } from '../core/agents'
 import type { Ctx } from './TaskKit'
 import type { TWork } from './Work'
@@ -121,9 +122,9 @@ export function useWorkActs({ x, say, gone }: { x: Ctx | null; say: Say; /** 보
       const t = w.todo
       if (!cur || (!only && t && cur.task !== t.id)) { if (t && ref.current.x) await ref.current.x.assign(t, to); return }
       const from = where(cur); if (from === to) return
-      if (from !== INBOX_ID && to !== INBOX_ID && !(await askConfirm({ title: `${name}로 옮길까요?`, body: `${nameOf(from)}에서 나눈 말은 그대로 기억하고, 다음 답부터 ${name}의 지침을 따라요.`, ok: '옮기기' }))) return
+      if (from !== INBOX_ID && to !== INBOX_ID && !(await askConfirm({ title: `${ro(name)} 옮길까요?`, body: `${nameOf(from)}에서 나눈 말은 그대로 기억하고, 다음 답부터 ${name}의 지침을 따라요.`, ok: '옮기기' }))) return
       const go = async (dest: string) => { const r = await api<{ how: 'moved' | 'later' | 'same'; info?: SessionInfo }>(`/sessions/${cur.id}/move`, { body: { to: dest, ...(only ? { only: true } : {}) } }); take(r); return r.how }
-      try { const how = await go(to); if (how !== 'same') say(how === 'later' ? `지금 하는 답이 끝나면 ${name}로 옮겨요` : to === INBOX_ID ? '프로젝트에서 뺐어요' : `${name}로 옮겼어요`, { label: '되돌리기', run: () => go(from).then(() => undefined, (e) => say(errText('못 되돌렸어요', e))) }) } catch (e) { say(errText('못 옮겼어요', e)) }
+      try { const how = await go(to); if (how !== 'same') say(how === 'later' ? `지금 하는 답이 끝나면 ${ro(name)} 옮겨요` : to === INBOX_ID ? '프로젝트에서 뺐어요' : `${ro(name)} 옮겼어요`, { label: '되돌리기', run: () => go(from).then(() => undefined, (e) => say(errText('못 되돌렸어요', e))) }) } catch (e) { say(errText('못 옮겼어요', e)) }
     },
     guess: async (v, did, to) => {
       const dest = did === 'put' ? v.guess?.to : to

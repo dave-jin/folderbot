@@ -346,7 +346,7 @@ export function TaskWindow({ x, t, by, onKey, close, from = '할 일', nav, inli
     {cell('day', '할 날', t.sched ? (t.sched < today ? dueText(t.sched) : whenText(t.sched, undefined, today)) : t.someday ? '언젠가' : '', t.sched && t.sched < today ? 'hot' : '')}
     {cell('due', '마감', t.due ? dueWord(t.due, today) : '', late ? 'hot' : '')}
     {cell('len', '걸리는 시간', v && v.min !== null ? minText(v.min) : '')}</>}
-    {t.rel ? <button className="pt-ce" data-godoc onClick={() => x.openDoc(t)}><small>적힌 문서</small><span className="el">{docName(t.rel)}</span></button> : cell('folder', '폴더', inbox ? '프로젝트 없음' : t.folder)}
+    {t.rel ? <button className="pt-ce" data-godoc onClick={() => x.openDoc(t)}><small>적힌 문서</small><span className="el">{docName(t.rel)}</span></button> : cell('folder', '프로젝트', inbox ? '프로젝트 없음' : t.folder)}
     {done ? <div className="pt-ce"><small>끝낸 날</small><span className="el">{t.doneAt ? dueText(t.doneAt) : '모름'}</span></div> : null}</div>
   const timed = !!t.sched && t.at !== undefined, extra = ([['time', timed, !done], ['rep', !!t.rep, !done && !t.rel], ['sec', !!sec, !t.rel], ['tag', tags.length > 0, true]] as const).filter(([, , can]) => can), rest = extra.filter(([, set]) => !set)
   const chipOf: Record<string, ReactNode> = { time: chip('time', 'clock', timed ? hm(t.at!) : '시각', timed, '시각'), rep: chip('rep', 'loop', t.rep ? ruleText(t.rep, true) : '반복', !!t.rep, '반복'), sec: chip('sec', 'sort', sec || '섹션', !!sec, '섹션'), tag: tagChip }

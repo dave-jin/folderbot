@@ -88,6 +88,12 @@ export function iGa(name: string): string {
   return '가'
 }
 
+/** «이사»로 · «새집»으로 · «서울»로 — 받침이 없거나 ㄹ 이면 «로». 한글이 아니면 «로» */
+export function ro(name: string): string {
+  const c = name.trim().slice(-1).charCodeAt(0), k = c >= 0xac00 && c <= 0xd7a3 ? (c - 0xac00) % 28 : 0
+  return `${name}${k && k !== 8 ? '으로' : '로'}`
+}
+
 /** 줄 머리말 — «할일이가 묻는 중» · «답함 · 방금» · «답함 · 3분 전» · «끝남 · 오류» */
 export function askLabel(b: AskBadge, now = Date.now()): string {
   if (b.state === 'asking') return `${b.by}${iGa(b.by)} 묻는 중`

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { ASK_KEEP, ASK_SHOW_MS, ASK_STALE_MS, askAdd, askBadge, askClose, askLabel, askLifted, askSeen, iGa, type AskMark } from '../../src/core/askMark'
+import { ASK_KEEP, ASK_SHOW_MS, ASK_STALE_MS, askAdd, askBadge, askClose, askLabel, askLifted, askSeen, iGa, ro, type AskMark } from '../../src/core/askMark'
 
 /** DB · ask 세션 보이기 (2026-10-25 Dave «계획대로 두 자리») — 묻는 중·답함·원래 자리 판정 */
 const T = 1_000_000_000
@@ -69,7 +69,7 @@ describe('askLifted · askLabel', () => {
     expect(askLifted(ss, T).map((x) => x.s.id)).toEqual(['s1', 's2'])
   })
   it('머리말 — 받침에 따라 이/가 · 답함 · 방금/N분 전 · 오류', () => {
-    expect(iGa('할일이')).toBe('가'); expect(iGa('개발')).toBe('이'); expect(iGa('Grok')).toBe('가')
+    expect(iGa('할일이')).toBe('가'); expect(iGa('개발')).toBe('이'); expect(iGa('Grok')).toBe('가'); expect(['이사', '이사 새집', '서울', 'Grok'].map(ro)).toEqual(['이사로', '이사 새집으로', '서울로', 'Grok로'])
     expect(askLabel({ state: 'asking', by: '할일이', at: T, letter: 'a' }, T)).toBe('할일이가 묻는 중')
     expect(askLabel({ state: 'answered', by: '할일이', at: T, doneAt: T, letter: 'a' }, T + 30_000)).toBe('답함 · 방금')
     expect(askLabel({ state: 'answered', by: '할일이', at: T, doneAt: T, letter: 'a' }, T + 3 * 60_000)).toBe('답함 · 3분 전')
