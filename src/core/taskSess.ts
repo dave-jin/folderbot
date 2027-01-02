@@ -61,7 +61,7 @@ export function sessGroups(all: Iterable<SessionInfo>, orchId: string, now = Dat
     const v = stateOf(s)
     if (v === 'wait') g.wait.push(s)
     else if (sessArea(s) === 'auto') g.auto.push(s)
-    else if (s.botId === orchId && !s.task) continue
+    else if (s.botId === orchId && !s.loose && !s.task) continue   // OT · 프로젝트 없는 대화는 관리자 대화가 아니다 — 목록에 선다
     else if (v === 'run') g.run.push(s)
     else if (v === 'draft') g.draft.push(s)
     else if (v === 'done' || (v === 'err' && now - s.lastActivity < REST_MS)) g.check.push(s)

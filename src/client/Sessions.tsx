@@ -30,7 +30,7 @@ export function SessPane({ sel, see, phone, find = false, todos }: { /** 폰 —
   const orchId = s.bots.find((b) => b.orchestrator)?.id ?? 'orch', nq = norm(q.trim())
   const g = useMemo(() => {
     const all = Object.values(s.sessionsByBot).flat().filter((x) => bots.has(x.botId))
-    return sessGroups(all, orchId, Date.now(), (x) => { if (!nq) return true; const b = bots.get(x.botId); return norm(`${x.name} ${b?.orchestrator ? '오케스트레이터' : `${b?.displayName ?? ''} ${b?.name ?? ''}`} ${(x.task && titles.get(x.task)) || ''}`).includes(nq) })
+    return sessGroups(all, orchId, Date.now(), (x) => { if (!nq) return true; const b = bots.get(x.botId); return norm(`${x.name} ${x.loose ? '프로젝트 없음' : b?.orchestrator ? '오케스트레이터 관리자' : `${b?.displayName ?? ''} ${b?.name ?? ''}`} ${(x.task && titles.get(x.task)) || ''}`).includes(nq) })
   }, [s.sessionsByBot, bots, titles, nq, orchId, tick])   // eslint-disable-line react-hooks/exhaustive-deps
   /** 고른 «확인할 것» 은 읽어도 보고 있는 동안 그 묶음에 남는다 — 누르자마자 아래로 내려가면 어디 갔는지 다시 찾게 된다 */
   const held = useRef<{ id: string; in: 'check' } | null>(null)
@@ -57,7 +57,7 @@ export function firstSess(all: Iterable<SessionInfo>, orchId: string): SessionIn
 /** 고른 세션의 머리 — 어느 폴더의 무엇이고 지금 어떤가 */
 export function SessHead({ x, bot, go }: { x: SessionInfo; bot?: Bot; go: () => void }) {
   const k: TaskState = stateOf(x)
-  return <><FolderBot color={bot?.color ?? '#8a8a8a'} size={18} mood="idle" mono /><span className="ttl" title={x.name}>{x.name}</span><span className="sub el">{bot?.displayName || bot?.name}</span><span className={`stt k-${k}`} data-state={k}><Dot k={k} />{STATE_LABEL[k]}</span><span className="sp" /><SyncDot /><button className="btn sm" data-go-folder onClick={go}>폴더로 가기</button></>
+  return <><FolderBot color={bot?.color ?? '#8a8a8a'} size={18} mood="idle" mono /><span className="ttl" title={x.name}>{x.name}</span><span className="sub el">{x.loose ? '프로젝트 없음' : bot?.displayName || bot?.name}</span><span className={`stt k-${k}`} data-state={k}><Dot k={k} />{STATE_LABEL[k]}</span><span className="sp" /><SyncDot /><button className="btn sm" data-go-folder onClick={go}>폴더로 가기</button></>
 }
 /** 그 세션이 하고 있는 할 일 — 체크하면 할 일이 끝난다. 세션이 끝나도 할 일은 저절로 끝나지 않는다 */
 export function SessTask({ x, t, done, open }: { x: SessionInfo; t: TaskRow; done: () => void; open: (el: HTMLElement) => void }) {
@@ -68,7 +68,7 @@ export function SessTask({ x, t, done, open }: { x: SessionInfo; t: TaskRow; don
 export interface OrchActs { files: () => void; inbox: () => void; routines: () => void; present?: () => void }
 /** ＋ 새 주제 · ⋯ 볼트 파일 · 정리 대기 · 볼트 루틴 · 지난 주제 — 데스크톱의 칸과 폰의 화면이 같이 쓴다 */
 export function OrchMenu({ bot, sid, open, say, acts, phone }: { bot: Bot; sid?: string; /** 주제 하나를 연다 */ open: (sid?: string) => void; say: Say; acts: OrchActs; phone?: boolean }) {
-  const { s } = useStore(), list = s.sessionsByBot[bot.id] ?? [], [at, setAt] = useState<Anchor | null>(null)
+  const { s } = useStore(), list = (s.sessionsByBot[bot.id] ?? []).filter((x) => !x.loose), [at, setAt] = useState<Anchor | null>(null)
   const ops = useSessionOps(bot, list, sid, (_, id) => open(id), say), run = (f: () => void) => () => { setAt(null); f() }
   const waits = s.inbox, size = phone ? 18 : 14, btn = useRef<HTMLButtonElement>(null)
   return <>

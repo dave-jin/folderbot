@@ -119,6 +119,12 @@ function reducer(s: StateShape, a: Action): StateShape {
       switch (f.ev) {
         case 'bots': return { ...s, bots: f.bots, railReorder: f.reorderedBy ? s.railReorder + 1 : s.railReorder }
         case 'sessions': { const w = withGhosts({ ...s.sessionsByBot, [f.botId]: f.sessions }, s.ghosts); return { ...s, sessionsByBot: w.by, ghosts: w.ghosts, pending: { ...s.pending, ...Object.fromEntries(f.sessions.map((x) => [x.id, x.pending])) } } }
+        // OT · 2027-01-02 · 대화가 다른 프로젝트로 옮겨 갔다 — 말과 쓰던 글은 세션 번호에 붙어 있어 그대로 두고 자리만 바꾼다. 두 폴더의 목록은 뒤이어 오는 `sessions` 가 맞춘다
+        case 'moved': {
+          const was = (s.sessionsByBot[f.from] ?? []).find((x) => x.id === f.sid) ?? (s.sessionsByBot[f.to] ?? []).find((x) => x.id === f.sid); if (!was) return s
+          const now: SessionInfo = { ...was, botId: f.to, loose: f.loose, moving: undefined, guess: undefined }, off = (id: string) => (s.sessionsByBot[id] ?? []).filter((x) => x.id !== f.sid)
+          return { ...s, sessionsByBot: { ...s.sessionsByBot, [f.from]: off(f.from), [f.to]: [now, ...off(f.to)] } }
+        }
         case 'chat': {
           const cur = s.chats[f.sessionId]; if (!cur) return s
           let items: ChatItem[]

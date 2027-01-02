@@ -53,7 +53,8 @@ export function Search({ go, onClose, openHit }: { go: (botId: string, sid?: str
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => { const t = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(t) }, [])
   const listRef = useRef<HTMLDivElement>(null)
-  const sessOf = (id: string): SessionInfo[] => s.sessionsByBot[id] ?? []
+  /** OT · 프로젝트 없는 대화는 관리자의 것이 아니라 움직이는 줄과 지난 대화로만 찾는다 */
+  const sessOf = (id: string): SessionInfo[] => (s.sessionsByBot[id] ?? []).filter((x) => !x.loose)
   const nameOf = (b: Bot) => b.displayName || b.name
   const qq = q.trim()
   const find = useFind(qq); const [allText, setAllText] = useState(false)

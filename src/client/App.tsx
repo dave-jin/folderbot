@@ -92,6 +92,7 @@ import { SheetCtx } from './Sheet'
 import { TIDY } from './PhoneTodo'
 import { OrchMenu, SyncDot, firstSess } from './Sessions'
 import { STATE_LABEL, stateOf } from '../core/taskSess'
+import { ofOrch } from '../core/loose'
 import { findChips } from '../core/chipFind'
 import { MODES, effortLabel, effortsFor, fmtK, hardRefreshModels, modeLabel, modelLabel, modelsFor, moreModelsFor, onModels, refreshModels } from './consts'
 import { rulesLabel } from '../core/permPolicy'
@@ -469,7 +470,7 @@ function Main() {
   }, [hash.s, hash.bot, sessions, s.loaded])
   /** PO · 플래너의 두 칸 — 오케스트레이터가 보여 주는 주제와 세션 보기에서 고른 세션 */
   const [orchPick, setOrchPick] = useState(''), orchHeld = useRef<string | undefined>(undefined)
-  const orchSessions = useMemo(() => { const l = s.sessionsByBot[orchBot?.id ?? ''] ?? []; return [...l.filter((x) => sessArea(x) === 'chat'), ...l.filter((x) => sessArea(x) === 'auto')] }, [s.sessionsByBot, orchBot?.id])
+  const orchSessions = useMemo(() => { const l = (s.sessionsByBot[orchBot?.id ?? ''] ?? []).filter((x) => !x.loose); return [...l.filter((x) => sessArea(x) === 'chat'), ...l.filter((x) => sessArea(x) === 'auto')] }, [s.sessionsByBot, orchBot?.id])
   const orchHas = (id?: string) => !!id && orchSessions.some((x) => x.id === id)
   const orchSid = orchHas(orchPick) ? orchPick : orchHas(orchHeld.current) ? orchHeld.current : openSessionOf(orchSessions)
   orchHeld.current = orchSid
@@ -575,7 +576,7 @@ function Main() {
    * ⚠ 열 세션은 위 `sessionId` 와 같은 규칙(채팅 세션 중 첫 것)이다 — 다른 걸 받으면 헛걸음이다.
    */
   const prefetch = (bid: string) => {
-    const sid = openSessionOf(s.sessionsByBot[bid] ?? [])
+    const sid = openSessionOf((s.sessionsByBot[bid] ?? []).filter((x) => !x.loose))
     if (sid && !s.chats[sid]) void loadChat(sid).catch(() => {})
     if (!s.todos[bid]) void loadTodo(bid).catch(() => {})
   }
@@ -986,7 +987,7 @@ function Main() {
   const [minute, setMinute] = useState(0)
   useEffect(() => { const t = window.setInterval(() => setMinute((m) => m + 1), 60_000); return () => window.clearInterval(t) }, [])
   const rows = useMemo(() => {
-    const items = s.bots.map((b, i) => ({ b, i, sum: botSummary(b, s.sessionsByBot[b.id] ?? [], s.notifications) }))
+    const items = s.bots.map((b, i) => ({ b, i, sum: botSummary(b, b.orchestrator ? (s.sessionsByBot[b.id] ?? []).filter(ofOrch) : s.sessionsByBot[b.id] ?? [], s.notifications) }))
     // BH · «방금 끝난 최신 3(2시간 안)» — 봇 사이에서 겨루므로 여기서 한 번에 매긴다(레일·띠·폰 홈이 같은 값을 쓴다)
     const fresh = recentDone(items.map(({ b, sum }) => ({ id: b.id, mood: sum.mood as BotMood, doneAt: sum.doneAt })), Date.now())
     for (const it of items) it.sum.recent = fresh.has(it.b.id)

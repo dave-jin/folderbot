@@ -19,11 +19,11 @@ import type { Bot, SessionInfo } from '../core/types'
  *
  * - 넘기는 길은 `useGiving` 하나다. 할 일 줄 · 상세 창 · 폴더의 할 일 칸이 모두 `GiveCtx` 로 이것을 부른다.
  * - GD(2026-12-27) · 누르면 새 세션이 열리고 시킬 말이 입력칸에 선다. 사람이 읽고 고쳐서 보낸다 — 여기서 시작하지 않는다.
- * - SD(2026-12-28) · 인박스의 일은 폴더를 고르지 않아도 된다. [맡기기] 가 바로 오케스트레이터의 새 세션을 연다 — 할 일은 인박스에 남는다. 폴더로 보내는 길은 옆에 따로 있다.
+ * - OT(2027-01-02) · 인박스의 일은 프로젝트를 고르지 않아도 된다. [대화 시작] 이 프로젝트 없는 대화를 연다 — 할 일은 인박스에 남는다(12/28 의 «오케스트레이터 새 세션» 을 바꿨다). 폴더로 보내는 길은 옆에 따로 있다.
  * - 이미 도는 세션이 있으면 있던 화면에 머물고, 알림의 «세션 보기» 로 간다.
  */
 type T = Pick<TaskRow, 'botId' | 'line' | 'title' | 'rel' | 'nth' | 'id'>
-export interface GiveOpt { to?: string; again?: boolean; /** 넘긴 뒤 — 상세 창이 닫힌다 */ after?: () => void }
+export interface GiveOpt { to?: string; again?: boolean; /** OT · 프로젝트를 고르지 않고 대화를 시작한다 — 인박스의 일 */ loose?: true; /** 넘긴 뒤 — 상세 창이 닫힌다 */ after?: () => void }
 export interface GiveApi {
   /** 할 일 번호 → 그 세션들(급한 것이 앞) */
   by: Map<string, SessionInfo[]>
@@ -60,7 +60,7 @@ export function useGiving({ say, see, cont, open }: { say: Say; see: GiveApi['se
       say('이 일을 하고 있는 세션이 있어요', { label: '세션 보기', run: () => cur.current.see({ id: r.sid, botId: r.botId }) }); o.after?.()
     } catch (e) { say(errText('못 넘겼어요', e)) } finally { setBusy('') }
   }
-  const give: GiveApi['give'] = (t, el, o = {}) => { if (t.botId === INBOX_ID && !o.to) { setPick({ at: el ? anchorOf(el) : { x: 24, y: 96 }, t, o }); return } void send(t, o) }
+  const give: GiveApi['give'] = (t, el, o = {}) => { if (t.botId === INBOX_ID && !o.to && !o.loose) { setPick({ at: el ? anchorOf(el) : { x: 24, y: 96 }, t, o }); return } void send(t, o) }
   /** 아직 시작 안 한 폴더 — 한 번 묻고 봇을 시작한 뒤 넘긴다 */
   const start = async (rel: string, name: string, t: T, o: GiveOpt) => {
     if (!(await askConfirm({ title: `${name}에서 봇을 시작할까요?`, body: '아직 시작 안 한 폴더예요. 시작하면 할 일을 그 폴더로 옮기고 새 세션의 입력칸에 시킬 말을 채워요.', ok: '시작하고 넘기기' }))) return
@@ -75,7 +75,7 @@ export function useGiving({ say, see, cont, open }: { say: Say; see: GiveApi['se
     window.addEventListener('fb:task-done', on); return () => window.removeEventListener('fb:task-done', on)
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const ui = <>
-    {pick ? <FolderPop at={pick.at} cands head="어느 폴더로 넘길까요?" onClose={() => setPick(null)} onPick={(id) => { setPick(null); void send(pick.t, { ...pick.o, to: id }) }} onStart={(rel, name) => { setPick(null); void start(rel, name, pick.t, pick.o) }} title="누구에게 맡길까요?" orch /> : null}
+    {pick ? <FolderPop at={pick.at} cands head="어느 폴더로 넘길까요?" onClose={() => setPick(null)} onPick={(id) => { setPick(null); void send(pick.t, { ...pick.o, ...(id === orchId ? { loose: true as const } : { to: id }) }) }} onStart={(rel, name) => { setPick(null); void start(rel, name, pick.t, pick.o) }} title="누구에게 맡길까요?" orch /> : null}
   </>
   return { api: { by, orchId, orchColor, give, cont, see, busy }, ui }
 }
@@ -83,7 +83,7 @@ export function useGiving({ say, see, cont, open }: { say: Say; see: GiveApi['se
 // ───────── 조각 ─────────
 /** 세션 한 줄 — 상세 창과 플래너의 세션 보기가 같이 쓴다 */
 export function SessRow({ x, bot, on, phone, task, pick }: { x: SessionInfo; bot?: Bot; on?: boolean; phone?: boolean; /** 이어진 할 일 — 이름이 세션 이름과 같으면 «할 일» 만 */ task?: string; pick: () => void }) {
-  const k = stateOf(x), t = nowLine(x), name = bot?.orchestrator ? '오케스트레이터' : bot?.displayName || bot?.name || ''
+  const k = stateOf(x), t = nowLine(x), name = x.loose ? '프로젝트 없음' : bot?.orchestrator ? '오케스트레이터' : bot?.displayName || bot?.name || ''
   return <button className={`sr k-${k} ${on ? 'on' : ''}`} data-sid={x.id} data-state={k} aria-current={on ? 'true' : undefined} onClick={pick}><FolderBot color={bot?.color ?? '#8a8a8a'} size={phone ? 22 : 18} mood="idle" mono /><span className="b"><span className="n el">{x.name}</span><span className="f"><span className="el">{name}</span>{task ? <span className="tk el">· {task === x.name ? '할 일' : task}</span> : null}</span>{t ? <span className="w el">{t}</span> : null}</span><time>{fmtTime(x.lastActivity)}</time></button>
 }
 export function Dot({ k, title }: { k: TaskState; title?: string }) { return <i className={`sdot k-${k}`} role={title ? 'img' : undefined} aria-label={title} title={title} aria-hidden={title ? undefined : true} /> }
@@ -99,7 +99,7 @@ export function GiveBtn({ t, slim, onDone }: { t: TaskRow; /** 글자 없이 아
   const g = useGive(), x = useSessOf(t)[0]; if (!g) return null
   const k = x ? stateOf(x) : undefined
   return k === 'wait' || k === 'run' || k === 'draft' ? null : k === 'done' ? <button className="btn sm" onClick={onDone}>할 일 끝냄</button> : <>
-    {t.botId === INBOX_ID ? <button className="btn sm" data-give-orch title="오케스트레이터에게 맡기기" disabled={g.busy === keyOf(t)} onClick={(e) => g.give(t, e.currentTarget, { to: g.orchId })}><FolderBot color={g.orchColor} size={14} mood="idle" mono />맡기기</button> : null}
+    {t.botId === INBOX_ID ? <button className="btn sm" data-give-loose title="프로젝트를 정하지 않고 대화 시작" disabled={g.busy === keyOf(t)} onClick={(e) => g.give(t, e.currentTarget, { loose: true })}><Icon n="chat" size={12} />대화</button> : null}
     <button className="btn sm" data-give title="폴더로 넘기기" aria-label="폴더로 넘기기" disabled={g.busy === keyOf(t)} onClick={(e) => g.give(t, e.currentTarget)}><Icon n="give" size={12} />{slim || t.botId === INBOX_ID ? null : '넘기기'}</button></>
 }
 /** 상세 창 바닥 — 큰 단추와 다른 길 둘. `ready` 는 적던 글을 먼저 저장한다 */
@@ -108,7 +108,7 @@ export function GiveSplit({ t, to, phone, ready, close }: { /** 맡을 폴더의
   const run = (f: (w: T) => void) => { setMenu(null); if (wait) return; setWait(true); void ready().then((w) => { if (w) f(w) }).finally(() => setWait(false)) }, on = l.some((x) => live(x)), no = wait || !!g.busy
   // PT · 폰 — 단추 하나다. 인박스의 일이면 누구에게 맡길지 고르는 창(오케스트레이터가 맨 위)이 올라온다. 다른 길 둘은 ⋯ 에 있다
   if (phone) return <button ref={main} className="btn primary pl-hand" data-give disabled={no} onClick={() => run((w) => g.give(w, main.current, { again: on, after: close }))}><span className="el">{on ? '새 세션으로 하나 더' : t.botId === INBOX_ID ? '봇에게 맡기기' : `${to ?? '폴더'}에 맡기기`}</span></button>
-  if (t.botId === INBOX_ID) return <span className="split pl-give two"><button className="btn primary" data-give-orch title="오케스트레이터에게 맡기기" disabled={no} onClick={() => run((w) => g.give(w, null, { to: g.orchId, again: on, after: close }))}><FolderBot color={g.orchColor} size={14} mood="idle" mono />{on ? '새 세션으로 하나 더' : '맡기기'}</button>
+  if (t.botId === INBOX_ID) return <span className="split pl-give two"><button className="btn primary" data-give-loose title="프로젝트를 정하지 않고 대화 시작" disabled={no} onClick={() => run((w) => g.give(w, null, { loose: true, again: on, after: close }))}><Icon n="chat" size={13} />{on ? '새로 시작' : '대화 시작'}</button>
     <button ref={main} className="btn" data-give title="폴더로 넘기기" disabled={no} onClick={() => run((w) => g.give(w, main.current, { after: close }))}><Icon n="give" size={13} />폴더로</button></span>
   return <span className="split pl-give"><button ref={main} className="btn primary" data-give disabled={no} onClick={() => run((w) => g.give(w, main.current, { again: on, after: close }))}><Icon n="give" size={13} />{on ? '새 세션으로 하나 더' : '폴더로 넘기기'}</button>
     <button className="btn primary pl-way" disabled={no} aria-label="다른 방법으로 넘기기" aria-haspopup="menu" aria-expanded={!!menu} onClick={(e) => setMenu(menu ? null : anchorOf(e.currentTarget, { right: true }))}><Icon n="chevd" size={10} /></button>

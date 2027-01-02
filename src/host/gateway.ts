@@ -656,6 +656,12 @@ export class Gateway {
       try { return json(200, h.give({ who: s('rel') ? `${s('botId')}|${s('rel')}` : s('botId'), line: Number(b.line), title: s('title'), ...(s('to') ? { to: s('to') } : {}), ...(s('prompt') ? { prompt: s('prompt') } : {}), again: b.again === true })) }
       catch (e) { if (e instanceof DayError) return json(e.status, { error: e.message }); throw e }
     }
+    /** OT · 번호 없는 할 일에서 대화를 시작하기 직전 — 그 줄에 번호를 달아 돌려준다. 첫 말을 보낼 때만 부른다(열어 보기만 한 줄은 안 건드린다) */
+    if (p === '/api/tasks/claim' && m === 'POST') {
+      const b = await body(), s = (k: string) => (typeof b[k] === 'string' ? (b[k] as string) : '')
+      try { return json(200, h.day.claim(s('rel') ? `${s('botId')}|${s('rel')}` : s('botId'), Number(b.line), s('title'))) }
+      catch (e) { if (e instanceof DayError) return json(e.status, { error: e.message }); throw e }
+    }
     if (p === '/api/today' && m === 'POST') {
       const b = await body(); const D = h.day; let note = '', key = ''
       const v = b.view as { from?: unknown; n?: unknown } | undefined, seen = () => ({ today: D.data(), ...(v ? { tasks: D.tasks(...spanOf(v.from, v.n)) } : {}) })

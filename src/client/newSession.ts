@@ -27,6 +27,12 @@ export interface StartOpts {
   say: (m: string) => void
   /** 만들기가 끝난 뒤(성공) — 모델 목록 다시 보기 같은 뒷일 */
   after?: () => void
+  /** OT · 프로젝트 없는 대화(`core/loose`) — `bot` 은 오케스트레이터를 준다 */
+  loose?: boolean
+  /** OT · 이 대화가 맡는 할 일의 번호 */
+  task?: string
+  /** OT · 새로 시작 — 앞의 대화. 호스트가 같은 할 일에 잇고 앞의 대화는 «지난 대화» 가 된다 */
+  since?: string
 }
 
 /** @returns 새 세션 id — 화면은 이미 그 세션에 가 있다 */
@@ -34,10 +40,10 @@ export function startSession(o: StartOpts): string {
   const id = newSessionId(); const now = Date.now()
   const vendor: Vendor = o.vendor ?? o.bot.vendor ?? 'claude'
   const d = vendor === 'codex' ? o.defaults.codex : o.defaults
-  const info: SessionInfo = { id, botId: o.bot.id, name: o.name, vendor, state: 'idle', cliSessionId: null, createdAt: now, lastActivity: now, alive: false, hibernated: false, pending: [], bg: 0, model: d?.model || undefined, effort: d?.effort || undefined, permissionMode: vendor === 'codex' ? undefined : o.defaults.permissionMode }
+  const info: SessionInfo = { id, botId: o.bot.id, name: o.name, vendor, state: 'idle', ...(o.loose ? { loose: true } : {}), ...(o.task ? { task: o.task } : {}), cliSessionId: null, createdAt: now, lastActivity: now, alive: false, hibernated: false, pending: [], bg: 0, model: d?.model || undefined, effort: d?.effort || undefined, permissionMode: vendor === 'codex' ? undefined : o.defaults.permissionMode }
   o.dispatch({ type: 'ghost', info })
   o.go(o.bot.id, id)
-  const req = api<SessionInfo>(`/bots/${o.bot.id}/sessions`, { body: { id, name: o.name, ...(o.vendor ? { vendor: o.vendor } : {}) } })
+  const req = api<SessionInfo>(`/bots/${o.bot.id}/sessions`, { body: { id, name: o.name, ...(o.vendor ? { vendor: o.vendor } : {}), ...(o.loose ? { loose: true } : {}), ...(o.task ? { task: o.task } : {}), ...(o.since ? { after: o.since } : {}) } })
   markCreating(id, req)
   req.then((got) => { if (got?.id === id) o.dispatch({ type: 'ghost', info: got }); o.after?.() }, (e: Error) => {
     o.dispatch({ type: 'unghost', id })
