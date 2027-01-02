@@ -38,7 +38,8 @@ const errs = [], open = async (vp, mobile, theme = 'dark') => { const cx = await
 const allow = async (url) => (await fetch(url, { redirect: 'manual' })).headers.get('location')
 const mac = await open({ width: 1440, height: 900 }), blk = (t, pg = mac) => pg.locator('.blk.ev', { hasText: t }).first(), cell = (cal, id) => g.evs.get(cal).get(id), at = (e) => { const d = new Date(e.start.dateTime); return d.getHours() * 60 + d.getMinutes() }, len = (e) => (Date.parse(e.end.dateTime) - Date.parse(e.start.dateTime)) / 60000
 const toast = async (re) => until(async () => re.test((await mac.locator('.toast').allTextContents()).join(' '))), undo = () => mac.click('.toast button:has-text("되돌리기")')
-const SEG = { day: '하루', week: '한 주', cals: '캘린더별' }, seg = (v, pg = mac) => pg.locator('.pl-s button', { hasText: SEG[v] }).click(), plan = async (pg = mac) => { await pg.click('.side.left .td-nav'); await pg.locator('.pl-v button', { hasText: '계획' }).click() }
+const SEG = { week: '한 주', month: '한 달' }, here = (v, pg = mac) => pg.click(`[data-nav="${v}"]`), plan = (pg = mac) => here('all', pg)   // OT · 자리는 왼쪽 메뉴가, 오늘의 보기 넷은 머리가 고른다
+const seg = async (v, pg = mac) => { if (v === 'cals') { if (!(await pg.locator('.tk-time [aria-label="캘린더별 보기"][aria-pressed="true"]').count())) await pg.click('.tk-time [aria-label="캘린더별 보기"]'); return } await here('today', pg); if (SEG[v]) await pg.locator('.pl-v button', { hasText: SEG[v] }).click(); else { const on = pg.locator('.tk-time [aria-label="캘린더별 보기"][aria-pressed="true"]'); if (await on.count()) await on.click() } }
 const toTom = async (pg) => { if (!(await pg.$(`.tg-col[data-day="${tom}"]`))) await pg.click('.tk-th .ib[aria-label="다음 날"], .tk-th .ib[aria-label="다음 주"]'); await pg.waitForSelector(`.tg-col[data-day="${tom}"]`) }
 
 await step('로그인', mac, async () => {
@@ -139,7 +140,7 @@ await step('메인이 아닌 맥', mac, async () => {   // 앱이 돌아온 주�
 })
 await step('옛 방식에서 권하기', mac, async () => {
   await api('/today', { act: 'cal', on: false }); await api('/today', { act: 'cal', account: 'one@example.com' }); const box = mac.locator('.td-ask[data-k="direct"]'); await box.waitFor(); await shot(mac, '17-옛-방식'); await box.locator('button:has-text("나중에")').click(); const gone = await until(async () => !(await box.count()))
-  await mac.click('.gc-btn'); const menu = await mac.locator('.gc-pop button:has-text("구글에 직접 잇기")').count(), cols = await mac.locator('.pl-s button', { hasText: '캘린더별' }).count(); await mac.keyboard.press('Escape'); check('옛 방식에서 권하기', { gone, menu, cols, ok: !!gone && menu === 1 && cols === 0 })
+  await mac.click('.gc-btn'); const menu = await mac.locator('.gc-pop button:has-text("구글에 직접 잇기")').count(), cols = await mac.locator('.tk-time [aria-label="캘린더별 보기"]').count(); await mac.keyboard.press('Escape'); check('옛 방식에서 권하기', { gone, menu, cols, ok: !!gone && menu === 1 && cols === 0 })
 })
 { // 열쇠 값 — 접근 열쇠(ya29.) · 새로 받는 열쇠(1//) · 비밀 값이 앱이 쓴 파일과 화면에 가는 답, 로그 어디에도 없어야 한다
   const files = (d) => readdirSync(d).flatMap((n) => { const f = join(d, n); return statSync(f).isDirectory() ? files(f) : [f] }), re = /ya29\.|1\/\/r\d|test-secret/, hit = [...files(data), ...files(env.FOLDERBOT_HOME)].filter((f) => re.test(readFileSync(f, 'latin1'))), ans = (await api('/today')).text + (await api('/tasks')).text

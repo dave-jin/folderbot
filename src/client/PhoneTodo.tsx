@@ -98,7 +98,7 @@ export function TodayPhone({ a, x, say, go, left, fin, row, groups, after, busy,
   const late = d.todos.filter((t) => isLate(t, d.day)).length, picks = left.length || busy ? [] : nearPicks(d.todos, d.day)
   return <>
     {moved}
-    <TodayHabits a={a} phone say={say} go={go} open={onHab} chips />
+    <TodayHabits a={a} say={say} />
     <DayLine a={a} onWhole={onWhole} />
     {quiet ? null : <CalLine a={a} say={say} login={login} />}<Asks a={a} login={login} />{login.ui}
     {days.length ? <div className="td-days">{days.map((e) => <button key={e.id} className="el" onClick={(v) => ev.show(a, { k: 'ev', e, day: a.d.day }, v.currentTarget)}>{e.title}</button>)}</div> : null}{ev.ui}

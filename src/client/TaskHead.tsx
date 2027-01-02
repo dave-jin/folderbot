@@ -72,7 +72,7 @@ export function TaskHead(p: HeadP) {
     {pop?.k === 'past' ? <Float at={pop.at} onClose={close} className="menu th-m" width={280} sheet="이 일의 대화">{talks.map((v, i) => <button key={v.id} data-sid={v.id} className={v.id === cur?.id ? 'on' : ''} onClick={run(() => p.open(v))}><Dot k={stateOf(v)} /><span className="el">{i ? v.name : `지금 — ${v.name}`}</span><span className="k">{fmtTime(v.lastActivity)}</span></button>)}</Float> : null}
     {pop?.k === 'agent' ? <Float at={pop.at} onClose={close} sheet="누구와 새로 시작할까요?">{provs.map((v) => <button key={v.id} onClick={run(() => p.fresh(v.id))}><Mark id={v.id} size={14} /><span>{PROVIDER_LABEL[v.id]}</span></button>)}</Float> : null}
     {pop?.k === 'more' ? <Float at={pop.at} onClose={close} className="menu th-m" width={240} sheet={title}>
-      {p.onFocus && t && !t.done ? <button data-focus-new onClick={run(p.onFocus)}><Icon n="play" size={14} /><span className="el">25분 집중</span></button> : null}
+      {p.onFocus && !t?.done ? <button data-focus-new onClick={run(p.onFocus)}><Icon n="play" size={14} /><span className="el">25분 집중</span></button> : null}
       {cur && !auto ? <button data-th-fresh onClick={newTalk}><Icon n="plus" size={14} /><span className="el">새로 시작</span><span className="k">앞 대화는 남아요</span></button> : null}
       {p.onGive && t && !t.done ? <button data-th-give onClick={run(p.onGive)}><Icon n="give" size={14} /><span className="el">시킬 말 채우기</span></button> : null}
       {phone ? talks.length > 1 ? <button onClick={() => setPop({ k: 'past', at: pop.at })}><Icon n="chat" size={14} /><span className="el">지난 대화 {talks.length - 1}</span></button> : null : null}

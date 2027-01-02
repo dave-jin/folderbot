@@ -126,7 +126,7 @@ function Body({ p, d, now, w, note }: { p: PlannerP; d: TasksData; now: number; 
   const two = (l: ReactNode, r: ReactNode, f: { w: number; bar: object }) => <div className="pl-cols" style={{ gridTemplateColumns: `minmax(0,${f.w}%) 0 minmax(0,1fr)` }}>{l}<i className="td-div" {...f.bar} />{r}</div>
   const only = (l: ReactNode) => <div className="pl-cols" style={{ gridTemplateColumns: 'minmax(0,1fr)' }}>{l}</div>
   const body = hab ? <HabitBoard w={w} phone={phone} go={p.go} say={say} openFile={() => p.openDoc('orch', '.folderbot/habits.md')} />
-    : phone ? (wide ? <PhoneDays x={x} month={view === 'month'} ids={ids} cur={p.cur} onOpen={(t) => p.onOpen({ t })} row={(t) => <Row key={ids.get(t)} x={x} t={t} id={ids.get(t)!} on={false} folder onPick={() => p.onOpen({ t })} />} /> : p.whole && !all ? <><div className="pl-wh"><button className="btn ghost" onClick={() => p.open('today')}><Icon n="back" size={14} />오늘 목록</button></div><TimePane x={x} one onOpen={openKey} /></> : list)
+    : phone ? (wide ? <PhoneDays x={x} month={view === 'month'} onTime={() => p.open('today', true)} ids={ids} cur={p.cur} onOpen={(t) => p.onOpen({ t })} row={(t) => <Row key={ids.get(t)} x={x} t={t} id={ids.get(t)!} on={false} folder onPick={() => p.onOpen({ t })} />} /> : p.whole && !all ? <><div className="pl-wh"><button className="btn ghost" onClick={() => p.open('today')}><Icon n="back" size={14} />오늘 목록</button></div><TimePane x={x} one onOpen={openKey} /></> : list)
     : wide ? <div className="pl-cols" style={{ gridTemplateColumns: '226px 0 minmax(0,1fr)' }}><Undated x={x} p={p} ids={ids} /><i className="td-div" />{time}</div>
     : part === 'list' ? only(list)
     : part === 'rest' ? all ? two(pane({ plan: true }), time, a) : p.side && w >= NOTE_AT ? two(time, <NoteCol p={p} />, b) : only(time)
@@ -308,7 +308,7 @@ function TodayPane({ x, p, plan, now, ids, onNote, onTidy }: PaneP) {
   </div>
   return <div className={`pl-pane pl-today ${dr.over ? 'drop' : ''}`} {...dr.props}>
     <div className="pl-sc" ref={sc}><Moved v={t.replan} c={c} todos={d.todos} />
-      <TodayHabits a={a} say={say} go={p.go} open={() => p.open('hab')} chips />
+      <TodayHabits a={a} say={say} />
       <DayLine a={a} onWhole={() => p.open('today')} />
       {groups}
       {left.length ? null : <NowCard a={a} go={p.go} onPlan={() => p.open('all')} onOpen={(k) => { const v = d.todos.find((q) => keyOf(q) === k); if (v) p.onOpen({ t: v }) }} />}

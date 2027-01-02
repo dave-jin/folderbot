@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { api } from './api'
 import { fmtTime } from './store'
 import { FolderBot } from './FolderBot'
 import { nowLine, stateOf, type TaskState } from '../core/taskSess'
@@ -36,7 +37,10 @@ export function TalkRow({ w, bot, on, phone, open }: { w: TWork; bot?: Bot; on: 
 export function GroupHd({ name, n, children }: { name: string; n?: number; children?: ReactNode }) { return <div className="wg-h"><span>{name}</span><span className="sp" />{children}{n === undefined ? null : <span className="c">{n}</span>}</div> }
 
 const NAMES = [['wait', '내 답을 기다려요'], ['run', '하는 중'], ['check', '확인할 것']] as const
+/** 끝난 답을 열지 않고 읽음으로 — 옛 초록 띠의 [✓](2026-11-29 Dave «읽지 않은 끝난 업무»)가 이 자리로 왔다. 멈춘 대화는 읽어도 멈춘 채라 세지 않는다 */
+const seen = (l: TWork[]) => Promise.all(l.map((w) => (w.cur ? api(`/sessions/${w.cur.id}/read`, { body: { at: w.cur.lastReplyAt } }) : null))).catch(() => undefined)
 /** 맨 위 묶음 셋 — 어느 목록에서든 같은 차례로 선다 */
 export function StateGroups({ g, row }: { g: TGroups; row: (w: TWork) => ReactNode }) {
-  return <>{NAMES.map(([k, name]) => (g[k].length ? <section key={k} className="wg" data-g={`w-${k}`}><GroupHd name={name} n={g[k].length} />{g[k].map(row)}</section> : null))}</>
+  const fresh = g.check.filter((w) => w.state === 'done')
+  return <>{NAMES.map(([k, name]) => (g[k].length ? <section key={k} className="wg" data-g={`w-${k}`}><GroupHd name={name} n={g[k].length}>{k === 'check' && fresh.length ? <button className="btn ghost sm" data-read-all onClick={() => void seen(fresh)}>모두 읽음</button> : null}</GroupHd>{g[k].map(row)}</section> : null))}</>
 }

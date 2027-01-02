@@ -1,6 +1,7 @@
 // 폰 파일 줄 끝 ⋯ → 아래에서 올라오는 메뉴 (PF · 2026-12-10 Dave «안뜬다. 모바일은 파일 드래그 드롭으로 기능이 되어있음» → 목업 `03_디자인/2026-12-10_폰-파일메뉴-목업` «이대로 만들고 배포»)
 // 폰은 파일을 길게 누르면 끌기가 시작돼 우클릭 메뉴가 안 뜬다 — 그래서 **손가락으로 ⋯ 를 눌러서** 잰다(contextmenu 를 흉내 내지 않는다).
 // 실패면 exit 1. `npm run qa` 끝에서 돈다.
+import { phoneTab } from './fixtures/phone.mjs'
 import { chmodSync, existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { tmpdir } from 'node:os'
@@ -36,9 +37,9 @@ const LONG = '회의록_2026-12-04_아주-긴-이름의-최종본-검토용.docx
 try {
   const ctx = await br.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true })
   const ph = await ctx.newPage(); const errs = []; ph.on('pageerror', (e) => errs.push(e.message))
-  await ph.addInitScript(() => localStorage.setItem('folderbot:token', 'x'))
+  await ph.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:pjtab', 'files') })
   await ph.route('**/api/state*', async (r) => { const a = await r.fetch(); const j = await a.json(); if (j.device) j.device.main = false; await r.fulfill({ response: a, json: j }) })
-  const files = async () => { await ph.locator('[data-tab="files"]').tap({ timeout: 5000 }); await ph.waitForSelector('.trow[data-rel="가.md"]', { timeout: 8000 }); await wait(400) }
+  const files = async () => { await phoneTab(ph, bot.id, 'files'); await ph.waitForSelector('.trow[data-rel="가.md"]', { timeout: 8000 }); await wait(400) }
   await ph.goto(base + `/#bot=${bot.id}`); await ph.waitForSelector('.composer', { timeout: 15000 }); await wait(700); await files()
   // ── 줄 — ⋯ 는 손가락 크기, 긴 이름·시각과 안 겹치고 화면 안 ──
   same('모든 줄에 ⋯ · 44 · 안 겹침', await ph.$$eval('.trow[data-rel]', (l) => l.map((b) => { const m = b.querySelector('.frowmore'); if (!m) return `${b.dataset.rel} 없음`; const r = m.getBoundingClientRect(), t = b.querySelector('time').getBoundingClientRect(), n = b.querySelector('.n').getBoundingClientRect(); return r.width >= 44 && r.height >= 44 && r.right <= innerWidth && t.right <= r.left + 0.5 && n.right <= t.left + 0.5 && n.width > 100 ? '' : `${b.dataset.rel} ${JSON.stringify([n, t, r])}` }).filter(Boolean)), [])
@@ -63,15 +64,15 @@ try {
   await ph.waitForSelector('.trow[data-rel="다.txt"]', { timeout: 6000 }); await wait(300)
   await pick('다.txt', '복제'); same('복제', await until(async () => (await ph.$$eval('.trow[data-rel]', (l) => l.map((b) => b.dataset.rel))).filter((r) => /^다.*\.txt$/.test(r)).length === 2), true)
   await pick('다.txt', '휴지통으로'); same('휴지통으로', await until(() => !existsSync(join(dir, '다.txt'))), true); await wait(400)
-  await pick(LONG, '첨부로 보내기'); await wait(500); if (!(await ph.$('.composer'))) await ph.locator('[data-tab="chat"]').tap().catch(() => {})
+  await pick(LONG, '첨부로 보내기'); await wait(500); /* 첨부하면 대화가 바로 선다 */
   same('첨부로 보내기', await until(() => ph.evaluate(() => /회의록/.test(document.querySelector('.composer')?.textContent ?? ''))), true)
   same('폰 오류', errs, []); await ctx.close()
   // ── 작은 폰(320 × 568) — 메뉴가 길어도 화면 안 ──
-  const c2 = await br.newContext({ viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true }); const p2 = await c2.newPage(); await p2.addInitScript(() => localStorage.setItem('folderbot:token', 'x'))
-  await p2.goto(base + `/#bot=${bot.id}`); await p2.waitForSelector('.composer', { timeout: 15000 }); await wait(600); await p2.locator('[data-tab="files"]').tap(); await p2.waitForSelector('.trow[data-rel="자료"]'); await wait(400); await more(p2, '자료')
+  const c2 = await br.newContext({ viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true }); const p2 = await c2.newPage(); await p2.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:pjtab', 'files') })
+  await p2.goto(base + `/#bot=${bot.id}`); await p2.waitForSelector('.composer', { timeout: 15000 }); await wait(600); await phoneTab(p2, bot.id, 'files'); await p2.waitForSelector('.trow[data-rel="자료"]'); await wait(400); await more(p2, '자료')
   same('작은 폰에서도 화면 안', await p2.evaluate(() => { const s = document.querySelector('.tsheet.fmenu'), r = s.getBoundingClientRect(); s.scrollTop = 9999; const z = [...s.querySelectorAll('button')].at(-1).getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight + 1 && z.bottom <= innerHeight && z.height >= 44 }), true); await p2.screenshot({ path: 'test/tmp/phone-file-menu-small.png' }).catch(() => {}); await c2.close()
   // ── 데스크톱은 그대로 — ⋯ 가 없고 우클릭 메뉴가 뜬다 ──
-  const pg = await br.newPage({ viewport: { width: 1500, height: 900 } }); await pg.addInitScript(() => localStorage.setItem('folderbot:token', 'x'))
+  const pg = await br.newPage({ viewport: { width: 1500, height: 900 } }); await pg.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:pjtab', 'files') })
   await pg.goto(base + `/#bot=${bot.id}`); await pg.waitForSelector('.trow[data-rel="가.md"]', { timeout: 15000 }); await wait(400)
   same('데스크톱에는 ⋯ 가 없다', await pg.$('.trow .frowmore'), null); await row(pg, '가.md').click({ button: 'right' }); same('데스크톱 우클릭은 떠 있는 메뉴', !!(await pg.waitForSelector('.menu.ctx', { timeout: 3000 })) && !(await pg.$('.tsheet')), true)
   console.log(JSON.stringify({ ok, ...out }, null, 1))

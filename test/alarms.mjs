@@ -41,7 +41,7 @@ try {
   g.put('me@example.com', { id: 'm2', summary: '취소할 회의', start: { dateTime: iso(start) }, end: { dateTime: iso(start + 3_600_000) }, reminders: { useDefault: false, overrides: [{ method: 'popup', minutes: 10 }] } })
   g.put('kr@holiday', { id: 'h1', summary: '창립기념일', start: { date: today }, end: { date: ymd(new Date(Date.now() + 86_400_000)) } })
   writeFileSync(todo, `${readFileSync(todo, 'utf8')}- [ ] 견적서 보내기: 약 30분 ⏳ ${today} <!-- at:${hm(M)} -->\n`)
-  await mac.click('.side.left .td-nav'); await mac.locator('.pl-v button', { hasText: '계획' }).click(); await mac.click('.td-cal.off .btn'); const a = mac.locator('.gc-login a.btn'); await a.waitFor()
+  await mac.click('[data-nav="today"]'); await mac.click('.td-cal.off .btn'); const a = mac.locator('.gc-login a.btn'); await a.waitFor()
   await fetch((await fetch(await a.getAttribute('href'), { redirect: 'manual' })).headers.get('location')); ok('캘린더를 이으면 화면이 안다', !!(await until(async () => (await state()).calOn)))
   const P = await api('/notify-prefs', { dayAt: hm(M) }); ok('모음 시각을 바꾼다', P.dayAt === hm(M), P)
   await until(async () => (await state()).calOn, 3000); await wait(2500); g.evs.get('me@example.com').get('m2').status = 'cancelled'
@@ -60,9 +60,9 @@ try {
   ok('셋이 제때 한 번씩 — 그사이 취소한 회의는 안 울린다', three.length === 3 && by('event')?.title === '제품 리뷰 회의' && /^10분 뒤 시작 · /.test(by('event').body) && by('task')?.title === '견적서 보내기' && by('day')?.title === '오늘 할 일 2개 · 종일 일정 1개', three)
   ok('1초 안팎으로 울린다', three.every((n) => n.t - M >= 0 && n.t - M < 6000), three.map((n) => n.t - M))
   // 목록
-  await mac.click('.ib:has(.fly b:text-is("알림"))').catch(() => mac.evaluate(() => document.querySelector('.t-note')?.click())); await mac.waitForSelector('.nmodal .nrow'); await mac.locator('.nseg button', { hasText: '일정 · 할 일' }).click(); await shot(mac, '04-맥-목록'); ok('«일정 · 할 일» 만 거른다', (await mac.locator('.nmodal .nrow').count()) === 3)
+  await mac.click('[data-nav="admin"]'); await mac.click('[data-ad="notify"]'); await mac.waitForSelector('.nmodal .nrow'); await mac.locator('.nseg button', { hasText: '일정 · 할 일' }).click(); await shot(mac, '04-맥-목록'); ok('«일정 · 할 일» 만 거른다', (await mac.locator('.nmodal .nrow').count()) === 3)
   await mac.locator('.nrow', { hasText: '제품 리뷰 회의' }).click(); await mac.waitForSelector('.alcard'); await wait(600); await shot(mac, '05-맥-일정-창')
-  const c = await mac.evaluate(() => ({ t: document.querySelector('.alcard').textContent, join: document.querySelector('.alcard a.btn')?.href, plan: !!document.querySelector('.pl-v'), line: getComputedStyle(document.querySelector('.alcard a.btn')).textDecorationLine })); ok('일정 창 — 장소 · 회의 링크 · 뒤에는 플래너', /회의실 B/.test(c.t) && c.join === 'https://meet.google.com/abc' && c.plan && c.line === 'none', c)
+  const c = await mac.evaluate(() => ({ t: document.querySelector('.alcard').textContent, join: document.querySelector('.alcard a.btn')?.href, plan: !!document.querySelector('.planner'), line: getComputedStyle(document.querySelector('.alcard a.btn')).textDecorationLine })); ok('일정 창 — 장소 · 회의 링크 · 뒤에는 플래너', /회의실 B/.test(c.t) && c.join === 'https://meet.google.com/abc' && c.plan && c.line === 'none', c)
   await mac.locator('.alcard .btn', { hasText: '10분 뒤 다시' }).click(); ok('«10분 뒤 다시» 가 장부에 남는다', !!(await until(() => { const z = JSON.parse(readFileSync(join(data, 'alarms.json'), 'utf8')).snoozes; return z.length === 1 && Math.abs(z[0].at - Date.now() - 600_000) < 10_000 }))); ok('누르면 창이 닫힌다', !!(await until(async () => !(await mac.$('.alcard')))))
   // 폰 — 잠금 화면에서 눌러 들어온 셈
   const pe = await open(PH, true, `#al=${by('event').id}`); await pe.waitForSelector('.alcard'); await wait(700); await shot(pe, '06-폰-누른-뒤')
@@ -70,7 +70,7 @@ try {
   await pe.close(); const pt = await open(PH, true, `#al=${by('task').id}`); await pt.waitForSelector('.alcard'); await wait(500); await shot(pt, '07-폰-할일'); await pt.locator('.alcard .btn', { hasText: '끝냄' }).click()
   ok('«끝냄» 이 todo.md 의 그 줄을 끝낸다', !!(await until(() => /- \[x\] 견적서 보내기/.test(readFileSync(todo, 'utf8'))))); await pt.close()
   const again = await api('/alarms/act', { id: by('task').id, act: 'done' }); ok('이미 끝낸 것을 또 누르면 까닭을 말한다', again.status === 409 && /끝냈거나/.test(again.error), again)
-  await ph.close(); ph = await open(PH, true); await ph.click('.mplan'); await ph.click('.tb[data-tab=notify]'); await ph.waitForSelector('.nmodal .nrow'); await shot(ph, '08-폰-목록'); ok('폰 목록이 가로로 넘치지 않는다', (await wide(ph)) <= 0)
+  await ph.close(); ph = await open(PH, true); await ph.click('[data-nav="admin"]'); await ph.click('[data-ad="notify"]'); await ph.waitForSelector('.nmodal .nrow'); await shot(ph, '08-폰-목록'); ok('폰 목록이 가로로 넘치지 않는다', (await wide(ph)) <= 0)
   await ph.locator('.nrow', { hasText: '오늘 할 일' }).click(); await ph.waitForSelector('.alcard'); await wait(500); await shot(ph, '09-폰-모음'); ok('모음 창에 할 일이 적힌다', /창립기념일 · 발표 자료 다듬기 · 영수증 정리/.test(await ph.textContent('.alcard')))
   const ghost = await open(VP, false, '#al=n_none'); ok('없는 알림이면 창 없이 말한다', !!(await until(async () => /찾지 못했어요/.test((await ghost.locator('.toast').allTextContents()).join()), 12_000)))
   ok('그사이 더 울리지 않았다', (await alarms()).length === 3); ok('콘솔 오류 없음', !errs.length, errs)

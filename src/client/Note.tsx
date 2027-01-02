@@ -145,7 +145,7 @@ export function NotePane({ n, go, say, openDoc, phone }: { n: NoteCtl; go: (botI
     <div className="nt-h"><b>{day === today ? '오늘 · ' : day === move(today, -1) ? '어제 · ' : ''}{dayTitle(day)}</b><span className="sp" />
       <button className="ib" onClick={() => n.shift(-1)} title="하루 앞 노트" aria-label="하루 앞 노트"><Icon n="back" size={phone ? 18 : 13} /></button>
       <button className="ib" onClick={() => n.shift(1)} disabled={day >= today} title="하루 뒤 노트" aria-label="하루 뒤 노트"><Icon n="chev" size={phone ? 18 : 13} /></button></div>
-    {n.err === 'old' ? <div className="td-none">노트는 메인의 앱이 새 판이어야 보여요. 메인에서 왼쪽 아래 버전을 눌러 주세요.</div>
+    {n.err === 'old' ? <div className="td-none">노트는 메인의 앱이 새 판이어야 보여요. 메인에서 관리자를 열고 아래쪽 버전을 눌러 주세요.</div>
       : !n.ready ? <div className="skel" style={{ width: '70%', margin: '12px 0' }} />
       : <div className="nt-ed">
         {n.err && n.err !== 'off' ? <div className="td-none">{n.err}</div> : null}

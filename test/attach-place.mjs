@@ -54,7 +54,7 @@ const sentOf = async (sid) => { const t = await until(async () => (await api(`/s
 const shot = async (pg, n, full) => { if (!SHOT) return; const c = full ? null : await pg.$('.composer'); const b = c ? await c.boundingBox() : null; const vp = pg.viewportSize(); await pg.screenshot({ path: join(SHOT, n + '.png'), ...(b ? { clip: { x: Math.max(0, b.x - 24), y: Math.max(0, b.y - 40), width: Math.min(vp.width - Math.max(0, b.x - 24), b.width + 48), height: Math.min(vp.height - Math.max(0, b.y - 40), b.height + 70) } } : {}) }) }
 try {
   const ctx = await br.newContext({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: 2 })
-  const pg = await ctx.newPage(); await pg.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
+  const pg = await ctx.newPage(); await pg.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); if (!localStorage.getItem('fb:pjtab')) localStorage.setItem('fb:pjtab', 'files'); localStorage.setItem('fb:theme', 'dark') })
   /** 올리기를 늦춘다 — 실제 사람 손은 첫 장이 다 올라가기 전에 둘째 장을 붙인다 */
   let slow = () => 0, bad = () => false; await ctx.route('**/upload', async (r) => { const b = r.request().postDataJSON(); await wait(slow(b)); if (bad(b)) return r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"시험 실패"}' }); return r.continue() })
   await step('1 연달아 붙이기', async () => {
@@ -113,7 +113,7 @@ try {
     const l = [...t.matchAll(/!\[[^\]]*\]\(([^)]+)\)/g)].map((m) => who(join(root, '3. Area/제품_Rondo', decodeURI(m[1])))); return { t, l, ok: l.join() === 'red,blue' }
   })
   await ctx.close()
-  const pc = await br.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 }), ph = await pc.newPage(); await ph.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') }); await pc.route('**/upload', async (r) => { await wait(400); return r.continue() })
+  const pc = await br.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 }), ph = await pc.newPage(); await ph.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); if (!localStorage.getItem('fb:pjtab')) localStorage.setItem('fb:pjtab', 'files'); localStorage.setItem('fb:theme', 'dark') }); await pc.route('**/upload', async (r) => { await wait(400); return r.continue() })
   await step('9 폰', async () => {
     const sid = await open(ph, '폰'); await ph.tap('.composer .cin'); await ph.keyboard.type('둘 중 #2 가 나아'); await paste(ph, 'red'); await wait(80); await paste(ph, 'blue'); await until(() => ph.evaluate(() => { const a = document.querySelectorAll('.achips .achip'); return a.length === 2 && !document.querySelector('.achips .ring') }), 30); await shot(ph, '9_폰', true)
     const l = await ph.evaluate(() => [...document.querySelectorAll('.achips .achip')].map((a) => ({ no: a.querySelector('.no')?.textContent, nm: a.querySelector('.nm')?.textContent }))); await ph.tap('.composer .sendb'); const s = await sentOf(sid); await wait(500); await shot(ph, '9_폰-보낸-말', true)

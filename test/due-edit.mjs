@@ -4,6 +4,7 @@
 // ② 같은 이름 폴더가 있으면 400 · 날짜 없는 폴더는 400
 // ③ 폰(390): 개요 제목 옆 칩이 손가락 크기 단추이고, 누르면 아래 시트가 화면 안에 뜬다 · 취소로 닫힌다
 // 실패면 exit 1. `npm run qa` 끝에서 돈다. 캡처는 FB_SHOTS 폴더가 있으면 남긴다.
+import { phoneTab } from './fixtures/phone.mjs'
 import { existsSync, mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { tmpdir } from 'node:os'
@@ -71,8 +72,8 @@ try {
   const ctx = await br.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true })
   const ph = await ctx.newPage(); const perrs = []; ph.on('pageerror', (e) => perrs.push(e.message))
   await ph.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
-  await ph.goto(base + `/#bot=${bot.id}&s=${sess.id}`); await ph.waitForSelector('.tabbar', { timeout: 10000 }); await wait(500)
-  await ph.click('.tabbar [data-tab="files"]'); await ph.waitForSelector('.panel .ovw .oh .opage', { timeout: 6000 }); await wait(300)
+  await ph.goto(base + `/#bot=${bot.id}&s=${sess.id}`); await ph.waitForSelector('.composer', { timeout: 10000 }); await wait(500)
+  await phoneTab(ph, bot.id, 'info'); await ph.waitForSelector('.panel .ovw .oh .opage', { timeout: 6000 }); await wait(300)
   await ph.tap('.panel .ovw .oh .opage'); await ph.waitForSelector('.ovp .ovp-due', { timeout: 6000 }); await wait(300)
   const pchip = await ph.evaluate(() => { const r = document.querySelector('.ovp .ovp-due').getBoundingClientRect(); return { h: Math.round(r.height), w: Math.round(r.width), t: document.querySelector('.ovp .ovp-due').textContent } })
   await ph.tap('.ovp .ovp-due'); await wait(500)

@@ -5,6 +5,7 @@
 // ③ 압축 경계(`compact_boundary`)가 오면 줄기에 구분선이 선다 · «새 주제» 를 누르면 새 주제 맨 위에 «‹ 이전 주제»
 // ④ 폰(390): 머리줄 오른쪽 끝 ＋ 가 44pt 로 서고, 폴더 봇에서 누르면 바로 새 세션 · 오케스트레이터는 «새 주제» 이름 · «작업» 칩 → 시트
 // 실패면 exit 1. `npm run qa` 끝에서 돈다. 캡처는 FB_SHOTS 폴더가 있으면 남긴다.
+import { phoneTab } from './fixtures/phone.mjs'
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { createHmac } from 'node:crypto'
@@ -38,7 +39,7 @@ try {
   // 진짜 bot_send(오케스트레이터 MCP)로 폴더 봇의 소통 세션을 연다 — 글에 «승인» 이 있어 스텁이 승인을 묻는다
   const r = await mcp(orchSid, 'bot_send', { bot: area.id, text: '배포 전 검사 돌려 줘 — 승인 받고 긴답' })
   const sent = r.result?.content?.[0]?.text ?? ''
-  const comm = /대화 (s_[a-z0-9]+)/.exec(sent)?.[1]
+  const comm = /세션 (s_[a-z0-9]+)/.exec(sent)?.[1]
   const waited = await until(async () => (await api(`/bots/${area.id}/sessions`)).some((x) => x.id === comm && x.state === 'awaiting_input'))
   out.send = { sent, comm, waited, ok: !!comm && waited }
   // 오케스트레이터 대화에 그 bot_send 도구 줄이 서게 한다(스텁 트리거 — 실 CLI 가 MCP 를 부른 모양 그대로)
@@ -83,8 +84,8 @@ try {
   const ret = await until(() => pg.evaluate(() => !!document.querySelector('[data-ret-orch]')))
   if (SHOTS) await pg.screenshot({ path: join(SHOTS, 'one-3-desktop-folderbot.png') })
   await pg.click('[data-ret-orch]')
-  // PO · 돌아오는 자리는 플래너의 오케스트레이터 칸이다(화면 전체는 볼트 파일·정리 대기가 필요할 때만)
-  const back = await until(() => pg.evaluate(() => /today=1/.test(location.hash) && !!document.querySelector('.planner .taskcard')))
+  // OT · 돌아오는 자리는 관리자 대화다
+  const back = await until(() => pg.evaluate(() => /bot=orch/.test(location.hash) && !!document.querySelector('.taskcard')))
   const retGone = await pg.evaluate(() => !document.querySelector('[data-ret-orch]'))
   out.open = { there, ret, back, retGone, ok: there && ret && back && retGone }
   await pg.evaluate((s) => { location.hash = `bot=orch&full=1&s=${s}` }, orchSid); await pg.waitForSelector('[data-new-topic]')
@@ -107,17 +108,20 @@ try {
   const ctx = await br.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true })
   const ph = await ctx.newPage(); const perrs = []; ph.on('pageerror', (e) => perrs.push(e.message))
   await ph.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
-  const before = (await api(`/bots/${area.id}/sessions`)).length
-  await ph.goto(base + `/#bot=${area.id}&s=${comm}`); await ph.waitForSelector('[data-phone-new]', { timeout: 10000 }).catch(() => null); await wait(400)
+  // OT · 대화 머리의 ＋ 는 새 세션이 아니라 «새로 적기» 칸을 연다 — 보던 프로젝트가 미리 붙어 있다
+  await ph.goto(base + `/#bot=${area.id}&s=${comm}`); await ph.waitForSelector('.th.ph [data-new-work]', { timeout: 10000 }).catch(() => null); await wait(400)
   const p1 = await ph.evaluate(() => {
-    const b = document.querySelector('[data-phone-new]'); if (!b) return null
-    const r = b.getBoundingClientRect(), h = document.querySelector('.chat-hdr').getBoundingClientRect(), n = document.querySelector('.chat-hdr .hname').getBoundingClientRect(), sy = document.querySelector('.chat-hdr .sync, .chat-hdr [class*="sync"]')?.getBoundingClientRect()
-    return { w: Math.round(r.width), h: Math.round(r.height), right: Math.round(h.right - r.right), afterName: r.left >= n.right - 1, label: b.getAttribute('aria-label'), syncLeft: sy ? sy.right <= r.left + 1 : null, sw: document.documentElement.scrollWidth, vw: innerWidth }
+    const b = document.querySelector('.th.ph [data-new-work]'); if (!b) return null
+    const r = b.getBoundingClientRect(), m = document.querySelector('.th.ph [data-th-more]').getBoundingClientRect(), n = document.querySelector('.th.ph .th-t').getBoundingClientRect()
+    return { w: Math.round(r.width), h: Math.round(r.height), beforeMore: r.right <= m.left + 1, edge: Math.round(innerWidth - m.right), afterName: r.left >= n.right - 1, label: b.getAttribute('aria-label'), sw: document.documentElement.scrollWidth, vw: innerWidth }
   })
+  // 관리자 카드에서 넘어온 대화 — 폰에서도 «‹ 관리자로» 가 두 줄 머리 밑에 서고, 고정 질문과 안 겹친다
+  await ph.evaluate((r) => { sessionStorage.setItem('fb:ret-orch', JSON.stringify(r)); window.dispatchEvent(new Event('fb:ret-orch')) }, { botId: area.id, sid: comm, orchSid }); await ph.waitForSelector('[data-ret-orch]', { timeout: 4000 }).catch(() => null); await wait(300)
+  const chip = await ph.evaluate(() => { const R = (q) => document.querySelector(q)?.getBoundingClientRect(), c = R('[data-ret-orch]'), h = R('.th.ph'), q = R('.pinq'); return c ? { under: c.top >= h.bottom, pin: !q || q.top >= c.bottom } : null })
   if (SHOTS) await ph.screenshot({ path: join(SHOTS, 'one-5-phone-plus.png') })
-  await ph.tap('[data-phone-new]')
-  const made = await until(async () => (await api(`/bots/${area.id}/sessions`)).length === before + 1)
-  out.phonePlus = { ...p1, made, ok: !!p1 && p1.w >= 44 && p1.h >= 44 && p1.right <= 16 && p1.afterName && p1.label === '새 대화' && p1.syncLeft !== false && p1.sw <= p1.vw && made }
+  await ph.tap('.th.ph [data-new-work]'); await ph.waitForSelector('[data-capture]', { timeout: 4000 }).catch(() => null); await wait(300)
+  const cap = await ph.evaluate(() => document.querySelector('[data-capture]')?.textContent ?? ''); await ph.keyboard.press('Escape'); await wait(300)
+  out.phonePlus = { ...p1, cap, chip, ok: !!p1 && !!chip && chip.under && chip.pin && p1.w >= 44 && p1.h >= 44 && p1.beforeMore && p1.edge <= 16 && p1.afterName && p1.label === '새로 적기' && p1.sw <= p1.vw && cap.includes(area.name) }
   // PO · 오케스트레이터 — «새 주제» 는 오른쪽 위 ⋯ 안, 폴더가 끝낸 일은 «세션» 탭에 선다(«작업» 칩과 시트는 없어졌다)
   await ph.goto(base + `/#bot=orch&s=${orchSid}`); await ph.waitForSelector('[data-orch-more]', { timeout: 10000 }).catch(() => null); await wait(400)
   const p2 = await ph.evaluate(() => { const m = document.querySelector('[data-orch-more]')?.getBoundingClientRect(); return { more: m ? Math.min(m.width, m.height) : 0, hdr: Math.round(document.querySelector('.chat-hdr')?.getBoundingClientRect().bottom ?? 0), chip: !!document.querySelector('[data-task-chip]'), card: !!document.querySelector('.taskcard'), pinTop: Math.round(document.querySelector('.pinq')?.getBoundingClientRect().top ?? 9999), sum: document.querySelector('[data-task-sum]')?.getAttribute('data-task-sum'), sumR: Math.round(document.querySelector('.tsum')?.getBoundingClientRect().right ?? 0), vw: innerWidth, moreH: Math.round(document.querySelector('[data-task-more]')?.getBoundingClientRect().height ?? 0) } })
@@ -125,8 +129,8 @@ try {
   await ph.tap('[data-orch-more]'); await ph.waitForSelector('.orch-m', { timeout: 4000 }).catch(() => null); await wait(300)
   const menu = await ph.evaluate(() => { const e = document.querySelector('.orch-m'); if (!e) return null; const r = e.getBoundingClientRect(); return { l: Math.round(r.left), r: Math.round(r.right), b: Math.round(r.bottom), vw: innerWidth, vh: innerHeight, topic: Math.round(e.querySelector('[data-new-topic]')?.getBoundingClientRect().height ?? 0) } })
   if (SHOTS) await ph.screenshot({ path: join(SHOTS, 'one-7-phone-menu.png') })
-  await ph.keyboard.press('Escape'); await ph.goto(base + `/#bot=${area.id}&todo=sess`); await ph.waitForSelector('.pl-sess'); await wait(400)
-  await ph.evaluate(() => document.querySelector('.pl-sess .sg-h[aria-expanded="false"]')?.click()); const rowH = await until(() => ph.evaluate((t) => { const e = [...document.querySelectorAll('.pl-sess .sr')].find((x) => x.outerHTML.includes(t)); return e ? Math.round(e.getBoundingClientRect().height) : 0 }, comm))
+  await ph.keyboard.press('Escape'); await phoneTab(ph, area.id, 'todo')
+  await ph.evaluate(() => document.querySelector('.panel .sg-h[aria-expanded="false"]')?.click()); const rowH = await until(() => ph.evaluate((t) => { const e = document.querySelector(`.panel [data-sid="${t}"]`); return e ? Math.round(e.getBoundingClientRect().height) : 0 }, comm))
   if (SHOTS) await ph.screenshot({ path: join(SHOTS, 'one-8-phone-sessions.png') })
   out.phoneOrch = { ...p2, menu, rowH, ok: p2.sum === 'llm' && p2.sumR <= p2.vw && p2.moreH >= 36 && p2.more >= 44 && p2.pinTop >= p2.hdr - 1 && !p2.chip && p2.card && !!menu && menu.topic >= 44 && menu.l >= 0 && menu.r <= menu.vw && menu.b <= menu.vh + 1 && !!rowH }
   out.phoneErrs = perrs

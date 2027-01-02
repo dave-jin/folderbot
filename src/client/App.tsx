@@ -1,5 +1,5 @@
 import { flushSync } from 'react-dom'
-import { Fragment, createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, createContext, useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useEsc } from './esc'
 import { COL_MAX, COL_MIN, STRIP_W, colDivs, colKeys, fitCols, type ColKey } from '../core/columns'
 import { gripLabel, keyCol, orderVars, startColDrag } from './colDrag'
@@ -30,7 +30,7 @@ import { FocusBar, FocusHost, FocusLeft, openFocusStart, startFocus, useFocusIdl
 import { ymd as dayOf } from '../core/due'
 import { useToday } from './Today'
 import { FolderTime, ctxOf, seedOf, useTodo } from './TaskKit'
-import { TaskWindow, usePasteTo } from './TaskDetail'
+import { TaskWindow, useKeptTask } from './TaskDetail'
 import { keyOf, useMinute, useUndoKey } from './dayParts'
 import { Admin } from './Admin'
 import { Capture } from './Capture'
@@ -346,7 +346,7 @@ function useUpdate(say: Say): [UpdState | null, () => void, () => void, string, 
     setSt((x) => (x ? { ...x, checking: true } : x)); say('업데이트 확인 중…')
     void u.check().then((n) => {
       setSt(n)
-      say(n.lastError ? `업데이트를 못 확인했어요 — ${n.lastError}` : n.staged?.ready ? `v${n.staged.version} 준비됨 — 왼쪽 아래 버전을 눌러 재시작` : n.downloading || n.staged ? `v${n.staged?.version} 받는 중 — 다 받으면 알려 드려요` : `최신 버전이에요 (v${n.current})`)
+      say(n.lastError ? `업데이트를 못 확인했어요 — ${n.lastError}` : n.staged?.ready ? `v${n.staged.version} 준비됨 — 관리자 아래쪽의 버전을 눌러 재시작` : n.downloading || n.staged ? `v${n.staged?.version} 받는 중 — 다 받으면 알려 드려요` : `최신 버전이에요 (v${n.current})`)
     }).catch((e: unknown) => say(errText('업데이트를 못 확인했어요', e)))
   }
   const apply = () => { const u = desk?.update; if (!u || !st?.staged?.ready) return; setAsk(''); u.apply() }
@@ -448,7 +448,11 @@ function Main() {
   const groups = useMemo<TGroups>(() => groupWorks(works), [works, minute])
   /** 방금 누른 줄 — 끝낸 지 오래된 일이나 막 이름이 바뀐 일은 목록에 아직 없다 */
   const [seed, setSeed] = useState<{ tk: string; t: TaskRow } | null>(null)
-  const tkWork: TWork | undefined = hash.tk ? findWork(works, undefined, hash.tk) ?? (seed?.tk === hash.tk ? { key: hash.tk, title: seed.t.title, botId: seed.t.botId === INBOX_ID ? '' : seed.t.botId, todo: seed.t, past: [], at: 0 } : undefined) : undefined
+  /** 번호가 없는 할 일을 열어 둔 사이 봇이 이름을 바꾸거나 번호를 달면 그 줄을 따라간다 — 안 그러면 보던 칸이 옛 이름에 멈춘다 */
+  const tkAt = useRef({ tk: '', n: 0 }); if (tkAt.current.tk !== (hash.tk ?? '')) tkAt.current = { tk: hash.tk ?? '', n: tkAt.current.n + 1 }
+  const keptT = useKeptTask(tasks.d?.todos, hash.tk?.includes('|') ? hash.tk : '', () => undefined, tkAt.current.n), keptK = keptT && tasks.d?.todos.includes(keptT) ? keptT.id ?? bareKey(keptT) : ''
+  useEffect(() => { if (!keptK || !keptT || !hash.tk || keptK === hash.tk) return; setSeed({ tk: keptK, t: keptT }); setHashSelf({ ...hash, tk: keptK }) }, [keptK]) // eslint-disable-line react-hooks/exhaustive-deps
+  const tkWork: TWork | undefined = hash.tk ? findWork(works, undefined, hash.tk) ?? findWork(works, undefined, keptK) ?? (seed?.tk === hash.tk ? { key: hash.tk, title: seed.t.title, botId: seed.t.botId === INBOX_ID ? '' : seed.t.botId, todo: seed.t, past: [], at: 0 } : undefined) : undefined
   /** 프로젝트 없는 대화는 맨 위 봇과 자리(`botId:'orch'`)를 나눠 쓴다 — 지금 보는 것이 그쪽인가 */
   const looseOn = !!bot?.orchestrator && (curInfo?.botId === bot.id ? !!curInfo.loose : listPlace)
   /**
@@ -663,11 +667,8 @@ function Main() {
   /** 대화 없는 일을 다른 프로젝트로 옮겼다 */
   useLayoutEffect(() => { const b = tkWork && !tkWork.cur ? tkWork.botId || 'orch' : ''; if (b && hash.bot && b !== hash.bot) setHashSelf({ ...hash, bot: b }) }, [tkWork?.botId, hash.bot])   // eslint-disable-line react-hooks/exhaustive-deps
   /** TD · 폴더의 할 일 칸에서 고른 줄 — 붙여넣기가 그 줄로 간다 */
-  const [tkSel, setTkSel] = useState<TaskRow | null>(null)
-  useEffect(() => { setTkSel(null) }, [hash.bot, dayOn])
   useUndoKey(() => tasks.undo(), say, tasks.id)
-  usePasteTo(!dayOn && tkSel && !hash.tk && tasks.d ? ctxOf(tasks, tasks.d, 0, go, say, false, (b, rel) => openDocAt(b, rel)) : null, () => tasks.d?.todos.find((t) => keyOf(t) === keyOf(tkSel!)) ?? tkSel ?? undefined)
-  const openTask = (t: TodoItem, _el: HTMLElement | null, pick?: boolean) => { const row = seedOf(t, bot.id, bot.displayName || bot.name); setTkSel(row); if (!pick) openRow(row) }
+  const openTask = (t: TodoItem) => openRow(seedOf(t, bot.id, bot.displayName || bot.name))
   // NT · 하루 노트는 «오늘» 보기의 오른쪽 칸에 산다
   const note = useNote(say, dayOn && place === 'today' && pv === 'day', todayRaw.d?.day ?? dayOf(new Date()), (rel) => openDocAt('orch', rel))
   /** NT · 찾은 글을 누르면 그 글의 그 줄로 — 하루 노트면 «오늘» 에서 그날 노트로 */
@@ -1123,7 +1124,7 @@ function Main() {
    * 탭이 없는 때는 둘뿐이다 — **봇 목록**(갈 곳이 목록 자체다)과 **키보드**(입력칸을 가린다).
    */
   /** AD · 폰의 「할 일」과 「폴더」는 **다른 화면**이다 (2026-09-23 Dave) — 같은 서랍을 쓰되 보여 주는 절이 다르다 */
-  const [panelTab, setPanelTab] = useState<PanelTab>('todo')
+  const [panelTab, setPanelTab0] = useState<PanelTab>(() => { const v = localStorage.getItem('fb:pjtab'); return v === 'files' || v === 'info' ? v : 'todo' }), setPanelTab = useCallback((v: PanelTab) => { setPanelTab0(v); localStorage.setItem('fb:pjtab', v) }, [])   // 프로젝트에서 마지막에 본 탭 — 기기가 기억한다
   /**
    * 🔴 **AE (2026-09-23 Dave) — 탭은 채팅·문서·폴더 어디서도 사라지면 안 된다.**
    *    종전 조건이 `!kb` 였는데, `kb` 는 «입력 중이냐» **하나로** 정해진다(그 판정은 사고 4건이 걸린 자리라 안 건드린다).
@@ -1456,7 +1457,7 @@ function Main() {
     pane={hasTask && docs.tabs.length && (narrow ? onDoc : docOn) ? { v: paneKind ?? 'task', set: (v) => { setDocMode(v); if (v === 'file') setDocOpen((d) => ({ ...d, [bot.id]: true })); else setTaskDoc(true) } } : undefined}
     tab={phone ? { v: onDoc ? 'doc' : 'chat', set: (v) => setView(v) } : undefined}
     onNew={phone ? () => openCap() : undefined} onPresent={curSess ? togglePresent : undefined}
-    onFocus={!phone && focusIdle0 && work.todo && work.botId ? () => { const t = work.todo!, b = s.bots.find((v) => v.id === work.botId); if (b) void startFocus(b, { line: t.line, title: t.title, rel: t.rel }, go, say) } : undefined}
+    onFocus={!phone && focusIdle0 && work.botId && !looseOn ? () => { const t = work.todo, b = s.bots.find((v) => v.id === work.botId); if (b && t) void startFocus(b, { line: t.line, title: t.title, rel: t.rel }, go, say); else if (b) openFocusStart({ botId: b.id }) } : undefined}
     onGive={work.todo ? () => giveTodo(work.todo!) : undefined} /> : null
   /** 넓은 맥 — 머리 하나가 문서 칸과 대화 칸 위에 함께 걸친다. 두 칸이 떨어져 있으면 대화 칸 위에만 */
   const headAt = (() => { const a = colX('c'), d = colX('d'), near = docOn && Math.abs(shownCols.indexOf('d') - shownCols.indexOf('c')) === 1; return { left: near ? Math.min(a, d) : a, width: near ? fit.c + fit.d + 1 : fit.c, near } })()
@@ -2003,7 +2004,7 @@ function Chat({ backTo, bot, go, oref, onOref, sessions, cur, items, loaded, pha
   const stoppedFiles = useMemo(() => { const out: string[] = []; for (let i = items.length - 1; i >= 0; i--) { const it = items[i]; if (it.kind === 'user') break; if (it.kind === 'files') for (const p of it.paths) if (!out.includes(p)) out.push(p) } return out }, [items])
   const pinnedItem = useMemo(() => (pinnedId ? (items.find((x) => x.id === pinnedId && x.kind === 'user') as Extract<ChatItem, { kind: 'user' }> | undefined) ?? null : null), [items, pinnedId])
   const lastAssistant = useMemo(() => { for (let i = items.length - 1; i >= 0; i--) if (items[i].kind === 'assistant') return items[i].id; return null }, [items])
-  const retShown = useRetShown(bot.id) && !bare
+  const retShown = useRetShown(bot.id)   // OT · 할 일 머리가 선 대화에서도 선다 — 관리자 카드에서 넘어왔으면 그 대화로 돌아갈 길이 있어야 한다
   // 오케스트레이터로 돌아오면(칩이든 레일이든) 돌아가기 표식은 할 일을 다 했다
   useEffect(() => { if (bot.orchestrator) setRet(null) }, [bot.orchestrator])
   /** ON · 오케스트레이터 줄기 맨 위의 «‹ 이전 주제» — 이 주제 바로 앞에 연 채팅 세션 */
@@ -2740,7 +2741,7 @@ function Chat({ backTo, bot, go, oref, onOref, sessions, cur, items, loaded, pha
     {/* ON · 오케스트레이터는 대화 하나 — 세션 줄 대신 «새 주제» 와 오른쪽 «작업» 목록(지난 주제도 거기). 폰은 «작업» 칩 */}
     {strip && !drillSub && !present ? <SessionStrip bot={bot} sessions={sessions} sessionId={cur?.id} go={go} say={say} /> : null}
     {bare && !drillSub && !present ? head : null}
-    {!bot.orchestrator && !present && !bare ? <ReturnChip botId={bot.id} go={go} /> : null}
+    {!bot.orchestrator && !present ? <ReturnChip botId={bot.id} go={go} /> : null}
     {sessSheet ? <SessionSheet bot={bot} sessions={sessions} sessionId={cur?.id} go={go} say={say} onClose={() => setSessSheet(false)} onPresent={drillSub ? undefined : () => { setSessSheet(false); setPresent(true) }} /> : null}
     {bgPop && cur ? <TaskPop at={bgPop} sid={cur.id} tasks={tasks} openIds={subIds} onOpen={(id) => { setBgPop(null); setDrill(id) }} onClose={() => setBgPop(null)} say={say} /> : null}
     {routineDraft ? <RoutineSheet bot={bot} draft={routineDraft} onClose={() => setRoutineDraft(null)} /> : null}

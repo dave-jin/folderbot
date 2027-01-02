@@ -212,23 +212,14 @@ export function HabitBoard({ w, phone, go, say, openFile }: { w: number; phone?:
 
 // ───────── 오늘 화면 ─────────
 const right = (h: HabitView): string => (h.per !== 'day' ? `${h.per === 'week' ? '주' : '달'} ${h.value}/${amount(h, h.goal)}` : h.goal > 1 || h.unit === 'min' ? (h.value && !h.done ? `${h.value}/${amount(h, h.goal)}` : amount(h, h.goal)) : '')
-export function TodayHabits({ a, phone, say, go, open, chips }: { a: Acts; phone?: boolean; say: Say; go: Go; open: () => void; /** OT · «오늘» 맨 위 — 이름만 한 줄로 늘어놓고 누르면 체크한다 */ chips?: boolean }) {
-  const { habits, habitIdle: idle = 0, day } = a.d, free = useFocusIdle() && !phone
+/** OT · «오늘» 맨 위 — 이름만 한 줄로 늘어놓고 누르면 체크한다. 묶음째 체크 · 집중 · 비어 있던 습관은 «습관» 보기가 맡는다 */
+export function TodayHabits({ a, say }: { a: Acts; say: Say }) {
+  const { habits, day } = a.d
   const put = (l: { key: string; n: number; small: boolean }[]) => a.c.act({ act: 'habit-put', days: l.map((x) => ({ ...x, d: day })) }), was = (h: HabitView & { key: string }) => ({ key: h.key, n: h.today, small: h.small })
   const undo = (l: (HabitView & { key: string })[]) => ({ label: '되돌리기', run: async () => { await put(l.map(was)) } })
   const tap = async (h: HabitView & { key: string }) => {
     if (h.per !== 'day') { if (await a.c.act({ act: 'habit', key: h.key, n: bit(h) })) say(`${h.name} ${amount(h, bit(h))} 더했어요`, undo([h])); return }
     if (await put([{ key: h.key, n: h.done ? 0 : h.today + h.goal - h.value, small: false }])) say(h.done ? `${h.name} 오늘 것을 뺐어요` : `${h.name} 오늘 했어요`, undo([h]))
   }
-  const row = (h: HabitView & { key: string }) => <div key={h.key} className={`hb-tr ${h.done ? 'fin' : ''}`} data-habit={h.key}><Tick h={h} on={h.done} small={h.small && h.value < h.goal} size={phone ? 16 : 12} tap={() => void tap(h)} /><button className="nm el" onClick={() => void tap(h)}>{h.name}</button>
-    {free && h.unit === 'min' && !h.done ? <button className="btn sm" onClick={() => void startHabit(h.key, (id) => goOf(go, id), say)}><Icon n="play" size={12} />집중</button> : null}<span className="rt num">{right(h)}</span></div>
-  if (chips) return habits.length ? <div className="hb-chs" data-g="t-hab" role="group" aria-label="오늘 습관">{habits.map((h) => <button key={h.key} className={`hb-ch ${h.done ? 'on' : ''}`} data-habit={h.key} aria-pressed={h.done} title={`${h.name} · ${right(h)}`} onClick={() => void tap(h)}><i aria-hidden /><span className="el">{h.name}</span></button>)}</div> : null
-  const groups = [...new Set(habits.map((h) => h.group).filter((x): x is string => !!x))]
-  return <section className="hb-td" data-g="t-hab">
-    <div className="td-sec"><button className="go" onClick={open}><b>습관</b><Icon n="chev" size={phone ? 12 : 10} /></button><span className="sp" />{habits.length || idle ? null : <button className="btn ghost sm" onClick={open}>습관 더하기</button>}</div>
-    {groups.map((g) => { const l = habits.filter((h) => h.group === g), left = l.filter((h) => !h.done && h.per === 'day'); return <div key={g} className="hb-gp"><div className="hh"><b>{groupName(g)}</b><span className="num">{l.filter((h) => h.done).length}/{l.length}</span><span className="sp" />{left.length > 1 ? <button className="btn sm" onClick={() => void put(left.map((h) => ({ key: h.key, n: h.today + h.goal - h.value, small: false }))).then((r) => { if (r) say(`${groupName(g)} ${left.length}개를 체크했어요`, undo(left)) })}>한 번에 체크</button> : null}</div>{l.map(row)}</div> })}
-    {habits.filter((h) => !h.group).map(row)}
-    {habits.length || idle ? null : <div className="td-none">날마다 하고 싶은 것을 적어 두면 여기서 누르기만 하면 돼요.</div>}
-    {idle ? <button className="hb-lnk" onClick={open}>4주 동안 비어 있던 습관 {idle}개 보기</button> : null}
-  </section>
+  return habits.length ? <div className="hb-chs" data-g="t-hab" role="group" aria-label="오늘 습관">{habits.map((h) => <button key={h.key} className={`hb-ch ${h.done ? 'on' : ''}`} data-habit={h.key} aria-pressed={h.done} title={`${h.name} · ${right(h)}`} onClick={() => void tap(h)}><i aria-hidden /><span className="el">{h.name}</span></button>)}</div> : null
 }

@@ -68,9 +68,9 @@ await step('손으로 적은 습관을 고친다', async () => {   // 번호가 
   await api('/habits', { act: 'remove', key: '요가·호흡' }); return { line, h3, more, named, was, ok: !!line && h3 === '요가·명상' && more && !!named && was }
 })
 await step('오늘 화면', async () => {
-  await mac.click('.td-h .seg button:has-text("오늘")'); await mac.waitForSelector('.hb-td'); await mac.locator('.hb-td').scrollIntoViewIfNeeded(); await shot(mac, '07_맥-오늘의-습관')
-  const r = mac.locator('.hb-tr', { hasText: '운동' }); await r.locator('.nm').click(); const plus = await until(() => own().some((l) => l.i === 'aa05' && l.d === today && l.n === 1)); await undo(mac); const back = await until(() => own().filter((l) => l.i === 'aa05' && l.d === today).reduce((a, l) => a + l.n, 0) === 0)
-  await mac.locator('.hb-tr', { hasText: '영어 말하기' }).locator('.btn').click(); const bar = await until(async () => (await txt(mac, '.fo-bar .ti')).join()); const at = await until(() => mac.evaluate(() => /bot=/.test(location.hash) && !!document.querySelector('.composer'))); await shot(mac, '08_맥-습관으로-집중'); await api('/focus', { act: 'stop' }); await api('/focus', { act: 'pick', choice: 'stop' })
+  await mac.click('.td-h .seg button:has-text("오늘")'); await mac.waitForSelector('.hb-chs'); await shot(mac, '07_맥-오늘의-습관')
+  await mac.click('.hb-ch:has-text("운동")'); const plus = await until(() => own().some((l) => l.i === 'aa05' && l.d === today && l.n === 1)); await undo(mac); const back = await until(() => own().filter((l) => l.i === 'aa05' && l.d === today).reduce((a, l) => a + l.n, 0) === 0)
+  await mac.click('.pl-v button:has-text("습관")'); await hrow('영어 말하기').locator('.nn').click(); await mac.locator('.hb-det .acts .btn', { hasText: '분 집중' }).click(); const bar = await until(async () => (await txt(mac, '.fo-bar .ti')).join()); const at = await until(() => mac.evaluate(() => /bot=/.test(location.hash) && !!document.querySelector('.composer'))); await shot(mac, '08_맥-습관으로-집중'); await api('/focus', { act: 'stop' }); await api('/focus', { act: 'pick', choice: 'stop' })
   return { plus, back, bar, at, ok: !!plus && !!back && bar === '영어 말하기' && !!at }
 })
 await step('좁은 창', async () => {
@@ -82,11 +82,11 @@ await step('밝은 화면', async () => { if (!SHOTS) return { ok: true }; const
 const ph = await open({ width: 390, height: 844 }, true)
 const small = () => ph.evaluate(() => [...document.querySelectorAll('.hb-list button, .hb-det button:not(.hb-hm button), .hb-det input:not(.chk), .hb-det select, .pl-h button')].filter((b) => b.offsetParent && b.getBoundingClientRect().height < 39.5).map((b) => `${b.className}|${b.textContent.slice(0, 12)}:${Math.round(b.getBoundingClientRect().height)}`))
 await step('폰', async () => {
-  await ph.waitForSelector('.mhome', { timeout: 15000 }); await ph.tap('.ncell.t-day'); await ph.tap('.pt-l:has-text("오늘 습관")'); await ph.waitForSelector('.hb-td .go'); await ph.locator('.hb-td').scrollIntoViewIfNeeded(); await shot(ph, '20_폰-오늘'); const noStart = !(await ph.$('.hb-tr .btn'))
-  await ph.tap('.hb-td .go'); await ph.waitForSelector('.hb-pr[data-habit]'); await shot(ph, '21_폰-습관'); const v = await ph.evaluate(() => ({ n: document.querySelectorAll('.hb-pr[data-habit]').length, over: document.documentElement.scrollWidth > innerWidth, ttl: document.querySelector('.pl-h .ttl')?.textContent })), sm = await small()
+  await ph.waitForSelector('.hb-chs', { timeout: 15000 }); await shot(ph, '20_폰-오늘'); const noStart = !(await ph.$('.hb-chs .btn'))
+  await ph.locator('.pl-v button', { hasText: '습관' }).tap(); await ph.waitForSelector('.hb-pr[data-habit]'); await shot(ph, '21_폰-습관'); const v = await ph.evaluate(() => ({ n: document.querySelectorAll('.hb-pr[data-habit]').length, over: document.documentElement.scrollWidth > innerWidth, ttl: document.querySelector('.pl-v .on, .pl-v [aria-pressed=true]')?.textContent })), sm = await small()
   await ph.locator('.hb-pr', { hasText: '영어 말하기' }).locator('.nm').tap(); await ph.waitForSelector('.hb-sheet .hb-det'); await shot(ph, '22_폰-상세'); await ph.tap('.hb-lnk[aria-expanded=false]'); await ph.locator('.hb-det .end').scrollIntoViewIfNeeded(); await shot(ph, '23_폰-더-정하기')
   const d = await ph.evaluate(() => { const m = document.querySelector('.hb-sheet').getBoundingClientRect(), b = document.querySelector('.hb-sheet .modal-b'); return { bottom: Math.round(innerHeight - m.bottom), wide: b.scrollWidth > b.clientWidth + 1 } }), sd = await small()
-  await ph.tap('.hb-sheet .modal-h .ib'); await until(async () => !(await ph.$('.hb-sheet'))); await ph.tap('.pl-h button[title="습관 더하기"]'); await ph.fill('.hb-add input', '산책 15분'); await shot(ph, '24_폰-새-습관'); await ph.press('.hb-add input', 'Escape'); await ph.tap('.pl-h button[title="오늘로"]'); const back = await until(async () => !!(await ph.$('.hb-td')))
+  await ph.tap('.hb-sheet .modal-h .ib'); await until(async () => !(await ph.$('.hb-sheet'))); await ph.tap('.pl-h button[title="습관 더하기"]'); await ph.fill('.hb-add input', '산책 15분'); await shot(ph, '24_폰-새-습관'); await ph.press('.hb-add input', 'Escape'); await ph.locator('.pl-v button', { hasText: '오늘' }).tap(); const back = await until(async () => !!(await ph.$('.hb-chs')))
   return { noStart, ...v, sm, d, sd, back, ok: noStart && v.n === 6 && !v.over && v.ttl === '습관' && !sm.length && d.bottom >= 0 && !d.wide && !sd.length && !!back }
 })
 check('화면 오류', { errs, ok: !errs.length })

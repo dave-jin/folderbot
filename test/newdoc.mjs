@@ -1,4 +1,5 @@
 // UN · 새 문서와 `@` 인용 (2026-12-26 Dave · docs/PRD.md §4.9) — 만들기 · 제목 = 파일 이름 · 볼트 전체 인용 · 없는 문서 · 한글 조합 · 폰. 실패면 exit 1.
+import { phoneTab } from './fixtures/phone.mjs'
 import { spawn, execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -24,7 +25,7 @@ let bad = 0; const ok = (n, v, d = '') => { if (!v) bad++; console.log(`${v ? '�
 const errs = []
 const open = async (o, seed = {}) => {
   const pg = await br.newPage(o); pg.on('pageerror', (e) => errs.push(e.message))
-  await pg.addInitScript((sd) => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark'); for (const [k, v] of Object.entries(sd)) if (!localStorage.getItem(k)) localStorage.setItem(k, v) }, seed)
+  await pg.addInitScript((sd) => { localStorage.setItem('folderbot:token', 'x'); if (!localStorage.getItem('fb:pjtab')) localStorage.setItem('fb:pjtab', 'files'); localStorage.setItem('fb:theme', 'dark'); for (const [k, v] of Object.entries(sd)) if (!localStorage.getItem(k)) localStorage.setItem(k, v) }, seed)
   await pg.goto(`${base}/#bot=${bot.id}`); await pg.waitForSelector(o.isMobile ? '.app.phone' : '.composer .cin'); await wait(500); return pg
 }
 const file = (p) => readFileSync(join(root, R, p), 'utf8'), has = (p) => existsSync(join(root, R, p))
@@ -65,8 +66,8 @@ try {
   await openFile(pg, '02_작업', '강의안.md'); await wait(400); await pg.locator('.lp-wiki', { hasText: '없는-문서' }).click(); await wait(900); ok('없는 문서를 누르면 만든다', has('02_작업/없는-문서.md'))
   await pg.close()
   // ── 폰 ──
-  const ph = await open({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }); await ph.locator('[data-tab="doc"]').tap(); await wait(400)
-  await ph.locator('.docwrap [data-newdoc]').first().tap(); await ph.waitForSelector('[data-doctitle]'); await wait(400); await ph.keyboard.type('폰에서'); await ph.keyboard.press('Enter'); await wait(800); ok('폰에서 새 문서', has('폰에서.md'))
+  const ph = await open({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }); await phoneTab(ph, bot.id, 'files')
+  await ph.locator('.panel [data-newdoc]').first().tap(); await ph.waitForSelector('[data-doctitle]'); await wait(400); await ph.keyboard.type('폰에서'); await ph.keyboard.press('Enter'); await wait(800); ok('폰에서 새 문서', has('폰에서.md'))
   await ph.keyboard.type('@'); await ph.waitForSelector('.cm-tooltip-autocomplete'); await wait(200); const li = await ph.evaluate(() => { const b = document.querySelector('.cm-tooltip-autocomplete').getBoundingClientRect(); return { h: document.querySelector('.cm-tooltip-autocomplete li').getBoundingClientRect().height, l: b.left, r: b.right } }); ok('폰 — 고르는 줄 44 · 화면 안', li.h >= 44 && li.l >= 0 && li.r <= 390, li)
   if (process.env.SHOT) await ph.screenshot({ path: `${process.env.SHOT}/폰-인용.png` })
   const nb = await ph.locator('.docwrap .hdr [data-newdoc]').boundingBox(); ok('폰 새 문서 단추 44', nb && nb.width >= 44 && nb.height >= 44 && nb.x + nb.width <= 390, nb)

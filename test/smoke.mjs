@@ -480,7 +480,7 @@ try {
       const off = await callT({ bot: bot.id, name: '저녁 정리', enabled: false, why: '스모크 몰림 풀기' })
       if (off?.isError) fail('RB-4: 관리자 routine_update 실패 · ' + JSON.stringify(off))
       const cm2 = readFileSync(join(root, '3. Area/제품_Rondo/CLAUDE.md'), 'utf8')
-      if (!/· 관리자 · 저녁 정리 · 껐음 · 이유: 스모크 몰림 풀기/.test(cm2) || !/저녁 정리 — .+ \(꺼 둠\)/.test(cm2)) fail('🔴 최종 리뷰: 관리자 도구 변경이 CLAUDE.md 구역에 바로 안 남았다 · ' + cm2)
+      if (!/· 오케스트레이터 · 저녁 정리 · 껐음 · 이유: 스모크 몰림 풀기/.test(cm2) || !/저녁 정리 — .+ \(꺼 둠\)/.test(cm2)) fail('🔴 최종 리뷰: 관리자 도구 변경이 CLAUDE.md 구역에 바로 안 남았다 · ' + cm2)
       await callT({ bot: bot.id, name: '저녁 정리', enabled: true, why: '스모크 되돌리기' })
       ok('RB-4 · 관리자 도구 변경이 그 폴더 CLAUDE.md 구역에 바로 «관리자 · 이유» 로')
     }
@@ -941,7 +941,7 @@ try {
     // routine_run — 봇이 MCP 로 제 루틴을 한 번 돌린다
     const before = evs().filter((e) => e.event === 'start').length
     const rr = (await (await mcpFetch(base + `/mcp/${bot.id}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'routine_run', arguments: { name: 'R2 실패' } } }) })).json()).result.content[0].text
-    if (!/돌렸어요 · 루틴 대화 s_/.test(rr)) fail('BR-2: routine_run 답이 이상하다 · ' + rr)
+    if (!/돌렸어요 · 루틴 세션 s_/.test(rr)) fail('BR-2: routine_run 답이 이상하다 · ' + rr)
     for (let i = 0; i < 30 && evs().filter((e) => e.event === 'start').length === before; i++) await wait(100)
     if (evs().filter((e) => e.event === 'start').length === before) fail('BR-2: routine_run 으로 돌렸는데 기록이 없다')
     if (ymlWas === null) rmSync(yml); else writeFileSync(yml, ymlWas)
@@ -1054,7 +1054,7 @@ try {
     if (tlMain.includes('bot_send')) fail('🔴 DA S1: 채널 밖 폴더 봇 대화에 bot_send 가 열렸다')
     if (!/다른 봇에게 일을 넘길 수 없어요/.test(await callFb('bot_send', { bot: 'orch', text: '대신 해 줘' }))) fail('🔴 DA S1: 폴더 봇 채널이 다른 봇에게 일을 넘겼다(규칙 ①)')
     const sentFb = await callFb('bot_send', { bot: bot.id, text: 'readme 에 한 줄' })
-    if (!/소통 대화에 넘겼어요/.test(sentFb)) fail('DA S1: 폴더 봇 채널이 자기 봇에게 일을 못 넘겼다')
+    if (!/소통 세션에 넘겼어요/.test(sentFb)) fail('DA S1: 폴더 봇 채널이 자기 봇에게 일을 못 넘겼다')
     /* 🔴 EC · 위임 결과 자동 회수 (2026-12-04 Dave 승인 · 할일이 편지 20261204-090111-halili-a521)
      *    채널이 넘긴 일 → 소통 세션의 턴이 끝나면 결과가 채널로 돌아오고(<delegation-result re=원 편지>) → 채널이 답 편지 없이 끝나면 호스트가 done 편지(re = 원 편지 id).
      *    옛 코드: 결과 글에 «돌아와요» 가 없고, 채널에 결과가 안 들어오고, done 편지가 없다 — 셋 다 빨강. */
@@ -1565,7 +1565,7 @@ try {
        */
       await pg.evaluate(() => { for (const k of ['fb:toc', 'fb:docfs', 'fb:docwidth', 'fb:railsort', 'fb:thidden', 'fb:tsort', 'fb:theme']) localStorage.removeItem(k) })
       await pg.reload()
-      try { await pg.waitForSelector('.col.chat .hdr', { timeout: 15000 }) } catch (e) { mkdirSync('test/tmp', { recursive: true }); await pg.screenshot({ path: `test/tmp/${name}-fail.png` }); console.log('page errors:', errs.join(' | ').slice(0, 1500)); console.log('html:', (await pg.content()).slice(0, 800)); throw e }
+      try { await pg.waitForSelector('.col.chat .composer', { timeout: 15000 }) } catch (e) { mkdirSync('test/tmp', { recursive: true }); await pg.screenshot({ path: `test/tmp/${name}-fail.png` }); console.log('page errors:', errs.join(' | ').slice(0, 1500)); console.log('html:', (await pg.content()).slice(0, 800)); throw e }
       await wait(800)
       mkdirSync('test/tmp', { recursive: true }); await pg.screenshot({ path: `test/tmp/${name}.png` })
       if (name === 'desktop') {
@@ -1616,7 +1616,7 @@ try {
         {
           const pg3 = await br.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 })
           await pg3.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark'); localStorage.setItem('fb:layout', JSON.stringify({ sb: 480, rp: 290, doc: 1100, sbOpen: true, rpOpen: true, sbPin: true, rpPin: true, secH: { sessions: 120, todo: 128 } })) })
-          await pg3.goto(base + `/#bot=${bot.id}`); await pg3.waitForSelector('.col.chat .hdr', { timeout: 15000 }); await wait(500)
+          await pg3.goto(base + `/#bot=${bot.id}`); await pg3.waitForSelector('.col.chat .composer', { timeout: 15000 }); await wait(500)
           await pg3.click('.secb button.trow:not(.dir)'); await wait(700)
           const lw = await pg3.evaluate(() => { const q = (s) => document.querySelector(s)?.getBoundingClientRect().width ?? 0; return { chat: q('.cols > .col.chat'), doc: q('.docwrap'), sb: q('.col.side.left'), rp: q('.rpwrap'), win: innerWidth } })
           if (!(lw.chat >= 360 && lw.doc >= 380 && lw.doc > 0)) fail('ui column min widths ' + JSON.stringify(lw))
@@ -1769,7 +1769,7 @@ try {
           const st1 = await rp.evaluate(() => window.__local.settings); if (st1.openMode !== 'sync' || st1.vaultLocal !== CANDS[0].path) fail('E 온보딩: 고르면 sync + 경로 ' + JSON.stringify(st1))
           await rp.click('.perm-gate button.btn.primary:has-text("계속")'); await wait(500)
           if (await rp.$('.perm-gate')) fail('E 온보딩: 고른 뒤 계속이 안 된다')
-          await rp.waitForSelector('.col.chat .hdr', { timeout: 10000 }); await wait(400)
+          await rp.waitForSelector('.col.chat .composer', { timeout: 10000 }); await wait(400)
           if (!/원격 · macbook/.test((await rp.textContent('.mr.remote').catch(() => '')) ?? '')) fail('E: 이 화면은 «원격 · macbook» 이어야 한다')
           // ① 같으면 바로 이 기기의 Finder — 호스트 stat 과 같은 값을 돌려주는 가짜 stat
           const hs = await api(`/bots/${bot.id}/stat?rel=CLAUDE.md`); if (!hs.head || !hs.size) fail('E stat: ' + JSON.stringify(hs))

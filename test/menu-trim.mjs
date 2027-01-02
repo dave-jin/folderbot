@@ -2,6 +2,7 @@
 // 데스크톱 · 폰(390) 각각 — 파일 · 폴더 · 그림 · 여러 개 · 문서 ⋯ 의 항목을 이름과 차례까지 본다. 하나라도 늘거나 줄면 빨강이다.
 // ⌥⌘C — 메뉴에서 «경로 복사» 를 뺀 뒤 하나뿐인 길. 맥이 «ç» 로 주는 글쇠로도 경로가 복사돼야 한다.
 // 실패면 exit 1. `npm run qa` 끝에서 돈다.
+import { phoneTab } from './fixtures/phone.mjs'
 import { chmodSync, existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { tmpdir } from 'node:os'
@@ -39,7 +40,7 @@ const DIR = ['이 하위 폴더로 새 봇 시작', '폴더째 첨부', 'Finder�
 try {
   // ── 데스크톱 ──
   const pg = await br.newPage({ viewport: { width: 1500, height: 900 } }); const errs = []; pg.on('pageerror', (e) => errs.push(e.message))
-  await pg.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); window.__clip = []; Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (t) => { window.__clip.push(t) } } }) })
+  await pg.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:pjtab', 'files'); window.__clip = []; Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (t) => { window.__clip.push(t) } } }) })
   await pg.goto(base + `/#bot=${bot.id}`); await pg.waitForSelector('.trow[data-rel="가.md"]', { timeout: 15000 }); await wait(500)
   same('파일', await ctxMenu(pg, '가.md'), FILE)
   same('그림', await ctxMenu(pg, '그림.png'), [...FILE.slice(0, 3), '이미지 복사', ...FILE.slice(3)])
@@ -58,7 +59,7 @@ try {
   const ph = await ctx.newPage(); await ph.addInitScript(() => localStorage.setItem('folderbot:token', 'x'))
   await ph.route('**/api/state*', async (r) => { const a = await r.fetch(); const j = await a.json(); if (j.device) j.device.main = false; await r.fulfill({ response: a, json: j }) })
   await ph.goto(base + `/#bot=${bot.id}`); await ph.waitForSelector('.composer', { timeout: 15000 }); await wait(700)
-  await ph.locator('[data-tab="files"]').tap({ timeout: 5000 }); await ph.waitForSelector('.trow[data-rel="가.md"]', { timeout: 8000 }); await wait(400)
+  await phoneTab(ph, bot.id, 'files'); await ph.waitForSelector('.trow[data-rel="가.md"]', { timeout: 8000 }); await wait(400)
   same('폰 «모두 접기» 단추가 보인다', await ph.$eval('.panel .sech .ib[title="모두 접기"]', (e) => { const r = e.getBoundingClientRect(); return getComputedStyle(e).opacity === '1' && r.width >= 36 && r.right <= innerWidth }), true)
   // 폰의 파일 · 폴더 메뉴는 줄 끝 ⋯ 시트로 옮겼다(PF) — `test/phone-file-menu.mjs` 가 잰다
   await ph.locator('.trow[data-rel="가.md"]').tap(); await ph.waitForSelector('.docwrap .dtb .ib[title="더 보기"]', { timeout: 8000 }); await wait(600)

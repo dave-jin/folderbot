@@ -25,7 +25,7 @@ const sess = await api(`/bots/${bot.id}/sessions`, { name: 'g' })
 const { chromium } = await import('playwright-core')
 const br = await chromium.launch({ executablePath: PW_CHROMIUM, args: ['--no-sandbox'] })
 const pg = await br.newPage({ viewport: { width: 1600, height: 900 }, deviceScaleFactor: 1 })
-await pg.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark'); localStorage.removeItem('fb:docopen') })
+await pg.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); if (!localStorage.getItem('fb:pjtab')) localStorage.setItem('fb:pjtab', 'files'); localStorage.setItem('fb:theme', 'dark'); localStorage.removeItem('fb:docopen') })
 await pg.goto(base + `/#bot=${bot.id}&s=${sess.id}`); await pg.waitForSelector('.composer .cin', { timeout: 15000 }); await wait(400)
 await api(`/sessions/${sess.id}/send`, { text: '되읊어: 메모는 `files/메모.md`, 설명서는 `files/설명서.pdf`' }); await wait(1200)
 const open = async (re) => {

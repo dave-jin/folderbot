@@ -1,4 +1,5 @@
 // UN · 문서 속 할 일 (2026-12-26 Dave «모든 문서 안에서 바로 todo» · docs/PRD.md §4.9) — 문서에서 친 체크박스가 할 일이 되고, 할 일 칸 · 할 일 화면 · 오늘에 서고, 어디서 고쳐도 그 줄이 바뀐다. 맥과 폰. 실패면 exit 1.
+import { phoneTab } from './fixtures/phone.mjs'
 import { spawn, execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -25,7 +26,7 @@ const errs = []
 const until = async (f, n = 30) => { for (let i = 0; i < n; i++) { const v = await Promise.resolve(f()).catch(() => null); if (v) return v; await wait(200) } return null }
 const open = async (o) => {
   const pg = await br.newPage(o); pg.setDefaultTimeout(8000); pg.on('pageerror', (e) => errs.push(e.message))
-  await pg.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
+  await pg.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); if (!localStorage.getItem('fb:pjtab')) localStorage.setItem('fb:pjtab', 'files'); localStorage.setItem('fb:theme', 'dark') })
   await pg.goto(`${base}/#bot=${bot.id}`); await pg.waitForSelector(o.isMobile ? '.app.phone' : '.composer .cin'); await wait(500); return pg
 }
 const file = (p = DOC) => readFileSync(join(root, R, p), 'utf8'), lineOf = (s, p) => file(p).split('\n').find((l) => l.includes(s)) ?? ''
@@ -50,7 +51,8 @@ try {
   await pg.evaluate(() => { const v = window.__fbEditor, d = v.state.doc; for (let n = 1; n <= d.lines; n++) if (d.line(n).text.includes('메뉴로 만든 일')) { v.dispatch({ changes: { from: d.line(n).from - 1, to: d.line(n).to }, userEvent: 'delete' }); break } }); await until(() => !lineOf('메뉴로 만든 일')); ok('줄을 지우면 할 일도 없다', !!(await until(async () => (await pg.$$eval('.dtodo .tt', (x) => x.map((e) => e.textContent))).every((x) => x !== '메뉴로 만든 일'))))
   // 커서 · 지우기
   await endOf(pg, '예제 캡처 두 장'); await pg.keyboard.press('Backspace'); await wait(1000); ok('줄 끝에서 지우면 글자가 지워진다', /^- \[ \] 예제 캡처 두 {1,2}<!-- t:\w{8} -->$/.test(lineOf('예제 캡처')), lineOf('예제 캡처')); await pg.keyboard.type('장'); await wait(900)
-  // ── 할 일 칸 ──
+  // ── 할 일 칸 ── OT · 프로젝트의 «할 일» 탭에 있다
+  await pg.locator('.pj-v button', { hasText: '할 일' }).click()
   const list = await until(async () => { const l = await pg.$$eval('[data-doctodos] .dtodo .tt', (x) => x.map((e) => e.textContent)); return l.length === 3 ? l : null }); ok('할 일 칸 — 문서에 적은 일', !!list && list.includes('대관 확인'), await pg.$$eval('[data-doctodos]', (x) => x.map((e) => e.textContent)))
   ok('문서 이름이 붙는다', await pg.evaluate(() => [...document.querySelectorAll('.dtodo .dfrom')].every((e) => e.textContent === '강의안')))
   await sh('문서-할-일')
@@ -70,18 +72,18 @@ try {
   // ── 복사하면 번호가 안 나간다 ──
   const cp = await pg.evaluate(() => { const v = window.__fbEditor, d = v.state.doc; for (let n = 1; n <= d.lines; n++) if (d.line(n).text.includes('대관 확인')) { v.dispatch({ selection: { anchor: d.line(n).from, head: d.line(n).to } }); break } v.focus(); const dt = new DataTransfer(); v.contentDOM.dispatchEvent(new ClipboardEvent('copy', { clipboardData: dt, bubbles: true, cancelable: true })); return dt.getData('text/plain') }); ok('복사한 글에는 번호가 없다', cp.startsWith('- [ ] 대관 확인') && !/<!--/.test(cp), cp)
   // ── 플래너 ── 그 줄로
-  await pg.click('.side.left .td-nav'); await pg.locator('.pl-v button', { hasText: '계획' }).click(); await pg.waitForSelector('.pl-row')
+  await pg.click('[data-nav="all"]'); await pg.waitForSelector('.pl-row')
   await wait(500); const tp = (await pg.$$eval('.pl-row', (l) => l.map((e) => e.innerText))).join('\n'); ok('플래너에도 선다', /대관 확인/.test(tp) && /강의안/.test(tp), tp.slice(0, 500)); await sh('할-일-화면')
-  await pg.locator('.pl-row', { hasText: '대관 확인' }).first().locator('.b').dblclick({ position: { x: 16, y: 8 } }); await pg.waitForSelector('.tkd'); await wait(400); await sh('할-일-자세히'); ok('상세 창에 적은 문서', /강의안/.test(await pg.locator('.tkd [data-godoc]').innerText()))
+  await pg.locator('.pl-row', { hasText: '대관 확인' }).first().locator('.b').click({ position: { x: 16, y: 8 } }); await pg.waitForSelector('.tkd'); await wait(400); await sh('할-일-자세히'); ok('상세 창에 적은 문서', /강의안/.test(await pg.locator('.tkd [data-godoc]').innerText()))
   // 밖(봇 · 다른 편집기)에서 고쳐도 목록이 따라온다
   await pg.goto(`${base}/#bot=${bot.id}`); await pg.reload(); await pg.waitForSelector('.composer .cin'); await pg.waitForSelector('.dtodo'); writeFileSync(join(root, R, DOC), file().replace('대관 확인', '대관 다시 확인')); ok('밖에서 고치면 따라온다', !!(await until(() => pg.evaluate(() => [...document.querySelectorAll('.dtodo .tt')].some((e) => e.textContent === '대관 다시 확인')), 50)))
   await wait(1200); await pg.locator('.dtodo .tdb', { hasText: '대관 다시 확인' }).click(); await pg.waitForSelector('.docwrap .cm-content'); await wait(900); ok('누르면 문서의 그 줄로', await pg.evaluate(() => document.querySelector('.lp-hit')?.closest('.cm-line')?.textContent.includes('대관 다시 확인')), await pg.evaluate(() => ({ hit: document.querySelectorAll('.lp-hit').length, doc: window.__fbEditor?.state.doc.toString() })))
   // todo.md 편집기
-  await pg.click('.trow[data-rel="todo.md"]').catch(() => {}); await wait(900); s1 = await shown(pg, '원래 있던 일'); if (s1) ok('todo.md 줄에도 칩 · 번호는 안 단다', s1.chip !== null && !s1.raise && lineOf('원래', 'todo.md') === '- [ ] 원래 있던 일', s1)
+  await pg.locator('.pj-v button', { hasText: '파일' }).click(); await pg.click('.trow[data-rel="todo.md"]'); await wait(900); s1 = await shown(pg, '원래 있던 일'); if (s1) ok('todo.md 줄에도 칩 · 번호는 안 단다', s1.chip !== null && !s1.raise && lineOf('원래', 'todo.md') === '- [ ] 원래 있던 일', s1)
   await pg.close()
   // ── 폰 ──
   const ph = await open({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 }); const ps = async (n) => { if (process.env.SHOT) { await wait(250); await ph.screenshot({ path: `${process.env.SHOT}/폰-${n}.png` }) } }
-  await ph.locator('[data-tab="files"]').tap(); await wait(500); await ph.evaluate((d) => { if (!document.querySelector(`.trow[data-rel="${d}"]`)) [...document.querySelectorAll('.trow.dir')].find((e) => e.dataset.rel === '02_작업')?.click() }, DOC); await wait(400); await ph.locator(`.trow[data-rel="${DOC}"]`).tap(); await ph.waitForSelector('.cm-content'); await wait(700)
+  await phoneTab(ph, bot.id, 'files'); await ph.evaluate((d) => { if (!document.querySelector(`.trow[data-rel="${d}"]`)) [...document.querySelectorAll('.trow.dir')].find((e) => e.dataset.rel === '02_작업')?.click() }, DOC); await wait(400); await ph.locator(`.trow[data-rel="${DOC}"]`).tap(); await ph.waitForSelector('.cm-content'); await wait(700)
   const w = await ph.evaluate(() => [...document.querySelectorAll('.lp-when,.lp-raise')].filter((e) => e.offsetWidth).map((e) => { const b = e.getBoundingClientRect(); return { h: b.height, w: b.width, r: b.right, o: getComputedStyle(e).opacity } })); ok('폰 — 칩이 늘 보이고 화면 안', w.length >= 3 && w.every((b) => b.r <= 390 && b.o === '1' && b.h >= 32 && b.w >= 32), w); await ps('문서')
   await ph.locator('.cm-line', { hasText: '대관 다시' }).locator('.lp-when').tap(); await ph.waitForSelector('.whenm'); await wait(300); const pm = await ph.evaluate(() => ({ b: document.querySelector('.whenm').getBoundingClientRect().toJSON(), h: [...document.querySelectorAll('.whenm button, .whenm .dpick')].map((e) => e.getBoundingClientRect().height) })); ok('폰 메뉴 — 줄 44 · 화면 안', pm.h.every((h) => h >= 44) && pm.b.left >= 0 && pm.b.right <= 390 && pm.b.bottom <= 844, pm); await ps('날짜-메뉴')
   await ph.locator('.whenm button', { hasText: '내일' }).first().tap(); await until(() => !lineOf('대관 다시').includes(`⏳ ${today}`)); ok('폰에서 내일로', /⏳ \d{4}-\d\d-\d\d/.test(lineOf('대관 다시')) && !lineOf('대관 다시').includes(today), lineOf('대관 다시'))

@@ -22,7 +22,7 @@ let bad = 0; const ok = (n, v, d = '') => { if (!v) bad++; console.log(`${v ? 'â
 const errs = []
 const open = async (o) => {
   const pg = await br.newPage(o); pg.setDefaultTimeout(6000); pg.on('pageerror', (e) => errs.push(e.message.slice(0, 160)))
-  await pg.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark'); if (!localStorage.getItem('fb:docw')) localStorage.setItem('fb:docw', '0') })
+  await pg.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); if (!localStorage.getItem('fb:pjtab')) localStorage.setItem('fb:pjtab', 'files'); localStorage.setItem('fb:theme', 'dark'); if (!localStorage.getItem('fb:docw')) localStorage.setItem('fb:docw', '0') })
   await pg.goto(`${base}/#bot=${bot.id}`); await pg.waitForSelector(o.isMobile ? '.app.phone' : '.composer .cin'); await wait(500)
   await pg.evaluate(() => [...document.querySelectorAll('.trow')].find((e) => /readme\.md/.test(e.textContent))?.click()); await wait(700); return pg
 }

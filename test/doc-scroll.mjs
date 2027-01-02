@@ -2,6 +2,7 @@
 // ① 데스크톱: 긴 md 를 중간까지 내리고 → 다른 문서 탭 → 다시 돌아오면 맨 위 줄이 같은가 ② 앱을 다시 열어도(새로 고침) 같은가
 // ③ 원문(yml · textarea)도 같은 자리인가 ④ 폰(390 · 한 장): 폴더에서 다른 문서를 열었다가 돌아와도 같은가. 실패면 exit 1.
 // 고치기 전 판에서는 ①②④ 가 «줄 1» 로, ③ 이 0px 로 빨개지는 것을 확인했다. `npm run qa` 끝에서 돈다.
+import { phoneTab } from './fixtures/phone.mjs'
 import { existsSync as __ex } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
@@ -49,7 +50,7 @@ const out = {}; let ok = true
 try {
   // ── 데스크톱 ──
   const pg = await br.newPage({ viewport: { width: 1600, height: 900 }, deviceScaleFactor: 1 })
-  await pg.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
+  await pg.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); if (!localStorage.getItem('fb:pjtab')) localStorage.setItem('fb:pjtab', 'files'); localStorage.setItem('fb:theme', 'dark') })
   await pg.goto(base + `/#bot=${bot.id}&s=${sess.id}`); await pg.waitForSelector('.composer .cin', { timeout: 15000 }); await wait(400)
   await api(`/sessions/${sess.id}/send`, { text: '되읊어: 준비' }); await wait(1000)
   await open(pg, '가\\.md')
@@ -73,9 +74,9 @@ await pg.evaluate(() => { const ta = document.querySelector('.dbody.edit textare
 
   // ── 폰 (390 · 한 장 · 폴더 탭에서 연다) ──
   const ph = await br.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 })
-  await ph.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
+  await ph.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); if (!localStorage.getItem('fb:pjtab')) localStorage.setItem('fb:pjtab', 'files'); localStorage.setItem('fb:theme', 'dark') })
   await ph.goto(base + `/#bot=${bot.id}`); await ph.waitForSelector('.composer .cin', { timeout: 15000 }); await wait(600)
-  const phOpen = async (re) => { await ph.click('.tabbar [data-tab="files"]'); await wait(700); await open(ph, re) }
+  const phOpen = async (re) => { await phoneTab(ph, bot.id, 'files'); await wait(300); await open(ph, re) }
   await phOpen('나\\.md')
   const pWant = await scrollTo(ph, '나 줄 90')
   await phOpen('가\\.md'); const pOther = await topLine(ph)

@@ -1,4 +1,5 @@
 // UN · 칸 순서 (2026-12-26 Dave «폴더 > 할일 > 문서 > 대화» · docs/PRD.md §4.9) — 실제 화면에서 자리 · 폭 · 끌기 · 설정 · 폰 탭을 잰다. 실패면 exit 1.
+import { phoneTab } from './fixtures/phone.mjs'
 import { spawn, execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -22,7 +23,7 @@ let bad = 0; const ok = (n, v, d = '') => { if (!v) bad++; console.log(`${v ? '�
 const errs = []
 const open = async (o, seed = {}) => {
   const pg = await br.newPage(o); pg.on('pageerror', (e) => errs.push(e.message))
-  await pg.addInitScript((sd) => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark'); for (const [k, v] of Object.entries(sd)) if (!localStorage.getItem(k)) localStorage.setItem(k, v) }, seed)
+  await pg.addInitScript((sd) => { localStorage.setItem('folderbot:token', 'x'); if (!localStorage.getItem('fb:pjtab')) localStorage.setItem('fb:pjtab', 'files'); localStorage.setItem('fb:theme', 'dark'); for (const [k, v] of Object.entries(sd)) if (!localStorage.getItem(k)) localStorage.setItem(k, v) }, seed)
   await pg.goto(`${base}/#bot=${bot.id}`); await pg.waitForSelector(o.isMobile ? '.app.phone' : '.composer .cin'); await wait(500); return pg
 }
 // 왼쪽부터 보이는 칸과 폭
@@ -85,8 +86,9 @@ try {
   // 폰 — 아래 탭 차례와 설정 단추 크기
   const ph = await open({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
   const tabs = () => ph.evaluate(() => [...document.querySelectorAll('.tabbar [data-tab]')].map((e) => e.dataset.tab).join(' '))
-  ok('폰 탭 차례', await tabs() === 'files todo doc chat', await tabs())
-  await api('/cols', { cols: 'ctdf' }); await wait(400); ok('폰 탭이 바뀐 순서를 따른다', await tabs() === 'chat todo doc files', await tabs()); await api('/cols', { cols: 'ftdc' })
+  // OT · 아래 탭은 자리 셋이라 칸 순서를 따르지 않는다(칸은 맥에만 있다)
+  await phoneTab(ph, bot.id, 'todo'); ok('폰 탭 차례', await tabs() === 'today all proj', await tabs())
+  await api('/cols', { cols: 'ctdf' }); await wait(400); ok('칸 순서를 바꿔도 폰 탭은 그대로', await tabs() === 'today all proj', await tabs()); await api('/cols', { cols: 'ftdc' })
   if (process.env.SHOT) await ph.screenshot({ path: `${process.env.SHOT}/폰.png` })
   ok('화면 오류 0', !errs.length, errs)
 } catch (e) { bad++; console.error('ERR', e) } finally { await br.close(); host.kill() }

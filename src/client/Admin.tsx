@@ -69,7 +69,7 @@ export function Admin(p: AdminP) {
         {auto.length > shown.length || all ? <button className="wg-more" onClick={() => setAll(!all)}>{all ? '접기' : '지난 것도 보기'}</button> : null}</section>
       <BridgeRail active={p.peerId} onOpen={p.onPeer} phone={phone} />
       {p.usage}
-      <div className="ad-f">{p.foot}</div>
+      <div className="ad-f sb-foot two">{p.foot}</div>
     </div>
   </div>
 }

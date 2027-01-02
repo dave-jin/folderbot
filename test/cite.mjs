@@ -2,6 +2,7 @@
 // 맥: 저절로 선 안내문은 안 붙는다 → 굴리면 붙는다 → 절이 따라 바뀐다 → 보낸 글의 꼬리 → 고른 글 → 보낸 말의 단추로 그 줄 → ✕ · /명령 · 대기 줄 고치기 · 멈춘 말 고치기 · 원문 · PDF · 문서 칸 닫기
 // 폰: 채팅으로 넘어가도 따라온다 → «이 문서로 말하기» · «고른 글로 말하기» → 손가락 크기 · 가로 넘침. 맥 세 갈래와 폰은 서로 다른 세션이라 동시에 돈다. 실패면 exit 1.
 // 고치기 전 판에서는 칩(`.cref`)이 없어 첫 줄부터 빨개진다. 캡처: CITE_SHOTS=<폴더> · 밝은 화면은 CITE_THEME=light
+import { phoneTab } from './fixtures/phone.mjs'
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { tmpdir } from 'node:os'
@@ -52,7 +53,7 @@ const SENT = '2주차 3번째 이야기 — 고른 일을 프롬프트로 옮긴
 async function desk(name) {
   const x = await api(`/bots/${bot.id}/sessions`, { name })
   const pg = await br.newPage({ viewport: { width: 1600, height: 900 } }); pg.setDefaultTimeout(6000); const errs = []; pg.on('pageerror', (e) => errs.push(e.message))
-  await pg.addInitScript((t) => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', t) }, process.env.CITE_THEME || 'dark')
+  await pg.addInitScript((t) => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:pjtab', 'files'); localStorage.setItem('fb:theme', t) }, process.env.CITE_THEME || 'dark')
   await pg.goto(`${base}/#bot=${bot.id}&s=${x.id}`); await pg.waitForSelector('.composer .cin', { timeout: 15000 }); await pg.waitForSelector('.mded .cm-content', { timeout: 15000 })
   const k = kit(pg, x.id), open = async (n) => { await until(() => pg.evaluate((x) => { const e = [...document.querySelectorAll('.trow')].find((e) => e.textContent.trim().startsWith(x)); e?.click(); return !!e }, n), `파일 목록에 «${n}» 이 없다`); await until(() => pg.evaluate((x) => document.querySelector('.col.doc .tab.on')?.textContent.includes(x), n.split('.')[0]), `«${n}» 탭이 안 열린다`) }
   const plan1 = async () => { await open('강의계획.md'); await until(async () => (await k.chip())?.n === '강의계획.md', '강의계획이 안 선다') }
@@ -128,9 +129,9 @@ async function plain() {
 async function phone() {
   const s2 = await api(`/bots/${bot.id}/sessions`, { name: '폰' })
   const pg = await br.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 }); pg.setDefaultTimeout(6000); const errs = []; pg.on('pageerror', (e) => errs.push(e.message))
-  await pg.addInitScript((t) => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', t) }, process.env.CITE_THEME || 'dark')
+  await pg.addInitScript((t) => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:pjtab', 'files'); localStorage.setItem('fb:theme', t) }, process.env.CITE_THEME || 'dark')
   await pg.goto(`${base}/#bot=${bot.id}&s=${s2.id}`); await pg.waitForSelector('.composer .cin', { timeout: 15000 }); const k = kit(pg, s2.id)
-  const go = async (t) => { await pg.evaluate(() => document.activeElement?.blur()); await pg.click(`.tabbar [data-tab="${t}"]`) }, lay = () => pg.evaluate(() => { const c = document.querySelector('.composer .cref'), x = c?.querySelector('.x').getBoundingClientRect(), i = document.querySelector('.composer .cin').getBoundingClientRect(); return { h: c?.getBoundingClientRect().height, b: c?.getBoundingClientRect().bottom, x: x?.width, xh: x?.height, in: i.top, sw: document.documentElement.scrollWidth } })
+  const go = async (t) => { await pg.evaluate(() => document.activeElement?.blur()); if (t !== 'chat') { await phoneTab(pg, bot.id, 'files'); if (t === 'doc') await pg.evaluate(() => [...document.querySelectorAll('.trow')].find((e) => e.textContent.trim().startsWith('강의계획.md'))?.click()); return } await phoneTab(pg, bot.id, 'todo'); await pg.click(`.panel [data-sid="${s2.id}"]`) }, lay = () => pg.evaluate(() => { const c = document.querySelector('.composer .cref'), x = c?.querySelector('.x').getBoundingClientRect(), i = document.querySelector('.composer .cin').getBoundingClientRect(); return { h: c?.getBoundingClientRect().height, b: c?.getBoundingClientRect().bottom, x: x?.width, xh: x?.height, in: i.top, sw: document.documentElement.scrollWidth } })
   await check('폰 · 본 문서가 채팅으로 따라온다 · 손가락 크기 · 입력칸과 안 겹친다', async () => {
     must(!(await k.chip()), '문서를 안 열었는데 붙었다'); await go('files'); await until(() => pg.evaluate(() => { const e = [...document.querySelectorAll('.trow')].find((e) => e.textContent.trim().startsWith('강의계획.md')); e?.click(); return !!e }), '파일 목록에 문서가 없다'); await pg.waitForSelector('.dfoot .talk'); must((await pg.textContent('.talk')) === '이 문서로 말하기', '단추 글'); await k.shot('04-폰-문서')
     await until(() => pg.evaluate(() => !!document.querySelector('.mded .cm-line')), '문서가 안 뜬다'); await k.toLine('## 2주차'); await wait(300); await go('chat'); await until(async () => { const c = await k.chip(); return c?.n === '강의계획.md' && c.t === '2주차 — 실습' }, '안 따라왔다 ' + JSON.stringify(await k.chip()))
