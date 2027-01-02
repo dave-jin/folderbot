@@ -9,7 +9,7 @@ import { ofOrch } from './loose'
 export type Place = 'today' | 'all' | 'proj' | 'admin' | 'peer'
 export type TodayView = 'day' | 'week' | 'month' | 'hab'
 /** 주소에서 자리를 정하는 칸들 */
-export interface PlaceHash { bot?: string; s?: string; today?: string; todo?: string; peer?: string; tk?: string }
+export interface PlaceHash { bot?: string; s?: string; today?: string; todo?: string; peer?: string; tk?: string; /** 폰 — 하루 시간표 한 장 */ tm?: string }
 
 const WIDE: Record<string, TodayView> = { week: 'week', month: 'month', hab: 'hab' }
 /** 오늘 안의 보기 — 한 주 · 한 달 · 습관은 목록 자리까지 넓게 쓴다 */
@@ -30,7 +30,7 @@ export function openHash(h: PlaceHash, place: Place, to: { bot: string; s?: stri
   const o: Record<string, string> = { bot: to.bot }
   if (to.s) o.s = to.s
   if (to.tk) o.tk = to.tk
-  if (place === 'today') { o.today = '1'; const v = todayView(h); if (v !== 'day') o.todo = v }
+  if (place === 'today') { o.today = '1'; const v = todayView(h); if (v !== 'day') o.todo = v; else if (h.tm === '1') o.tm = '1' }   // 시간표에서 연 일은 닫으면 시간표로
   else if (place === 'all') o.todo = h.todo && !WIDE[h.todo] && h.todo !== 'today' ? h.todo : 'all'
   return o
 }

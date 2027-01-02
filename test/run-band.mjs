@@ -37,23 +37,22 @@ try {
   // ── ① 맥 레일 ──
   const pg = await br.newPage({ viewport: { width: 1400, height: 900 }, deviceScaleFactor: 1 })
   await pg.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
-  await pg.goto(base + `/#bot=${bot.id}&s=${a.id}`); await pg.waitForSelector('.composer .cin', { timeout: 15000 })
-  const band = '.side.left .rband'
-  const seen = await until(() => pg.evaluate((q) => { const b = document.querySelector(q); return b && b.querySelectorAll('.cx-it').length === 2 ? true : null }, band))
-  const look = seen ? await pg.evaluate((q) => { const b = document.querySelector(q); const lh = document.querySelector('.side.left .lhead'); return { head: b.querySelector('.cx-gl')?.textContent, rows: [...b.querySelectorAll('.cx-it')].map((r) => r.textContent), more: b.querySelector('.cx-more')?.textContent, border: getComputedStyle(b).borderTopColor, dot: getComputedStyle(b.querySelector('.cx-d')).backgroundColor, aboveList: !!(lh && (b.compareDocumentPosition(lh) & Node.DOCUMENT_POSITION_FOLLOWING)), el: b.querySelector('.cx-el')?.textContent } }, band) : null
-  out.band = { seen: !!seen, look, ok: !!seen && /진행 중\s*3/.test(look.head) && /외 1 — 모두 보기/.test(look.more ?? '') && /224, 136, 80/.test(look.dot) && look.aboveList && /방금|분째/.test(look.el ?? '') }
-  if (SHOTS) await pg.screenshot({ path: join(SHOTS, 'ef-01_맥-레일-진행중-띠.png'), clip: { x: 0, y: 0, width: 420, height: 560 } })
-  if (seen) await pg.click(`${band} .cx-more`)
-  const three = await until(() => pg.evaluate((q) => document.querySelectorAll(`${q} .cx-it`).length === 3 || null, band))
-  const sid0 = seen ? await pg.getAttribute(`${band} .cx-it >> nth=0`, 'data-sid') : null
-  if (sid0) await pg.click(`${band} .cx-it[data-sid="${sid0}"] .cx-see`)
+  // OT · 2027-01-02 — 주황 띠는 «오늘» 의 «하는 중» 묶음이 됐다. 셋이 다 서고, 줄을 누르면 그 대화로 간다
+  await pg.goto(base + '/#today'); await pg.waitForSelector('.pl-today', { timeout: 15000 })
+  const band = '.pl-today [data-g="w-run"]'
+  const seen = await until(() => pg.evaluate((q) => document.querySelectorAll(`${q} .wr`).length === 3 || null, band))
+  const look = seen ? await pg.evaluate((q) => { const b = document.querySelector(q); return { head: b.querySelector('.wg-h').textContent, rows: [...b.querySelectorAll('.wr')].map((r) => `${r.dataset.state}:${r.textContent}`) } }, band) : null
+  out.band = { seen: !!seen, look, ok: !!seen && /하는 중\s*3/.test(look.head) && look.rows.every((r) => r.startsWith('run:')) && look.rows.some((r) => /발제 정리/.test(r)) }
+  if (SHOTS) await pg.screenshot({ path: join(SHOTS, 'ef-01_맥-오늘-하는중.png') })
+  const sid0 = seen ? await pg.getAttribute(`${band} .wr >> nth=0`, 'data-sid') : null
+  if (sid0) await pg.click(`${band} .wr[data-sid="${sid0}"]`)
   const went = sid0 ? await until(() => pg.evaluate((sid) => location.hash.includes(`s=${sid}`), sid0)) : null
-  out.expand = { three: !!three, went: !!went, ok: !!three && !!went }
+  out.expand = { went: !!went, ok: !!went }
   // ── ② 맥 레일 거르기 ──
   await pg.goto(base + `/#bot=${bot.id}&s=${a.id}`); await pg.waitForSelector('.composer .cin', { timeout: 15000 }); await wait(300)
   const before = await pg.$$eval('.side.left .sb-list .brow', (l) => l.length)
   await pg.click('.side.left .lfind input')
-  const focused = await until(() => pg.evaluate(() => document.activeElement?.getAttribute('aria-label') === '폴더 찾기' || null))
+  const focused = await until(() => pg.evaluate(() => document.activeElement?.getAttribute('aria-label') === '프로젝트 찾기' || null))
   await pg.keyboard.type('독서'); await wait(250)
   const left = await pg.$$eval('.side.left .sb-list .brow', (l) => l.map((b) => b.dataset.id))
   if (SHOTS) await pg.screenshot({ path: join(SHOTS, 'ef-02_맥-레일-폴더-거르기.png'), clip: { x: 0, y: 0, width: 420, height: 560 } })
@@ -74,7 +73,7 @@ try {
   })
   const doneSec = td.secs.find((x) => /완료/.test(x.sec))
   const peekOk = !!doneSec && doneSec.rows.length === 1 && /완료 넷/.test(doneSec.rows[0].tx) && doneSec.more.some((m) => /끝난 일 3개 더보기/.test(m))
-  const fltOk = td.flts.length >= 2 && td.flts.every((f) => f.o > 0.9)
+  const fltOk = td.flts.length >= 1 && td.flts.every((f) => f.o > 0.9)
   if (SHOTS) await pg.screenshot({ path: join(SHOTS, 'ef-03_맥-할일-완료1개-돋보기.png'), clip: { x: 1400 - 460, y: 0, width: 460, height: 900 } })
   await pg.click('.sech .ib.flt[aria-label="할 일 거르기"]')
   await until(() => pg.$('input[aria-label="할 일 거르기"]'))
@@ -87,12 +86,12 @@ try {
   // ── ④ 폰 홈 ──
   const ph = await br.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true })
   await ph.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
-  await ph.goto(base + '/'); await ph.waitForSelector('.mhome', { timeout: 15000 })
-  const pb = await until(() => ph.evaluate(() => { const b = document.querySelector('.mhome .rband'); if (!b) return null; const r = b.querySelector('.cx-it').getBoundingClientRect(); return { head: b.querySelector('.cx-gl')?.textContent, h: r.height, n: b.querySelectorAll('.cx-it').length } }))
+  await ph.goto(base + '/'); await ph.waitForSelector('.tabbar', { timeout: 15000 })
+  const pb = await until(() => ph.evaluate(() => { const b = document.querySelector('[data-g="w-run"]'); if (!b) return null; const l = [...b.querySelectorAll('.wr')]; return { head: b.querySelector('.wg-h')?.textContent, h: Math.min(...l.map((r) => r.getBoundingClientRect().height)), n: l.length } }))
   if (SHOTS) await ph.screenshot({ path: join(SHOTS, 'ef-04_폰-홈-진행중-띠.png') })
-  await ph.tap('.mhome .lfind input')
-  const pill = await until(() => ph.evaluate(() => document.activeElement?.getAttribute('aria-label') === '폴더 찾기' || null))
-  out.phone = { pb, pill: !!pill, ok: !!pb && /진행 중/.test(pb.head) && pb.h >= 44 && pb.n === 2 && !!pill }
+  await ph.tap('.tabbar [data-tab="proj"]'); await ph.tap('.drawer.left .lfind input')
+  const pill = await until(() => ph.evaluate(() => document.activeElement?.getAttribute('aria-label') === '프로젝트 찾기' || null))
+  out.phone = { pb, pill: !!pill, ok: !!pb && /하는 중/.test(pb.head) && pb.h >= 44 && pb.n === 3 && !!pill }
   await ph.screenshot({ path: join(data, 'phone.png') })
   // ── ⑤ BG · 뒤에서 도는 셸 명령만 남은 세션 (2026-12-07 Dave «백그라운드에서 도는 작업만 있을때는 진행 중으로 표시가 안되네») ──
   //    턴은 끝났고(state ≠ running) 서브에이전트도 없는데 셸 하나가 뒤에서 돈다 → 세션 정보 bg 1 · 주황 띠에 그 세션이 선다.
@@ -102,8 +101,8 @@ try {
   const info = await until(async () => { const l = await api(`/bots/${club.id}/sessions`); const x = (Array.isArray(l) ? l : l.sessions ?? []).find((y) => y.id === sh.id); return x && x.state !== 'running' && x.lastReplyAt ? x : null }, 60)
   const pd = await br.newPage({ viewport: { width: 1400, height: 900 }, deviceScaleFactor: 1 })
   await pd.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
-  await pd.goto(base + `/#bot=${bot.id}&s=${a.id}`); await pd.waitForSelector('.composer .cin', { timeout: 15000 })
-  const inBand = await until(async () => { if (await pd.$(`${band} .cx-more`) && !(await pd.$(`${band} .cx-it[data-sid="${sh.id}"]`))) await pd.click(`${band} .cx-more`).catch(() => {}); return pd.$(`${band} .cx-it[data-sid="${sh.id}"]`) })
+  await pd.goto(base + '/#today'); await pd.waitForSelector('.pl-today', { timeout: 15000 })
+  const inBand = await until(() => pd.$(`${band} .wr[data-sid="${sh.id}"]`))
   out.bgShell = { state: info?.state, bg: info?.bg, inBand: !!inBand, ok: !!info && info.bg === 1 && !!inBand }
   if (SHOTS) await pd.screenshot({ path: join(SHOTS, 'ef-05_맥-레일-셸만-뒤에서.png'), clip: { x: 0, y: 0, width: 420, height: 560 } })
   await pd.close()

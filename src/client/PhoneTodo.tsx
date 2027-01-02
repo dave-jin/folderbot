@@ -133,7 +133,7 @@ export function PhoneHead({ g, on, fixed, x, toggle, go, onSec }: { g: PlanGroup
     <button className="t" onClick={toggle} disabled={fixed} aria-expanded={on}>{fold ? <Icon n={on ? 'chevd' : 'chev'} size={12} /> : null}{fold ? <FolderBot color={bot?.color ?? '#8a8a8a'} size={20} mood="idle" mono /> : null}<b className="el">{g.title}</b><span>{g.rows.length}</span><span className="sp" />{due ? <span className={`due ${due.tone}`}>{due.text}</span> : next ? <span className="due">{dayShort(next, x.d.day)}</span> : null}{fold ? null : <Icon n={on ? 'chevd' : 'chev'} size={12} />}</button>
     {fold || onSec ? <button className="ib" aria-label={`«${g.title}» 더 보기`} aria-haspopup="menu" onClick={(e) => setMore(anchorOf(e.currentTarget, { right: true }))}><Icon n="more" size={18} /></button> : null}
     {more ? <Float at={more} onClose={() => setMore(null)} className="menu tkd-m" width={200} sheet={g.title}>
-      {fold ? <button onClick={() => { setMore(null); go() }}><Icon n="folder" size={18} />폴더 열기</button> : null}
+      {fold ? <button onClick={() => { setMore(null); go() }}><Icon n="folder" size={18} />프로젝트 열기</button> : null}
       {onSec ? <button onClick={() => { setMore(null); onSec() }}><Icon n="plus" size={18} />섹션 추가</button> : null}</Float> : null}
   </div>
 }
@@ -160,7 +160,7 @@ export function Tidy({ x, only, back, close, onToday }: { x: Ctx; /** 밀린 일
   const next = (act: string, undo: boolean): TidyAt => ({ ...st, i: at + 1, hist: [...st.hist.map((h) => ({ ...h, undo: false })), { act, undo, keys: st.keys, i: at }] })
   const step = async (act: string, f: () => Promise<boolean>) => { if (busy) return; setPop(null); setBusy(true); const r = await f(); setBusy(false); if (r) { setHold(''); setSt(next(act, true)) } }
   /** 폴더 — 인박스의 일은 제자리를 찾은 것이니 다음으로. 밀린 일은 아직 날이 안 정해졌으니 그대로 묻는다 */
-  const folder = (id: string) => { if (!t) return; if (!late) { void step('프로젝트로', () => x.assign(t, id)); return } setPop(null); setBusy(true); void x.assign(t, id).then((r) => { setBusy(false); if (r) setSt({ ...next('프로젝트', true), i: at, keys: st.keys.map((k, i) => (i === at ? keyOf({ botId: id, title: t.title }) : k)), hist: [...next('프로젝트', true).hist.slice(0, -1), { act: '폴더', undo: true, keys: st.keys, i: at, stay: true }] }) }) }
+  const folder = (id: string) => { if (!t) return; if (!late) { void step('프로젝트로', () => x.assign(t, id)); return } setPop(null); setBusy(true); void x.assign(t, id).then((r) => { setBusy(false); if (r) setSt({ ...next('프로젝트', true), i: at, keys: st.keys.map((k, i) => (i === at ? keyOf({ botId: id, title: t.title }) : k)), hist: [...next('프로젝트', true).hist.slice(0, -1), { act: '프로젝트', undo: true, keys: st.keys, i: at, stay: true }] }) }) }
   const top = st.hist[st.hist.length - 1], can = !!top && (top.act === SKIP || top.undo)
   const undo = () => { if (!top || !can) return; if (top.act !== SKIP) x.c.undo(); setHold(top.keys[top.i]); setSt({ keys: top.keys, i: top.i, hist: st.hist.slice(0, -1) }) }
   const give = (el: HTMLElement) => { if (t) g?.give(t, el, { after: () => { const v = next('맡김', false); kept = v; setHold(''); setSt(v) } }) }

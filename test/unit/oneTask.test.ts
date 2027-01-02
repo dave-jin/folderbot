@@ -26,6 +26,8 @@ describe('메뉴 넷의 자리', () => {
     expect(o).toEqual({ bot: 'p1', s: 'a', today: '1', todo: 'week' })
     expect(placeOf(o, { botId: 'p1' })).toBe('today'); expect(todayView(o)).toBe('week'); expect(hasOpen(o)).toBe(true)
     const c = closeHash(o, 'today'); expect(c).toEqual({ bot: 'p1', today: '1', todo: 'week' }); expect(hasOpen(c)).toBe(false)
+    // 폰의 하루 시간표에서 연 일은 닫으면 시간표로 — 처음에는 오늘 목록으로 떨어졌다(test/today.mjs 가 잡았다)
+    const tm = openHash({ todo: 'today', tm: '1' }, 'today', { bot: 'p1', tk: 't1' }); expect(tm).toEqual({ bot: 'p1', tk: 't1', today: '1', tm: '1' }); expect(closeHash(tm, 'today')).toEqual({ bot: 'p1', today: '1', tm: '1' })
     const a = openHash({ todo: 'some' }, 'all', { bot: 'p1', tk: 't1' }); expect(a).toEqual({ bot: 'p1', tk: 't1', todo: 'some' }); expect(placeOf(a)).toBe('all')
     expect(openHash({}, 'proj', { bot: 'p1', s: 'a' })).toEqual({ bot: 'p1', s: 'a' })
   })

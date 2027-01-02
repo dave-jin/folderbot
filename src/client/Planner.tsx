@@ -51,6 +51,8 @@ export interface PlannerP {
   open: (list: string, time?: boolean) => void
   /** 오늘 노트 칸을 펴 두었는가 */
   side: boolean; setSide: (on: boolean) => void
+  /** 시간표 옆에 노트 칸이 설 자리가 있나 — 오른쪽이 재서 왼쪽 목록에 알린다. 자리가 없으면 목록에 «오늘 노트» 줄이 선다 */
+  seat: boolean; setSeat: (on: boolean) => void
   onFind: () => void
   openDoc: (botId: string, rel: string) => void
   /** PT · 폰 — 대화에서 돌아왔다. «하나씩 정리» 를 하던 데서 잇는다 */
@@ -78,6 +80,7 @@ function useSpot(ref: React.RefObject<HTMLDivElement | null>, key: string, on: b
 export function Planner(p: PlannerP) {
   const { s } = useStore(); const { c, n, phone } = p, { d } = c, now = useMinute(), box = useRef<HTMLDivElement>(null), [w, setW] = useState(0)
   useLayoutEffect(() => { const el = box.current; if (!el) return; const f = () => setW(el.clientWidth); f(); const o = new ResizeObserver(f); o.observe(el); return () => o.disconnect() }, [])
+  useEffect(() => { if (w > 0 && p.part === 'rest') p.setSeat(w >= NOTE_AT) }, [w > 0, w >= NOTE_AT, p.part])   // eslint-disable-line react-hooks/exhaustive-deps
   const off = s.online === 'off', held = p.t.held.length + n.waiting
   // 노트 칸이 없으면 노트가 칸을 다 쓴다 — ‹ 는 «오늘» 로. 너비를 재기 전(0)에는 세우지 않는다 — 잠깐 섰다 바뀌면 찾은 말의 칠이 그 편집기와 함께 사라진다
   if (w > 0 && p.part !== 'list' && !(p.part === 'rest' && w >= NOTE_AT) && n.screen && p.view === 'day') return <div className={`col planner today nts ${phone ? 'ph' : ''}`} ref={box} data-view="note" data-part={p.part} data-today={d?.day ?? ''}>
@@ -234,7 +237,7 @@ function AllPane({ x, p, ids, choose, picked, setPicked, chosen, bulk, onTidy }:
         </section>
       })}
       {!shelf && !find && !choose ? <Talks x={x} p={p} /> : null}
-      {groups.length || (!shelf && !find && p.g.talk.length) ? null : <div className="td-none tk-none">{find ? `«${find}» 이 든 할 일이나 폴더가 없어요.` : some ? '미뤄 둔 일이 없어요. 지금 안 할 일은 언젠가로 옮겨 두세요.' : '모든 할 일을 정리했어요.'}</div>}
+      {groups.length || (!shelf && !find && p.g.talk.length) ? null : <div className="td-none tk-none">{find ? `«${find}» 이 든 할 일이나 프로젝트가 없어요.` : some ? '미뤄 둔 일이 없어요. 지금 안 할 일은 언젠가로 옮겨 두세요.' : '모든 할 일을 정리했어요.'}</div>}
     </div>
     {choose || chosen.length > 1 ? <BulkBar n={chosen.length} d={d} back={chosen.length ? chosen.every((t) => t.someday) : shelf} bulk={bulk} clear={choose ? undefined : () => setPicked([])} /> : null}
     {re ? <Later x={x} keys={re} close={() => setRe(null)} /> : null}
@@ -273,15 +276,15 @@ function GroupHead({ g, on, fixed, shelf, toggle, x, bot, go, onLate, onSec }: {
     <button className="t" onClick={toggle} disabled={fixed} aria-expanded={on}><Icon n={on ? 'chevd' : 'chev'} size={10} />{g.kind === 'folder' ? <FolderBot color={bot?.color ?? '#8a8a8a'} size={16} mood="idle" mono /> : g.kind === 'inbox' ? <Icon n="inbox" size={14} /> : null}<b className="el">{g.title}</b><span>{g.rows.length}</span></button>
     {onLate ? <button className="btn ghost sm" onClick={onLate}>다시 정하기</button> : null}
     {onSec ? <button className="ib pl-op" onClick={onSec} title="섹션 추가" aria-label={`«${g.title}» 에 섹션 추가`}><Icon n="plus" size={13} /></button> : null}
-    {g.kind === 'folder' ? <button className="btn ghost sm pl-op" onClick={go}>폴더 열기</button> : null}
-    {due ? <span className={`due ${due.tone}`} title={due.line ? '할 일 마감' : '폴더 마감'}>{due.text}</span> : null}
+    {g.kind === 'folder' ? <button className="btn ghost sm pl-op" onClick={go}>프로젝트 열기</button> : null}
+    {due ? <span className={`due ${due.tone}`} title={due.line ? '할 일 마감' : '프로젝트 마감'}>{due.text}</span> : null}
   </div>
 }
 function BulkBar({ n, d, back, bulk, clear }: { n: number; d: TasksData; /** 고른 것이 모두 언젠가 — 할 일로 꺼낸다 */ back: boolean; bulk: (to: Bulk) => Promise<void>; clear?: () => void }) {
   const [day, setDay] = useState<Anchor | null>(null), [fold, setFold] = useState<Anchor | null>(null), [busy, setBusy] = useState(false)
   const run = (to: Bulk) => { setDay(null); setFold(null); setBusy(true); void bulk(to).finally(() => setBusy(false)) }, no = !n || busy
   return <div className="pl-bar" role="toolbar" aria-label="고른 할 일"><span className="c">{n}개 고름</span>
-    <button className="btn primary" disabled={no} onClick={() => run({ k: 'day', day: d.day })}>오늘로</button><button className="btn" disabled={no} onClick={(e) => setDay(anchorOf(e.currentTarget))}>날짜</button><button className="btn" disabled={no} onClick={(e) => setFold(anchorOf(e.currentTarget))}>폴더</button><button className="btn" disabled={no} onClick={() => run(back ? { k: 'day', day: null } : { k: 'someday' })}>{back ? '할 일로' : '언젠가'}</button>
+    <button className="btn primary" disabled={no} onClick={() => run({ k: 'day', day: d.day })}>오늘로</button><button className="btn" disabled={no} onClick={(e) => setDay(anchorOf(e.currentTarget))}>날짜</button><button className="btn" disabled={no} onClick={(e) => setFold(anchorOf(e.currentTarget))}>프로젝트</button><button className="btn" disabled={no} onClick={() => run(back ? { k: 'day', day: null } : { k: 'someday' })}>{back ? '할 일로' : '언젠가'}</button>
     {clear ? <button className="ib" onClick={clear} title="고르기 풀기 (Esc)" aria-label="고르기 풀기"><Icon n="x" size={12} /></button> : null}
     {day ? <DayPop at={day} day={d.day} onClose={() => setDay(null)} onPick={(k) => run({ k: 'day', day: k })} /> : null}
     {fold ? <FolderPop at={fold} inbox onClose={() => setFold(null)} onPick={(id, name) => run({ k: 'folder', id, name })} /> : null}</div>
@@ -317,7 +320,7 @@ function TodayPane({ x, p, plan, now, ids, onNote, onTidy }: PaneP) {
       {fin.length ? <section className="wg" data-g="t-fin"><GroupHd name="오늘 끝낸 일" n={fin.length} />{fin.map((v) => row(v, 'slot'))}</section> : null}
       {talks}{undated}
       <Proposals a={a} />
-      {p.side && !p.cur ? null : <button className="nt-row" onClick={onNote}><Icon n="doc" size={14} /><span className="b"><b>오늘 노트</b><span className="el">{n.peek || '떠오른 것을 적어 두세요'}</span></span><Icon n="chev" size={12} /></button>}
+      {p.part === 'list' && p.seat && p.side && !p.cur ? null : <button className="nt-row" onClick={onNote}><Icon n="doc" size={14} /><span className="b"><b>오늘 노트</b><span className="el">{n.peek || '떠오른 것을 적어 두세요'}</span></span><Icon n="chev" size={12} /></button>}
     </div>
     {re ? <Later x={x} keys={re} close={() => setRe(null)} /> : null}
   </div>

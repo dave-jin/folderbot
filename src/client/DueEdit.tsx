@@ -93,7 +93,7 @@ function DueBody({ b, say, onClose, sheet }: { b: Bot; say: Say; onClose: () => 
     <div className="dseg" role="tablist">{(Object.keys(MODE_T) as Mode[]).map((k) => <button key={k} role="tab" aria-selected={mode === k} className={mode === k ? 'on' : ''} onClick={() => { setMode(k); if (!pick) setPick(`${view.y}-${pad(view.m)}-01`) }}>{MODE_T[k]}</button>)}</div>
     <div className="dnav"><button className="ib" onClick={() => step(-1)} aria-label="앞으로">‹</button><span>{head}</span><button className="ib" onClick={() => step(1)} aria-label="뒤로">›</button></div>
     {grid}
-    {line ? <div className="dnote warn">지금 칩은 todo.md 할 일 마감({label(line)})이에요. 폴더 마감보다 이른 할 일이 있으면 칩은 그 날을 보여요 — 폴더 마감을 바꿔도 그 할 일이 남아 있으면 칩은 그대로예요.</div> : null}
+    {line ? <div className="dnote warn">지금 칩은 todo.md 할 일 마감({label(line)})이에요. 프로젝트 마감보다 이른 할 일이 있으면 칩은 그 날을 보여요 — 폴더 마감을 바꿔도 그 할 일이 남아 있으면 칩은 그대로예요.</div> : null}
     <div className="dname">{ok ? <><del>{oldHead}</del><ins>{next}</ins></> : <span>{oldHead}</span>}{rest}</div>
     {err ? <div className="dnote warn" role="alert">{err}</div> : <div className="dnote">봇과 대화는 그대로 따라가요 · Craft·드라이브 이름은 관리자가 맞춰요</div>}
     <div className="dbtns"><button className="btn" onClick={onClose}>취소</button><button className="btn primary" disabled={!ok || busy} onClick={() => void save()}>{busy ? '바꾸는 중…' : '바꾸기'}</button></div>

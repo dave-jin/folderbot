@@ -46,10 +46,9 @@ const hit = (pg) => pg.evaluate(() => { const e = document.querySelector('.lp-hi
 const mac = await open({ width: 1440, height: 900 }, false)
 
 await step('맥 첫 모양', async () => {
-  await mac.click('.pl-sd button:has-text("노트")')   // PO · 오른쪽 칸은 처음에 오케스트레이터다. 한 번 고르면 그 자리를 기억한다
   await mac.waitForSelector('.pl-note .ntpane .cm-content', { timeout: 15000 }); await wait(400)
-  const v = await mac.evaluate(() => ({ tabs: document.querySelector('.pl-note .pl-sd [aria-pressed="true"], .pl-note .pl-sd .on')?.textContent, h: document.querySelector('.nt-h b').textContent, ph: document.querySelector('.nt-ph')?.textContent, rec: [...document.querySelectorAll('.nt-rec .ln')].map((x) => x.textContent), more: document.querySelector('.nt-rec .td-more')?.textContent, next: document.querySelectorAll('.nt-h .ib')[1].disabled, tools: !!document.querySelector('.mdtools') })); 
-  check('맥 첫 모양', { ...v, ok: v.tabs === '노트' && /^오늘 · /.test(v.h) && !!v.ph && v.rec.length === 3 && v.rec.some((x) => /영수증.*못 끝냈어요/.test(x)) && v.more === '더 보기 1' && v.next && !v.tools && !existsSync(file(today)) })
+  const v = await mac.evaluate(() => ({ tabs: document.querySelector('.pl-note .pl-t h2')?.textContent, h: document.querySelector('.nt-h b').textContent, ph: document.querySelector('.nt-ph')?.textContent, rec: [...document.querySelectorAll('.nt-rec .ln')].map((x) => x.textContent), more: document.querySelector('.nt-rec .td-more')?.textContent, next: document.querySelectorAll('.nt-h .ib')[1].disabled, tools: !!document.querySelector('.mdtools') })); 
+  check('맥 첫 모양', { ...v, ok: v.tabs === '오늘 노트' && /^오늘 · /.test(v.h) && !!v.ph && v.rec.length === 3 && v.rec.some((x) => /영수증.*못 끝냈어요/.test(x)) && v.more === '더 보기 1' && v.next && !v.tools && !existsSync(file(today)) })
 })
 await step('적기', async () => {
   await mac.click('.ntpane .cm-content'); await mac.keyboard.type('- 떠오른 것 하나'); await mac.keyboard.press('Enter'); await mac.keyboard.type('둘째'); await mac.keyboard.press('Enter'); await mac.keyboard.press('Enter'); await mac.keyboard.type('## 오후 통화')
@@ -63,9 +62,11 @@ await step('다른 데서 고친 줄과 합치기', async () => {
   const files = readdirSync(join(root, DIR)); check('다른 데서 고친 줄과 합치기', { both, seen, files, h2, ok: !!both && !!seen && files.length === 1 })
 })
 await step('할 일을 열어도 노트는 그 자리', async () => {
-  await mac.locator('.pl-today .pl-row .b').first().dblclick(); const pick = await until(async () => (await mac.inputValue('.tkd .nm')) === '강의안 보내기'); const both = !!(await mac.$('.pl-note .ntpane .cm-content')); await mac.keyboard.press('Escape'); const shut = await until(async () => !(await mac.$('.tkd')))
-  await mac.click('.pl-note [aria-label="오늘 노트 접기"]'); const row = await until(async () => !!(await mac.$('.pl-today .nt-row')) && !(await mac.$('.pl-note'))); await mac.keyboard.press('Meta+Shift+b'); const again = await until(async () => !!(await mac.$('.pl-note .ntpane .cm-content')))
-  check('할 일을 열어도 노트는 그 자리', { pick, both, shut, row, again, ok: !!pick && both && !!shut && !!row && !!again })
+  // OT · 일을 열면 오른쪽 두 칸이 문서와 대화가 된다. 노트는 목록의 줄로 물러났다가 누르면 그 자리로 돌아온다
+  await mac.locator('.pl-today .pl-row .b').first().click(); const pick = await until(async () => (await mac.inputValue('.tkd .nm')) === '강의안 보내기'); const row0 = await until(async () => !!(await mac.$('.pl-today .nt-row')) && !(await mac.$('.pl-note')))
+  await mac.click('.pl-today .nt-row'); const shut = await until(async () => !(await mac.$('.tkd')) && !!(await mac.$('.pl-note .ntpane .cm-content')))
+  await mac.click('.pl-note [aria-label="오늘 노트 접기"]'); const row = await until(async () => !!(await mac.$('.pl-today .nt-row')) && !(await mac.$('.pl-note'))); await mac.click('.pl-today .nt-row'); const again = await until(async () => !!(await mac.$('.pl-note .ntpane .cm-content')))
+  check('할 일을 열어도 노트는 그 자리', { pick, row0, shut, row, again, ok: !!pick && !!row0 && !!shut && !!row && !!again })
 })
 await step('날짜 앞뒤', async () => {
   await mac.click('.nt-h .ib >> nth=0'); const h = await until(async () => { const t = (await txt(mac, '.nt-h b')).join(); return /^어제 · /.test(t) && t }); const empty = await until(async () => (await txt(mac, '.nt-ph')).join())
@@ -74,7 +75,7 @@ await step('날짜 앞뒤', async () => {
   check('날짜 앞뒤', { h, empty, y, t, ok: !!h && !!empty && !!y && !!t && !/어제 적은/.test(md()) })
 })
 await step('글 내용 찾기', async () => {
-  await mac.keyboard.press('Escape'); await mac.keyboard.press('Meta+k'); await mac.fill('.srch input:not([type=checkbox])', '환불')
+  await mac.keyboard.press('Escape'); await mac.keyboard.press('Meta+Shift+k'); await mac.fill('.srch input:not([type=checkbox])', '환불')
   const names = await until(async () => { const l = await txt(mac, '.srch .fd-hit .n'); return l.length === 2 ? l : null }); const mark = await txt(mac, '.srch .fd-hit mark'); await shot(mac, '02_맥-글-내용-찾기')
   await mac.check('.srch .fd-arch input'); const arch = await until(async () => { const l = await txt(mac, '.srch .fd-hit .wh'); return l.some((x) => /보관함/.test(x)) ? l : null }); await mac.uncheck('.srch .fd-arch input')
   await until(async () => (await txt(mac, '.srch .fd-hit')).length === 2)
@@ -83,17 +84,17 @@ await step('글 내용 찾기', async () => {
 })
 await step('이미 열린 글에서 다시', async () => {
   await mac.evaluate(() => { document.querySelector('.docwrap .cm-scroller').scrollTop = 0 }); await wait(300)
-  await mac.keyboard.press('Meta+k'); await mac.fill('.srch input:not([type=checkbox])', '뒤 3번째'); await until(async () => (await txt(mac, '.srch .fd-hit')).length === 1); await mac.waitForTimeout(100)
+  await mac.keyboard.press('Meta+Shift+k'); await mac.fill('.srch input:not([type=checkbox])', '뒤 3번째'); await until(async () => (await txt(mac, '.srch .fd-hit')).length === 1); await mac.waitForTimeout(100)
   for (let i = 0; i < 6 && !(await mac.$('.srch .fd-hit.on')); i++) await mac.keyboard.press('ArrowDown'); await mac.keyboard.press('Enter')
   const at = await until(async () => { const h = await hit(mac); return h?.in && /뒤 3번째/.test(h.line) ? h : null }); check('이미 열린 글에서 다시', { at, ok: !!at })
 })
 await step('하루 노트 찾기', async () => {
-  await mac.keyboard.press('Meta+k'); await mac.fill('.srch input:not([type=checkbox])', '어제 적은'); const n = await until(async () => { const l = await txt(mac, '.srch .fd-hit .n'); return l.length ? l : null }); await mac.click('.srch .fd-hit')
+  await mac.keyboard.press('Meta+Shift+k'); await mac.fill('.srch input:not([type=checkbox])', '어제 적은'); const n = await until(async () => { const l = await txt(mac, '.srch .fd-hit .n'); return l.length ? l : null }); await mac.click('.srch .fd-hit')
   const on = await until(async () => /^어제 · /.test((await txt(mac, '.pl-note .nt-h b')).join()) && (await hit(mac))); check('하루 노트 찾기', { n, on, ok: /^노트 · /.test(n?.[0] ?? '') && !!on })
 })
 await step('좁은 창과 밝은 화면', async () => {
-  await mac.click('.nt-h .ib >> nth=1'); await mac.setViewportSize({ width: 900, height: 800 }); await wait(500); if (await mac.$('.nts')) await mac.click('.nts .td-h .ib'); await mac.waitForSelector('.nt-row'); const row = (await txt(mac, '.nt-row')).join(); await mac.click('.nt-row'); await mac.waitForSelector('.nts .ntpane .cm-content')
-  const over = await mac.evaluate(() => document.documentElement.scrollWidth > innerWidth); await shot(mac, '04_좁은-창-노트'); await mac.click('.nts .td-h .ib'); const back = await until(async () => !!(await mac.$('.td-now'))); await mac.setViewportSize({ width: 1440, height: 900 })
+  await mac.click('.nt-h .ib >> nth=1'); await mac.setViewportSize({ width: 900, height: 800 }); await wait(500); if (await mac.$('.nts')) await mac.click('.nts .td-h .ib'); await shot(mac, '03b_좁은-창-목록'); await mac.waitForSelector('.nt-row'); const row = (await txt(mac, '.nt-row')).join(); await mac.click('.nt-row'); await mac.waitForSelector('.nts .ntpane .cm-content')
+  const over = await mac.evaluate(() => document.documentElement.scrollWidth > innerWidth); await shot(mac, '04_좁은-창-노트'); await mac.click('.nts .td-h .ib'); const back = await until(async () => !!(await mac.$('.pl-today'))); await mac.setViewportSize({ width: 1440, height: 900 })
   if (SHOTS) { const lt = await open({ width: 1440, height: 900 }, false, 'light'); await lt.waitForSelector('.ntpane .cm-content'); await wait(500); await shot(lt, '05_맥-밝은-화면'); await lt.close() }
   check('좁은 창과 밝은 화면', { row, over, back, ok: /오늘 노트/.test(row) && /떠오른 것 하나/.test(row) && !over && !!back })
 })
@@ -102,7 +103,7 @@ await step('좁은 창과 밝은 화면', async () => {
 const ph = await open({ width: 390, height: 844 }, true)
 const small = (pg, sel) => pg.$$eval(sel, (l) => l.filter((b) => b.offsetParent || getComputedStyle(b.closest('.mdtools') ?? b).position === 'fixed').filter((b) => b.getBoundingClientRect().height < 43.5).map((b) => `${b.className}:${Math.round(b.getBoundingClientRect().height)}`))
 await step('폰 노트와 글 도구', async () => {
-  await ph.waitForSelector('.mhome', { timeout: 15000 }); await ph.tap('.ncell.t-day'); await ph.waitForSelector('.today .pt-l'); await wait(400); await shot(ph, '10_폰-오늘'); const s0 = await small(ph, '.today button')
+  await ph.waitForSelector('.tabbar', { timeout: 15000 }); await ph.waitForSelector('.today .pt-l'); await wait(400); await shot(ph, '10_폰-오늘'); const s0 = await small(ph, '.today button')
   const hd = await ph.evaluate(() => { const d = document.querySelector('.td-h'); return { cut: d.scrollWidth > d.clientWidth + 1, over: document.documentElement.scrollWidth > innerWidth } })
   await ph.tap('.pt-l:has-text("오늘 노트")'); await ph.waitForSelector('.nts .cm-content'); await wait(300); const before = !!(await ph.$('.mdtools')); await ph.tap('.nts .cm-content'); await end(ph); await ph.waitForSelector('.mdtools')
   await ph.keyboard.press('Enter'); await ph.keyboard.type('폰에서'); await ph.tap('.mdtools [aria-label="체크 칸"]'); const f1 = await ph.evaluate(() => window.__fbEditor.hasFocus); await ph.tap('.mdtools [aria-label="목록"]'); await ph.tap('.mdtools [aria-label="굵게"]'); await ph.keyboard.type('굵은 말'); await shot(ph, '11_폰-노트-글-도구')
@@ -114,10 +115,10 @@ await step('폰 노트와 글 도구', async () => {
   const line = await until(() => md().split('\n').find((l) => /폰에서/.test(l))); check('폰 노트와 글 도구', { s0, hd, before, f1, s1, tab, pic, img, gone, line, ok: !s0.length && !hd.over && !hd.cut && !before && f1 && !s1.length && !tab && !!pic && !!img && !!gone && line === '- 폰에서**굵은 말**' })
 })
 await step('폰 적기 칸', async () => {
-  await ph.tap('.nts .td-h .rb >> nth=0'); await ph.tap('.pt-add'); await ph.tap('.pt-kind button:has-text("노트")'); await ph.fill('.pt-wr input', '적기 칸으로 적은 생각'); await shot(ph, '12_폰-적기-칸'); await ph.press('.pt-wr input', 'Enter')
-  const put = await until(() => md().endsWith('- 적기 칸으로 적은 생각\n')); const inbox = existsSync(join(root, 'todo.md')) && /적은 생각/.test(readFileSync(join(root, 'todo.md'), 'utf8')); const s = await small(ph, '.pt-wr button')
-  await ph.tap('.pt-kind button:has-text("할 일")'); await ph.fill('.pt-wr input', '우유'); const to = await ph.textContent('.pt-wr [data-ch=folder]'); await shot(ph, '13_폰-넣을-곳'); await ph.fill('.pt-wr input', ''); await ph.keyboard.press('Escape'); await until(async () => !(await ph.$('.shw')))
-  check('폰 적기 칸', { put, inbox, s, to, ok: !!put && !inbox && !s.length && /인박스/.test(to) })
+  await ph.tap('.nts .td-h .rb >> nth=0'); await ph.tap('.pcap'); await ph.fill('[data-capture] textarea', '적기 칸으로 적은 생각'); const s = await small(ph, '[data-capture] button'); await shot(ph, '12_폰-적기-칸'); await ph.tap('[data-cap-note]')
+  const put = await until(() => md().endsWith('- 적기 칸으로 적은 생각\n')); const inbox = existsSync(join(root, 'todo.md')) && /적은 생각/.test(readFileSync(join(root, 'todo.md'), 'utf8'))
+  await until(async () => !(await ph.$('[data-capture]'))); if (await ph.$('.nts')) await ph.tap('.nts .td-h .rb >> nth=0'); await ph.tap('.pcap'); await ph.fill('[data-capture] textarea', '우유'); const to = await ph.textContent('[data-capture] [data-ch=folder]'); await shot(ph, '13_폰-넣을-곳'); await ph.fill('[data-capture] textarea', ''); await ph.reload(); await ph.waitForSelector('.today .pt-l')
+  check('폰 적기 칸', { put, inbox, s, to, ok: !!put && !inbox && !s.length && /프로젝트 없음/.test(to) })
 })
 await step('폰 끊긴 채 적기', async () => {
   await ph.tap('.pt-l:has-text("오늘 노트")'); await ph.waitForSelector('.nts .cm-content'); await wait(500); await ph.context().setOffline(true)
@@ -128,14 +129,13 @@ await step('폰 끊긴 채 적기', async () => {
   const n = md().split('끊긴 채 적은 줄').length - 1, files = readdirSync(join(root, DIR)).filter((x) => x.endsWith('.md')); check('폰 끊긴 채 적기', { held, none, band, sent, n, files, md: md(), ok: !!held && none && !!band && !!sent && n === 1 && files.length === 2 })
 })
 await step('폰 찾기', async () => {
-  await until(async () => !!(await ph.$('.mhome, .col.today'))); if (!(await ph.$('.col.today'))) await ph.tap('.ncell.t-day'); if (await ph.$('.nts')) await wait(100); else await ph.tap('.pt-l:has-text("오늘 노트")')   // PO · 플래너 오른쪽 위는 오케스트레이터 얼굴 — 글 찾기는 노트 화면과 폰 홈에 있다
+  await until(async () => !!(await ph.$('.col.today'))); if (await ph.$('.nts')) await wait(100); else await ph.tap('.pt-l:has-text("오늘 노트")')   // PO · 플래너 오른쪽 위는 오케스트레이터 얼굴 — 글 찾기는 노트 화면과 폰 홈에 있다
   await ph.tap('.nts .td-h [aria-label="글 찾기"]'); await ph.fill('.fdpage .fd-in input', '환불'); await until(async () => (await ph.$$('.fdpage .fd-hit')).length === 2); await ph.tap('.fdpage .fd-arch'); const l = await until(async () => { const x = await txt(ph, '.fdpage .fd-hit .n'); return x.length === 3 ? x : null }); await shot(ph, '16_폰-찾기')
   const s = await small(ph, '.fdpage button, .fdpage .fd-arch'), over = await ph.evaluate(() => document.documentElement.scrollWidth > innerWidth), wh = await ph.$$eval('.fdpage .fd-hit .wh', (l) => l.filter((x) => x.offsetWidth).map((x) => x.textContent))
   await ph.tap('.fdpage .fd-hit:has-text("수강생-안내문")'); const at = await until(async () => { const h = await hit(ph); return h?.in ? h : null }); const kb = await ph.evaluate(() => window.__fbEditor.hasFocus); await shot(ph, '17_폰-그-줄로')
   check('폰 찾기', { l, wh, s, over, at, kb, ok: l?.length === 3 && wh.length === 3 && !s.length && !over && at?.t === '환불' && !kb })
 })
 await step('폰 홈에서 찾기', async () => {
-  await ph.reload(); await until(async () => !!(await ph.$('.mhome, .col'))); for (let i = 0; i < 3 && !(await ph.$('.mhome .lfind')); i++) { await ph.evaluate(() => document.querySelector('.hdr .rb, .hdr button')?.click()); await wait(500) }
-  await ph.tap('.mhome .lfind input'); await ph.fill('.mhome .lfind input', '환불'); await wait(200); await shot(ph, '18_폰-홈-찾기'); await ph.tap('.fdline'); const l = await until(async () => { const x = await ph.$$('.fdpage .fd-hit'); return x.length || null }); check('폰 홈에서 찾기', { l, ok: !!l })
+  await ph.reload(); await until(async () => !!(await ph.$('.tabbar, .docwrap .hdr .rb'))); for (let i = 0; i < 3 && !(await ph.locator('.tabbar:visible').count()); i++) { await ph.evaluate(() => document.querySelector('.docwrap .hdr .rb, [data-th-back]')?.click()); await wait(500) } await ph.tap('.tabbar [data-tab="proj"]'); await ph.tap('.drawer.left .lfind input'); await ph.fill('.drawer.left .lfind input', '환불'); await wait(200); await shot(ph, '18_폰-홈-찾기'); await ph.tap('.fdline'); const l = await until(async () => { const x = await ph.$$('.fdpage .fd-hit'); return x.length || null }); check('폰 홈에서 찾기', { l, ok: !!l })
 })
 console.log(JSON.stringify(out, null, 1)); console.log(ok ? 'PASS · 노트' : 'FAIL · 노트'); await br.close(); host.kill(); process.exit(ok ? 0 : 1)

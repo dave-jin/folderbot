@@ -87,7 +87,7 @@ export function TaskHead(p: HeadP) {
   </>
   if (phone) return <div className="th ph" data-th={w.key}>
     <div className="th-1">{p.back ? <button className="rb glassb" data-th-back onClick={p.back.run} title={`${p.back.name}로`} aria-label={`${p.back.name}로`}><Icon n="back" size={20} /></button> : null}<b className="th-t" title={title}>{title}</b>{p.sync}{p.onNew ? <button className="rb glassb" data-new-work onClick={p.onNew} title="새로 적기" aria-label="새로 적기"><Icon n="plus" size={20} /></button> : null}{moreBtn}</div>
-    <div className="th-2">{check}{chip}{pastBtn && past ? pastBtn : null}<span className="sp" />{pane && p.tab?.v === 'doc' ? pane : null}{p.tab ? <Seg label="무엇을 볼까" cls="th-s th-v" value={p.tab.v} options={[['chat', '대화'], ['doc', '문서']] as const} onChange={p.tab.set} /> : null}</div>{pops}
+    <div className="th-2">{check}{chip}{pastBtn && past ? pastBtn : null}<span className="sp" />{p.tab ? <Seg label="무엇을 볼까" cls="th-s th-v" value={p.tab.v === 'doc' ? p.pane?.v ?? 'doc' : 'chat'} options={p.pane ? [['chat', '대화'], ['task', '할 일'], ['file', '문서']] : [['chat', '대화'], ['doc', '문서']]} onChange={(v: 'chat' | 'doc' | 'task' | 'file') => { if (v === 'task' || v === 'file') p.pane?.set(v); p.tab?.set(v === 'chat' ? 'chat' : 'doc') }} /> : null}</div>{pops}
   </div>
   return <div className="th" data-th={w.key}>
     {p.back ? <button className="btn ghost sm th-b" data-th-back onClick={p.back.run}><Icon n="back" size={12} />{p.back.name}</button> : null}

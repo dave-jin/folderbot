@@ -637,7 +637,7 @@ function Main() {
     if (listPlace) { picked.current = { bot: '' }; setHashSelf(closeHash(hash, place)); setView('chat'); if (tidy.current) { tidy.current = false; setAgain({ key: TIDY, n: Date.now() }) } return }
     if (view !== 'panel') setView('panel'); else if (place === 'proj') toList(); else if (adSub) setAdSub(''); else openToday()
   }
-  const backName = listPlace ? (place === 'all' ? '모든 일' : { day: '오늘', week: '한 주', month: '한 달', hab: '습관' }[pv]) : place === 'admin' ? '관리자' : bot?.displayName || bot?.name || ''
+  const backName = listPlace ? (place === 'all' ? '모든 일' : { day: hash.tm === '1' ? '시간표' : '오늘', week: '한 주', month: '한 달', hab: '습관' }[pv]) : place === 'admin' ? '관리자' : bot?.displayName || bot?.name || ''
   /** PT · 폰의 «하나씩 정리» 에서 대화로 건너왔다 — 돌아가면 하던 데서 잇는다 */
   const tidy = useRef(false), [again, setAgain] = useState<{ key: string; n: number } | null>(null)
   /** 관리자 안에서 바꿔 보는 것 — 볼트 파일 · 정리 대기 */
@@ -1066,7 +1066,7 @@ function Main() {
   const saveCols = (cols: string) => { const was = s.cols; dispatch({ type: 'frame', f: { ev: 'cols', cols } }); api('/cols', { body: { cols } }).catch((e) => { dispatch({ type: 'frame', f: { ev: 'cols', cols: was } }); say(errText('칸 순서를 못 바꿨어요', e)) }) }
   /** UN · 할 일 칸을 어떻게 볼까 — 기기마다 */
   const setLook = (k: TodoLook) => { setLookS(k); try { localStorage.setItem('fb:todo-look', k) } catch { /* 꽉 찬 저장소 */ } }
-  const [noteOpen, setNoteOpenS] = useState(() => localStorage.getItem('fb:note-open') !== '0'), setNoteOpen = (v: boolean) => { setNoteOpenS(v); try { localStorage.setItem('fb:note-open', v ? '1' : '0') } catch { /* 꽉 찬 저장소 */ } }
+  const [noteSeat, setNoteSeat] = useState(true), [noteOpen, setNoteOpenS] = useState(() => localStorage.getItem('fb:note-open') !== '0'), setNoteOpen = (v: boolean) => { setNoteOpenS(v); try { localStorage.setItem('fb:note-open', v ? '1' : '0') } catch { /* 꽉 찬 저장소 */ } }
   /** 대화 안의 세션 이동 — 목록에서 연 대화면 목록의 자리를 지킨다 */
   const chatGo = (b: string, sid?: string) => { if (sid && listPlace) openAt({ bot: b, s: sid }); else go(b, sid) }
   /** UN · 파일은 왼쪽 폴더 아래에 있다 — 폰은 「폴더」 탭 */
@@ -1454,10 +1454,10 @@ function Main() {
   const headEl = headOn && work ? <TaskHead w={work} cur={curSess} x={actCtx} acts={acts} phone={phone} open={(x) => openAt({ bot: x.botId, s: x.id })} fresh={freshTalk}
     back={phone || mid ? { name: backName, run: backUp } : listPlace && !listCol ? { name: backName, run: backUp } : undefined}
     doc={phone || !(hasTask || docs.tabs.length || !looseOn) ? undefined : { on: narrow ? onDoc : docOn, toggle: toggleDoc }}
-    pane={hasTask && docs.tabs.length && (narrow ? onDoc : docOn) ? { v: paneKind ?? 'task', set: (v) => { setDocMode(v); if (v === 'file') setDocOpen((d) => ({ ...d, [bot.id]: true })); else setTaskDoc(true) } } : undefined}
+    pane={hasTask && docs.tabs.length && (phone || (narrow ? onDoc : docOn)) ? { v: paneKind ?? 'task', set: (v) => { setDocMode(v); if (v === 'file') setDocOpen((d) => ({ ...d, [bot.id]: true })); else setTaskDoc(true) } } : undefined}
     tab={phone ? { v: onDoc ? 'doc' : 'chat', set: (v) => setView(v) } : undefined}
     onNew={phone ? () => openCap() : undefined} onPresent={curSess ? togglePresent : undefined}
-    onFocus={!phone && focusIdle0 && work.botId && !looseOn ? () => { const t = work.todo, b = s.bots.find((v) => v.id === work.botId); if (b && t) void startFocus(b, { line: t.line, title: t.title, rel: t.rel }, go, say); else if (b) openFocusStart({ botId: b.id }) } : undefined}
+    onFocus={!phone && focusIdle0 && (work.todo || (work.botId && !looseOn)) ? () => { const t = work.todo; if (t) void startFocus({ id: t.botId }, { line: t.line, title: t.title, rel: t.rel }, go, say); else openFocusStart({ botId: work.botId }) } : undefined}
     onGive={work.todo ? () => giveTodo(work.todo!) : undefined} /> : null
   /** 넓은 맥 — 머리 하나가 문서 칸과 대화 칸 위에 함께 걸친다. 두 칸이 떨어져 있으면 대화 칸 위에만 */
   const headAt = (() => { const a = colX('c'), d = colX('d'), near = docOn && Math.abs(shownCols.indexOf('d') - shownCols.indexOf('c')) === 1; return { left: near ? Math.min(a, d) : a, width: near ? fit.c + fit.d + 1 : fit.c, near } })()
@@ -1478,7 +1478,7 @@ function Main() {
   const docwrapEl = paneKind === 'file' ? filePaneEl : narrow || taskPaneEl ? <div className="docwrap tkw" style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>{phone ? headEl : null}{paneKind === 'task' ? taskPaneEl : docEmptyEl}</div> : null
   const onOpenWork = (v: { t?: TaskRow; x?: SessionInfo }) => { if (v.x) openAt({ bot: v.x.botId, s: v.x.id }); else if (v.t) openRow(v.t) }
   const plannerEl = (part: 'list' | 'rest' | 'all') => <Planner c={tasks} t={today} n={note} go={go} say={say} phone={phone} view={place === 'all' ? 'all' : pv} part={part} focus={place === 'all' ? hash.todo ?? '' : ''} whole={hash.tm === '1'} open={(l, tm) => (l === 'today' && !tm ? openToday() : openTodo(l, tm))}
-    side={noteOpen} setSide={setNoteOpen} onFind={() => openFind()} openDoc={openDocAt} again={again} onAgain={() => setAgain(null)} order={planOrder} g={groups} onOpen={onOpenWork} cur={dayOn ? '' : work?.todo ? keyOf(work.todo) : sessionId ?? ''} admin={phone ? adminFace : undefined} />
+    side={noteOpen} setSide={setNoteOpen} seat={noteSeat} setSeat={setNoteSeat} onFind={() => openFind()} openDoc={openDocAt} again={again} onAgain={() => setAgain(null)} order={planOrder} g={groups} onOpen={onOpenWork} cur={dayOn ? '' : work?.todo ? keyOf(work.todo) : sessionId ?? ''} admin={phone ? adminFace : undefined} />
   const panelOf = (o: { only: PanelTab; tab?: { name: string; set: (v: PanelTab) => void }; top?: ReactNode; foot?: ReactNode; up?: () => void; upName?: string }) => <Panel look={look} setLook={phone ? undefined : setLook} onAll={() => openTodo(bot.orchestrator ? 'all' : bot.id)} time={() => <FolderTime key={bot.id} botId={bot.id} go={go} say={say} add={todayRaw.add} openDoc={openDocAt} />} onTask={openTask} bot={bot} sessions={sessions} sessionId={sessionId} go={go} onOverview={() => openDoc(OVERVIEW_REL, true)} onOpenFile={(rel, pin) => openInDocPane(rel, { pin })} onTalk={(t) => { setPrefill(t); if (phone) setView('chat') }} onTodo={(t) => { if (bot.orchestrator) { setTodoReq({ botId: bot.id, item: t, n: Date.now() }); if (phone) setView('chat') } else giving.api.give({ ...t, botId: bot.id, nth: t.nth ?? 0 }, null) }} onAttach={(rel, dir) => addAttach({ rel, abs: `${bot.abs}/${rel}`, dir })} onStartAt={startAt} touched={touched} filesTick={s.filesTick[bot.id]} onCollapse={closeRp} onLinks={() => openCtx(undefined, 'link')} focusSec={focusSec} say={say} refresh={refresh} activeDoc={showDoc ? docs.active : null} phone={phone} only={o.only} tab={o.tab} top={o.top} foot={o.foot} onBack={o.up ?? toList} upName={o.upName} />
   /** 이 프로젝트에서 봇이 하고 있는 일 */
   const mine = (l: TWork[]) => l.filter((w) => w.botId === bot.id), pg: TGroups = { wait: mine(groups.wait), run: mine(groups.run), check: mine(groups.check), talk: [], old: [] }
@@ -1752,7 +1752,7 @@ function Home({ onStart, onFind, rows, go, setModal, onAsk, say, railSort, setRa
     <div className="mscroll" ref={scRef}>
       {/* ⚠ 찾기 칸은 찾는 중이든 아니든 **같은 자리의 같은 칸**이다 — 바꿔 끼우면 키보드가 내려간다 */}
       <div className={`mfbar ${q === null ? '' : 'on'}`}>
-        <label className="lfind"><Icon n="search" size={18} /><input ref={qRef} value={q ?? ''} enterKeyHint="go" placeholder="프로젝트 찾기" aria-label="폴더 찾기" onFocus={() => { if (q === null) { setQ(''); scRef.current?.scrollTo(0, 0) } }}
+        <label className="lfind"><Icon n="search" size={18} /><input ref={qRef} value={q ?? ''} enterKeyHint="go" placeholder="프로젝트 찾기" aria-label="프로젝트 찾기" onFocus={() => { if (q === null) { setQ(''); scRef.current?.scrollTo(0, 0) } }}
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); enter() } else if (e.key === 'Escape') { e.preventDefault(); closeFind() } }}
           onBlur={() => { if (!(qRef.current?.value ?? '').trim()) setQ(null) }} /></label>

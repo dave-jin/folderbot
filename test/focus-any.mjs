@@ -40,33 +40,27 @@ const step = async (n, f) => { try { await f() } catch (e) { ok(n, false, String
 const open = async (vp, phone, hash) => { const cx = await br.newContext({ viewport: vp, deviceScaleFactor: 2, ...(phone ? { isMobile: true, hasTouch: true } : {}) }); await cx.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') }); const pg = await cx.newPage(); pg.setDefaultTimeout(6000); pg.on('pageerror', (e) => errs.push(e.message.slice(0, 160))); await pg.goto(`${base}/${hash}`); return pg }
 const shot = async (pg, n) => { if (SHOTS) { await wait(300); await pg.screenshot({ path: join(SHOTS, `${n}.png`) }) } }
 const mac = await open({ width: 1500, height: 950 }, false, '#today'); await mac.waitForSelector('.pl-row', { timeout: 15000 }); await wait(400)
-const go = async (v) => { if (!(await mac.$('.planner'))) await mac.click('.td-nav'); await mac.waitForSelector('.planner'); await mac.locator('.pl-v button', { hasText: v }).first().click(); await mac.waitForSelector('.pl-row'); await wait(250); const old = mac.locator('.pl-today button', { hasText: /^밀린 일/ }).first(); if (v === '오늘' && !(await mac.locator('.pl-today .pl-row', { hasText: '밀린 답장' }).count())) { await old.click(); await wait(150) } }
-const row = (t) => mac.locator('.pl-row:not(.fin)', { hasText: t }).first(), F = '[data-focus-go]'
+const go = async (v) => { await mac.click(`[data-nav="${v === '모든 일' ? 'all' : 'today'}"]`); await mac.waitForSelector(v === '모든 일' ? '.pl-all .pl-row' : '.pl-today .pl-row'); await wait(250); if (v === '오늘' && !(await mac.locator('.pl-today .pl-row', { hasText: '밀린 답장' }).count())) { await mac.locator('.pl-today button', { hasText: /^밀린 일/ }).first().click(); await wait(150) } }
+const row = (t) => mac.locator('.pl-row:not(.fin)', { hasText: t }).first(), F = '[data-focus-go]', N = '.menu [data-focus-new]'
+/** OT · 2027-01-02 — 줄에는 ▶ 가 없다. 일을 열고 머리의 더 보기에서 시작한다 */
+const openRow = async (t) => { const r = row(t); await r.scrollIntoViewIfNeeded(); await r.locator('.b').click({ position: { x: 20, y: 10 } }); await mac.locator('.th .th-t', { hasText: t }).first().waitFor(); await wait(200) }
+const more = async () => { await mac.click('[data-th-more]'); await mac.waitForSelector('.menu [data-th-move], .menu [data-th-done], .menu [data-th-del]'); await wait(120) }
 /** 시작했나 — 맨 위 줄의 이름과 호스트가 든 값이 함께 맞아야 한다 */
 const began = (title, x = {}) => until(async () => { const f = await focus(), bar = (await mac.$('.fo-bar .ti')) && (await mac.textContent('.fo-bar .ti')); return f?.phase === 'focus' && bar === title && Object.entries(x).every(([k, v]) => f[k] === v) ? f : null })
 const gone = () => until(async () => !(await mac.$('.fo-bar')))
 
 try {
-  // ① 플래너의 줄
-  for (const [view, names] of [['오늘', ['표지 고르기', '발표 연습', '밀린 답장', '견적 보내기', '우유 사기']], ['계획', ['표지 고르기', '밀린 답장', '날짜 없는 일', '견적 보내기', '회의실 잡기', '겨울 코트 맡기기']]]) await step(`${view} 의 줄`, async () => {
-    await go(view); const v = await mac.$$eval('.pl-row', (l) => l.map((e) => ({ t: e.querySelector('.n').textContent, fin: e.classList.contains('fin'), n: e.querySelectorAll('[data-focus-go]').length, last: !!e.querySelector('.pl-q > :last-child')?.matches('[data-focus-go]') })))
-    ok(`${view} · 안 끝난 줄마다 맨 끝에 ▶ 하나, 끝난 줄에는 없다`, v.every((x) => (x.fin ? x.n === 0 : x.n === 1 && x.last)) && names.every((n) => v.some((x) => x.t.includes(n))), v)
-    // 이름을 겨냥해 줄 가운데를 두 번 누르면 상세 창이 열리거나 앞쪽 단추가 눌린다 — 어느 쪽이든 ▶ 는 아니어야 한다
-    const mid = await mac.$$eval('.pl-row:not(.fin)', (l) => l.map((e) => { const r = e.getBoundingClientRect(), b = e.querySelector('[data-focus-go]')?.getBoundingClientRect(), x = r.left + r.width / 2; return b ? Math.round(b.left - x) : -999 }))
-    ok(`${view} · ▶ 가 줄 가운데를 덮지 않는다`, mid.length > 0 && mid.every((x) => x > 40), mid)
-    // 맥북 화면(1440)에서 폴더의 줄은 단추 묶음 전체가 가운데를 비켜야 한다 — 덮으면 두 번 눌러 여는 손짓이 «오늘로» 를 누른다
-    await mac.setViewportSize({ width: 1440, height: 950 }); await wait(300); const side = await mac.$$eval(view === '계획' ? '.pl-all .pl-row:not([data-bot=inbox])' : '.pl-row:not(.fin):not([data-bot=inbox])', (l) => l.map((e) => { const r = e.getBoundingClientRect(); return Math.round(e.querySelector('.pl-q').getBoundingClientRect().left - r.left - r.width / 2) })); await mac.setViewportSize({ width: 1500, height: 950 }); ok(`${view} · 1440 폭에서 폴더 줄의 단추가 줄 가운데를 비킨다`, side.length > 0 && side.every((x) => x > 0), side)
+  // ① 목록의 줄 → 일을 열고 더 보기에서
+  for (const [view, names] of [['오늘', ['표지 고르기', '발표 연습', '밀린 답장', '견적 보내기', '우유 사기']], ['모든 일', ['밀린 답장', '날짜 없는 일', '회의실 잡기', '겨울 코트 맡기기']]]) await step(`${view} 의 줄`, async () => {
+    await go(view); const v = await mac.$$eval('.pl-row', (l) => l.map((e) => ({ t: e.querySelector('.n').textContent, n: e.querySelectorAll('[data-focus-go]').length })))
+    ok(`${view} · 줄이 다 서고 줄에는 시작 단추가 없다`, v.every((x) => x.n === 0) && names.every((n) => v.some((x) => x.t.includes(n))), v)
   })
-  for (const [view, name, x] of [['오늘', '표지 고르기', { botId: bot.id }], ['오늘', '밀린 답장', { botId: bot.id }], ['오늘', '발표 연습', { botId: bot.id }], ['오늘', '견적 보내기', { botId: bot.id, rel: DOC }], ['오늘', '우유 사기', { botId: 'inbox' }], ['계획', '겨울 코트 맡기기', { botId: 'inbox' }], ['계획', '회의실 잡기', { botId: bot.id, rel: DOC }]]) await step(`${view} · «${name}» 에서 시작`, async () => {
-    await go(view); const r = row(name); await r.scrollIntoViewIfNeeded(); await r.hover(); if (name === '표지 고르기') await shot(mac, '01_맥-오늘-줄'); if (name === '겨울 코트 맡기기') await shot(mac, '02_맥-계획-줄'); await r.locator(F).click()
+  for (const [view, name, x] of [['오늘', '표지 고르기', { botId: bot.id }], ['오늘', '밀린 답장', { botId: bot.id }], ['오늘', '발표 연습', { botId: bot.id }], ['오늘', '견적 보내기', { botId: bot.id, rel: DOC }], ['오늘', '우유 사기', { botId: 'inbox' }], ['모든 일', '겨울 코트 맡기기', { botId: 'inbox' }], ['모든 일', '회의실 잡기', { botId: bot.id, rel: DOC }]]) await step(`${view} · «${name}» 에서 시작`, async () => {
+    await go(view); await openRow(name); await more(); if (name === '표지 고르기') await shot(mac, '01_맥-더-보기'); await mac.click(N)
     const f = await began(name, x); ok(`${view} · «${name}» 에서 시작한다`, !!f && f.len === 25 && (x.rel ? true : f.rel === undefined), await focus())
-    if (name === '견적 보내기') { await shot(mac, '03_맥-문서-일로-집중'); await go('오늘'); ok('집중하는 동안에는 ▶ 가 없다', (await mac.locator(F).count()) === 0) }
+    if (name === '견적 보내기') { await shot(mac, '03_맥-문서-일로-집중'); await go('오늘'); await openRow('우유 사기'); await more(); ok('집중하는 동안에는 시작 단추가 없다', (await mac.locator(`${N}, ${F}`).count()) === 0); await mac.keyboard.press('Escape') }
   })
-  await step('언젠가', async () => { await go('계획'); await mac.click('.pl-two [data-tab=someday]'); const r = row('언젠가 할 일'); await r.hover(); await r.locator(F).click(); ok('언젠가 할 일에서도 시작한다', !!(await began('언젠가 할 일')), await focus()) })
-  await step('두 번 누르기', async () => {
-    await go('오늘'); await gone(); const b = await row('우유 사기').boundingBox(); await mac.mouse.dblclick(b.x + b.width / 2, b.y + b.height / 2); await wait(500)
-    ok('줄 가운데를 두 번 눌러도 집중이 시작되지 않는다', !(await focus()) && !!(await mac.$('.tkd')), await focus()); await mac.keyboard.press('Escape')
-  })
+  await step('언젠가', async () => { await go('모든 일'); await mac.click('.pl-two [data-tab=someday]'); await openRow('언젠가 할 일'); await more(); await mac.click(N); ok('언젠가 할 일에서도 시작한다', !!(await began('언젠가 할 일')), await focus()) })
 
   // ② 상세 창 · 시간표 · 폴더
   await step('상세 창', async () => {
@@ -99,8 +93,8 @@ try {
 
   // ④ 폰
   await step('폰', async () => {
-    const ph = await open({ width: 390, height: 844 }, true, ''); await ph.waitForSelector('.ncell.t-day', { timeout: 15000 }); await ph.tap('.ncell.t-day'); await ph.waitForSelector('.pt-now'); await wait(400); const n = [await ph.locator(F).count()]; await shot(ph, '10_폰-오늘')
-    await ph.locator('.pl-row .b, .pt-row .b', { hasText: '우유 사기' }).first().tap(); await ph.waitForSelector('.tkd.ph'); await wait(400); n.push(await ph.locator(F).count(), await ph.locator('.tkd-1r').count()); await shot(ph, '11_폰-상세')
+    const ph = await open({ width: 390, height: 844 }, true, ''); await ph.waitForSelector('.pl-today .pl-row, .pl-today .pt-row', { timeout: 15000 }); await wait(400); const n = [await ph.locator(F).count()]; await shot(ph, '10_폰-오늘')
+    await ph.locator('.pl-row .b, .pt-row .b', { hasText: '우유 사기' }).first().tap(); await ph.tap('.th.ph .th-v button:has-text("문서")'); await ph.waitForSelector('.tkd.ph'); await wait(400); n.push(await ph.locator(F).count(), await ph.locator('.tkd-1r').count()); await shot(ph, '11_폰-상세')
     await ph.goto(`${base}/#bot=${bot.id}`); await ph.waitForSelector('.app.phone'); await wait(400); const tab = ph.locator('button', { hasText: /^할 일/ }).first(); if (await tab.count()) { await tab.tap(); await wait(400) } n.push(await ph.locator(F).count()); await shot(ph, '12_폰-폴더')
     const t = (await raw(`/bots/${bot.id}/doctodo`)).j[0].items.find((x) => !x.done), s = (await act({ act: 'start', botId: bot.id, rel: DOC, line: t?.line, title: t?.title, tier: 'phone' })).status; ok('폰에는 시작 단추가 없고 호스트도 막는다', n.join() === '0,0,0,0' && s === 400, { n, s })
   })

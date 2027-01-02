@@ -35,21 +35,22 @@ try {
   // ── ① 맥 레일 ──
   const pg = await br.newPage({ viewport: { width: 1400, height: 900 }, deviceScaleFactor: 1 })
   await pg.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
-  await pg.goto(base + `/#bot=${bot.id}&s=${a.id}`); await pg.waitForSelector('.composer .cin', { timeout: 15000 }); await wait(400)
+  // OT · 2027-01-02 — 초록 띠는 «오늘» 의 «확인할 것» 묶음이 됐다. [✓] 는 묶음 머리의 [모두 읽음], [보기] 는 줄 누르기
+  await pg.goto(base + '/#today'); await pg.waitForSelector('.pl-today', { timeout: 15000 }); await wait(400)
   await api(`/sessions/${b.id}/send`, { text: '되읊어: 다 했어요' })
-  const row = `.side.left .dband .cx-it[data-sid="${b.id}"]`
+  const row = `.pl-today [data-g="w-check"] .wr[data-sid="${b.id}"]`
   const seen = await until(() => pg.$(row))
-  const look = seen ? await pg.evaluate((q) => { const r = document.querySelector(q); const box = r.closest('.dband'); return { text: r.textContent, head: box.querySelector('.cx-gl')?.textContent, border: getComputedStyle(box).borderTopColor, dot: getComputedStyle(r.querySelector('.cx-d')).backgroundColor, under: !!box.previousElementSibling?.classList.contains('wband') || !!box.previousElementSibling } }, row) : null
-  out.band = { seen: !!seen, look, ok: !!seen && /확인 기다림/.test(look.head) && /끝난 일/.test(look.text) && /79, 191, 135/.test(look.dot) }
-  // [✓] — 열지 않고 읽음
-  if (seen) await pg.click(`${row} .cx-read`)
+  const look = seen ? await pg.evaluate((q) => { const r = document.querySelector(q); return { text: r.textContent, head: r.closest('.wg').querySelector('.wg-h')?.textContent, state: r.dataset.state } }, row) : null
+  out.band = { seen: !!seen, look, ok: !!seen && /확인할 것/.test(look.head) && /1$/.test(look.head) && /끝난 일/.test(look.text) && look.state === 'done' }
+  // [모두 읽음] — 열지 않고 읽음
+  if (seen) await pg.click('.pl-today [data-read-all]')
   const gone = await until(async () => !(await pg.$(row)))
   const rd = await until(async () => { const x = await sessOf(b.id); return x?.readAt && x.readAt >= x.lastReplyAt ? x : null })
   out.read = { gone: !!gone, readAt: rd?.readAt ?? null, ok: !!gone && !!rd }
-  // 새 답이 오면 다시 선다 → [보기] 는 그 세션으로
+  // 새 답이 오면 다시 선다 → 누르면 그 대화로
   await api(`/sessions/${b.id}/send`, { text: '되읊어: 하나 더' })
   const back = await until(() => pg.$(row))
-  if (back) await pg.click(`${row} .cx-see`)
+  if (back) await pg.click(row)
   const went = await until(() => pg.evaluate((sid) => location.hash.includes(`s=${sid}`), b.id))
   out.again = { back: !!back, went: !!went, ok: !!back && !!went }
 
@@ -104,27 +105,25 @@ try {
   const ph = await br.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 })
   await ph.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
   await ph.goto(base + '/'); await wait(1500)
-  const prow = await until(() => ph.evaluate((sid) => { const r = document.querySelector(`.mhome .dband .cx-it[data-sid="${sid}"]`); return r ? { h: Math.round(r.getBoundingClientRect().height), see: !!r.querySelector('.cx-see') } : null }, b.id))
-  out.phone = { prow, ok: !!prow && prow.h >= 40 && prow.see }
+  const prow = await until(() => ph.evaluate((sid) => { const r = document.querySelector(`[data-g="w-check"] .wr[data-sid="${sid}"]`), all = document.querySelector('[data-read-all]'); return r && all ? { h: Math.round(r.getBoundingClientRect().height), all: Math.round(all.getBoundingClientRect().height) } : null }, b.id))
+  out.phone = { prow, ok: !!prow && prow.h >= 44 && prow.all >= 44 }
   await ph.close()
 
-  // ── ④ 세 줄 나눠 쓰기 (11/29 Dave 카드) ── 안 읽은 끝난 일 둘 + 답 대기를 하나씩 늘린다: 대기 1 → 초록 2줄 · 대기 2 → 초록 1줄 + «외 1» · 대기 3 → 초록 띠 없음
+  // ── ④ 답을 기다리는 일이 늘 확인할 것보다 위 ── (11/29 카드의 «세 줄 나눠 쓰기» 는 묶음이 목록에 다 서면서 없어졌다)
   const c2 = await api(`/bots/${bot.id}/sessions`, { name: '둘째 끝난 일' })
   await api(`/sessions/${c2.id}/send`, { text: '되읊어: 끝' })
   await until(async () => { const x = await sessOf(c2.id); return x && x.state !== 'running' && x.lastReplyAt > (x.readAt ?? 0) })
   const pb = await br.newPage({ viewport: { width: 1400, height: 900 }, deviceScaleFactor: 1 })
   await pb.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
-  await pb.goto(base + `/#bot=${bot.id}&s=${a.id}`); await pb.waitForSelector('.composer .cin', { timeout: 15000 })
-  const bands = () => pb.evaluate(() => ({ w: document.querySelectorAll('.side.left .wband .cx-it').length, d: document.querySelectorAll('.side.left .dband .cx-it').length, more: document.querySelector('.side.left .dband .cx-more')?.textContent ?? '' }))
-  await until(async () => (await bands()).d === 2)
+  await pb.goto(base + '/#today'); await pb.waitForSelector('.pl-today', { timeout: 15000 })
+  const bands = () => pb.evaluate(() => { const g = (k) => document.querySelector(`.pl-today [data-g="w-${k}"]`), w = g('wait'), d = g('check'); return { w: w?.querySelectorAll('.wr').length ?? 0, d: d?.querySelectorAll('.wr').length ?? 0, up: !w || !d || w.getBoundingClientRect().bottom <= d.getBoundingClientRect().top + 1 } })
   const steps = []
   for (let k = 1; k <= 3; k++) {
     const w = await api(`/bots/${bot.id}/sessions`, { name: `질문 ${k}` }); await api(`/sessions/${w.id}/send`, { text: '질문해: 어느 쪽?' })
-    const want = [{ w: 1, d: 2, more: '' }, { w: 2, d: 1, more: '외 1' }, { w: 3, d: 0, more: '' }][k - 1]
-    const got = await until(async () => { const b = await bands(); return b.w === want.w && b.d === want.d && b.more.startsWith(want.more) ? b : null }, 60)
-    steps.push({ k, want, got: got ?? await bands() })
+    const got = await until(async () => { const v = await bands(); return v.w === k && v.d === 2 && v.up ? v : null }, 60)
+    steps.push({ k, ok: !!got, got: got ?? await bands() })
   }
-  out.split = { steps, ok: steps.every((x) => x.got && x.got.w === x.want.w && x.got.d === x.want.d) }
+  out.split = { steps, ok: steps.every((x) => x.ok) }
   await pb.close()
 
   ok = out.band.ok && out.read.ok && out.again.ok && out.chip.ok && out.drag.ok && out.clip.ok && out.phone.ok && out.split.ok

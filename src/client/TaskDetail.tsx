@@ -287,7 +287,7 @@ export function TaskWindow({ x, t, by, onKey, close, from = '할 일', nav, inli
     {chip('due', 'flag', t.due ? `마감 ${dueWord(t.due, today)}` : '마감', !!t.due, t.due ? `${dueText(t.due)} 마감` : '마감', late ? 'late' : '')}
   </>
   const place = t.rel ? <button className="tkd-c" data-godoc onClick={() => x.openDoc(t)} title={t.rel}><Icon n="doc" size={12} /><span className="el">{docName(t.rel)}</span></button> : <>
-    {chip('folder', inbox ? 'inbox' : 'folder', inbox ? '프로젝트 없음' : t.folder, true, '폴더 옮기기')}{chip('sec', 'sort', sec || '섹션', !!sec, '섹션')}</>
+    {chip('folder', inbox ? 'inbox' : 'folder', inbox ? '프로젝트 없음' : t.folder, true, '프로젝트 옮기기')}{chip('sec', 'sort', sec || '섹션', !!sec, '섹션')}</>
   const star = () => void prop({ flag: !v!.flag }, { flag: v!.flag }, v!.flag ? '중요 표시를 뺐어요' : '중요 표시를 했어요')
   const flag = <button className={`ib tkd-i ${v?.flag ? 'imp' : ''}`} aria-pressed={!!v?.flag} title={v?.flag ? '중요 표시 빼기' : '중요 표시'} aria-label="중요" disabled={!v} onClick={star}><Icon n="imp" size={15} /></button>
   const more = <button className="ib tkd-i" title="더 보기" aria-label="더 보기" aria-expanded={pop?.k === 'more'} onClick={open('more', true)}><Icon n="more" size={phone ? 18 : 14} /></button>
