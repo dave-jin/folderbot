@@ -287,7 +287,7 @@ export function TaskWindow({ x, t, by, onKey, close, from = '할 일', nav, inli
     {chip('due', 'flag', t.due ? `마감 ${dueWord(t.due, today)}` : '마감', !!t.due, t.due ? `${dueText(t.due)} 마감` : '마감', late ? 'late' : '')}
   </>
   const place = t.rel ? <button className="tkd-c" data-godoc onClick={() => x.openDoc(t)} title={t.rel}><Icon n="doc" size={12} /><span className="el">{docName(t.rel)}</span></button> : <>
-    {chip('folder', inbox ? 'inbox' : 'folder', inbox ? '인박스' : t.folder, true, '폴더 옮기기')}{chip('sec', 'sort', sec || '섹션', !!sec, '섹션')}</>
+    {chip('folder', inbox ? 'inbox' : 'folder', inbox ? '프로젝트 없음' : t.folder, true, '폴더 옮기기')}{chip('sec', 'sort', sec || '섹션', !!sec, '섹션')}</>
   const star = () => void prop({ flag: !v!.flag }, { flag: v!.flag }, v!.flag ? '중요 표시를 뺐어요' : '중요 표시를 했어요')
   const flag = <button className={`ib tkd-i ${v?.flag ? 'imp' : ''}`} aria-pressed={!!v?.flag} title={v?.flag ? '중요 표시 빼기' : '중요 표시'} aria-label="중요" disabled={!v} onClick={star}><Icon n="imp" size={15} /></button>
   const more = <button className="ib tkd-i" title="더 보기" aria-label="더 보기" aria-expanded={pop?.k === 'more'} onClick={open('more', true)}><Icon n="more" size={phone ? 18 : 14} /></button>
@@ -346,7 +346,7 @@ export function TaskWindow({ x, t, by, onKey, close, from = '할 일', nav, inli
     {cell('day', '할 날', t.sched ? (t.sched < today ? dueText(t.sched) : whenText(t.sched, undefined, today)) : t.someday ? '언젠가' : '', t.sched && t.sched < today ? 'hot' : '')}
     {cell('due', '마감', t.due ? dueWord(t.due, today) : '', late ? 'hot' : '')}
     {cell('len', '걸리는 시간', v && v.min !== null ? minText(v.min) : '')}</>}
-    {t.rel ? <button className="pt-ce" data-godoc onClick={() => x.openDoc(t)}><small>적힌 문서</small><span className="el">{docName(t.rel)}</span></button> : cell('folder', '폴더', inbox ? '인박스' : t.folder)}
+    {t.rel ? <button className="pt-ce" data-godoc onClick={() => x.openDoc(t)}><small>적힌 문서</small><span className="el">{docName(t.rel)}</span></button> : cell('folder', '폴더', inbox ? '프로젝트 없음' : t.folder)}
     {done ? <div className="pt-ce"><small>끝낸 날</small><span className="el">{t.doneAt ? dueText(t.doneAt) : '모름'}</span></div> : null}</div>
   const timed = !!t.sched && t.at !== undefined, extra = ([['time', timed, !done], ['rep', !!t.rep, !done && !t.rel], ['sec', !!sec, !t.rel], ['tag', tags.length > 0, true]] as const).filter(([, , can]) => can), rest = extra.filter(([, set]) => !set)
   const chipOf: Record<string, ReactNode> = { time: chip('time', 'clock', timed ? hm(t.at!) : '시각', timed, '시각'), rep: chip('rep', 'loop', t.rep ? ruleText(t.rep, true) : '반복', !!t.rep, '반복'), sec: chip('sec', 'sort', sec || '섹션', !!sec, '섹션'), tag: tagChip }

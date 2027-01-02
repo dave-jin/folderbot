@@ -53,5 +53,5 @@ export function quickDays(day: string): (readonly [string, string])[] {
 }
 /** 하나씩 정할 때 앞에 적는 까닭 — 왜 이 일이 여기 있나 */
 export function tidyWhy(t: TaskRow, day: string, text: (d: string) => string): string {
-  return isLate(t, day) ? (t.sched && t.sched < day ? `${text(t.sched)}에 하기로 했던 일이에요` : `${text(t.due!)}이 마감이었어요`) : '인박스에 적어 둔 일이에요'
+  return isLate(t, day) ? (t.sched && t.sched < day ? `${text(t.sched)}에 하기로 했던 일이에요` : `${text(t.due!)}이 마감이었어요`) : '프로젝트 없이 적어 둔 일이에요'
 }

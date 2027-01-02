@@ -123,6 +123,8 @@ function reducer(s: StateShape, a: Action): StateShape {
         case 'moved': {
           const was = (s.sessionsByBot[f.from] ?? []).find((x) => x.id === f.sid) ?? (s.sessionsByBot[f.to] ?? []).find((x) => x.id === f.sid); if (!was) return s
           const now: SessionInfo = { ...was, botId: f.to, loose: f.loose, moving: undefined, guess: undefined }, off = (id: string) => (s.sessionsByBot[id] ?? []).filter((x) => x.id !== f.sid)
+          // 이 기기에만 남아 있던 쓰다 만 글도 새 자리로 — 열쇠에 폴더가 들어 있어 그대로 두면 안 보인다
+          try { const a = `fb:draft:${f.from}:${f.sid}`, v = localStorage.getItem(a); if (v !== null && f.from !== f.to) { localStorage.setItem(`fb:draft:${f.to}:${f.sid}`, v); localStorage.removeItem(a) } } catch { /* */ }
           return { ...s, sessionsByBot: { ...s.sessionsByBot, [f.from]: off(f.from), [f.to]: [now, ...off(f.to)] } }
         }
         case 'chat': {

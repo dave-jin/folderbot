@@ -80,7 +80,7 @@ export function FocusGo({ start, cls = 'btn sm', text }: { start: () => void; cl
 
 function useName(): (id: string) => string {
   const { s } = useStore()
-  return (id) => { const b = s.bots.find((x) => x.id === id); return b ? (b.orchestrator ? '오케스트레이터' : b.displayName || b.name) : id === INBOX_ID ? '인박스' : id === 'orch' ? '오케스트레이터' : '' }
+  return (id) => { const b = s.bots.find((x) => x.id === id); return b ? (b.orchestrator ? '오케스트레이터' : b.displayName || b.name) : id === INBOX_ID ? '프로젝트 없음' : id === 'orch' ? '오케스트레이터' : '' }
 }
 
 // ───────── 문지기 ─────────
@@ -168,7 +168,7 @@ function AskCard({ m, say, note }: { m: FocusMode; say: Say; note: (text: string
       <input autoFocus key={how} className="sin" value={v} onChange={(e) => setV(e.target.value)} placeholder={how === 'memo' ? '떠오른 것 한 줄' : '왜 지금 가야 하나요?'} aria-label={how === 'memo' ? '떠오른 것 한 줄' : '왜 지금 가야 하나요?'} />
       <button className="btn" disabled={!why || busy}>{how === 'memo' ? '적고 돌아가기' : how === 'visit' ? '들르기' : '바꾸기'}</button></form>
       : <div className="o">
-        <button onClick={() => choose('memo')}><Icon n="doc" size={16} />생각만 적어 두기<small className="el">인박스에 넣고 돌아가요</small></button>
+        <button onClick={() => choose('memo')}><Icon n="doc" size={16} />생각만 적어 두기<small className="el">할 일에 담고 돌아가요</small></button>
         <button onClick={() => choose('visit')}><Icon n="clock" size={16} />{a.late ? `${cfg.visit}분 더 있기` : `${cfg.visit}분만 들르기`}<small className="el">{name(a.to)}</small></button>
         <button disabled={busy} onClick={() => choose('switch')}><Icon n="loop" size={16} />하던 일 바꾸기<small className="el">지금까지 {spentOf(f, now)}분은 기록해요</small></button>
       </div>}
@@ -212,7 +212,7 @@ function StartWin({ seed, onClose, say, go }: { seed: StartSeed; onClose: () => 
     <form onSubmit={(e) => { e.preventDefault(); void start() }}>
       <label className="fl">무엇에 집중할까요?<input ref={ref} autoFocus className="sin big" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="할 일에 없는 것도 적어도 돼요" autoComplete="off" /></label>
       {memo ? <p className="mm">지난번에는 «{memo}» 까지 했어요</p> : null}
-      <label className="fl">폴더<select className="ssel" value={bot} onChange={(e) => setBot(e.target.value)}><option value={INBOX_ID}>인박스</option>{bots.map((b) => <option key={b.id} value={b.id}>{name(b.id)}</option>)}</select></label>
+      <label className="fl">폴더<select className="ssel" value={bot} onChange={(e) => setBot(e.target.value)}><option value={INBOX_ID}>프로젝트 없음</option>{bots.map((b) => <option key={b.id} value={b.id}>{name(b.id)}</option>)}</select></label>
       <div className="fl">시간<div className="rw"><LenPick v={cfg.len} set={(len) => put({ len })} /></div></div>
       <div className="fl">소리<div className="rw"><TickPick cfg={cfg} put={put} /></div></div>
       <button type="submit" hidden />

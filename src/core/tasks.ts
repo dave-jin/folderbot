@@ -76,12 +76,12 @@ const foldersOf = (l: TaskRow[], order: string[], pre: string): PlanGroup[] => {
 /** SD · «언젠가» 탭 — 미룬 일만, 인박스 먼저 그다음 폴더마다. 접고 편 것은 할 일 쪽과 따로 기억한다(`s:`) */
 export function somedayGroups(todos: TaskRow[], day: string, order: string[]): PlanGroup[] {
   const l = todos.filter((t) => bucketOf(t, day) === 'someday'), inbox = l.filter((t) => t.botId === INBOX_ID)
-  return [...(inbox.length ? [{ key: 's:inbox', kind: 'inbox' as const, title: '인박스', rows: inbox }] : []), ...foldersOf(l, order, 's:')]
+  return [...(inbox.length ? [{ key: 's:inbox', kind: 'inbox' as const, title: '프로젝트 없음', rows: inbox }] : []), ...foldersOf(l, order, 's:')]
 }
 export function planGroups(todos: TaskRow[], day: string, order: string[], find = false): PlanGroup[] {
   const at = (k: ReturnType<typeof bucketOf>) => todos.filter((t) => bucketOf(t, day) === k), today = at('today'), any = at('any')
   const out: PlanGroup[] = [
-    { key: 'inbox', kind: 'inbox', title: '인박스', rows: any.filter((t) => t.botId === INBOX_ID) },
+    { key: 'inbox', kind: 'inbox', title: '프로젝트 없음', rows: any.filter((t) => t.botId === INBOX_ID) },
     ...(find ? [{ key: 'today', kind: 'today' as const, title: '오늘', rows: today.filter((t) => !isLate(t, day)).sort(byWhen) }] : []),
     { key: 'late', kind: 'late', title: '밀린 일', rows: today.filter((t) => isLate(t, day)).sort(byWhen) },
     { key: 'dated', kind: 'dated', title: '날짜를 정한 일', rows: at('soon').sort(byWhen) },

@@ -124,7 +124,7 @@ export function TodayPhone({ a, x, say, go, left, fin, row, groups, after, busy,
 /** 쌓인 일이 몇 건인지와 «하나씩 정리» */
 export function TidyBox({ x, onTidy }: { x: Ctx; onTidy: () => void }) {
   const l = tidyList(x.d.todos, x.d.day), late = l.filter((t) => isLate(t, x.d.day)).length, inbox = l.length - late; if (!l.length) return null
-  return <div className="pt-sort"><span className="b"><b>정리할 일 {l.length}건</b><span>{[inbox ? `인박스 ${inbox}건` : '', late ? `밀린 일 ${late}건` : ''].filter(Boolean).join(', ')}</span></span><button className="btn primary" data-tidy onClick={onTidy}>하나씩 정리</button></div>
+  return <div className="pt-sort"><span className="b"><b>정리할 일 {l.length}건</b><span>{[inbox ? `프로젝트 없음 ${inbox}건` : '', late ? `밀린 일 ${late}건` : ''].filter(Boolean).join(', ')}</span></span><button className="btn primary" data-tidy onClick={onTidy}>하나씩 정리</button></div>
 }
 /** 묶음 머리 — 폴더는 접힌 채로도 이름 · 개수 · 가장 가까운 날이 보인다 */
 export function PhoneHead({ g, on, fixed, x, toggle, go, onSec }: { g: PlanGroup; on: boolean; fixed: boolean; x: Ctx; toggle: () => void; go: () => void; onSec?: () => void }) {

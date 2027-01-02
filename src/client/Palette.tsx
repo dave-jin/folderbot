@@ -30,12 +30,14 @@ export interface PaletteProps {
   go: (botId: string, sessionId?: string) => void
   openDoc: (rel: string, pin?: boolean) => void
   setModal: (m: 'picker' | 'notify' | 'settings' | 'keys' | 'routines') => void
-  newSession: () => Promise<void>
   toggle: (what: 'sb' | 'rp' | 'doc') => void
   onPresent: () => void
   onToday: () => void
   /** TS · «할 일» 화면 */
   onTodo: () => void
+  /** OT · 새로 적기 · 관리자 */
+  onCap: () => void
+  onAdmin: () => void
 }
 
 export function Palette(p: PaletteProps) {
@@ -56,23 +58,24 @@ export function Palette(p: PaletteProps) {
     const out: PalAct[] = []
     // ① 명령 — 늘 같은 자리에서 시작하도록 맨 앞
     const cmd = (id: string, icon: PalAct['icon'], label: string, hint: string, run: () => void) => out.push({ id, icon, label, hint, run })
-    cmd('c-picker', 'folder', '폴더 고르기 · 시작', '⌘⇧N', () => p.setModal('picker'))
-    cmd('c-new', 'plus', '새 세션', '⌘N', () => void p.newSession())
+    cmd('c-picker', 'folder', '프로젝트 시작', '⌘⇧N', () => p.setModal('picker'))
+    cmd('c-new', 'plus', '새로 적기', '⌘N', () => p.onCap())
     cmd('c-notify', 'bell', '알림 센터', '⌘⇧U', () => p.setModal('notify'))
     cmd('c-routines', 'eye', '루틴 관리', '', () => p.setModal('routines'))   // RB-6
-    if (!p.bot.orchestrator) cmd('c-overview', 'doc', '이 폴더 개요 한 장', '', () => p.openDoc(OVERVIEW_REL, true))   // 2026-11-15 · 폴더 개요
-    cmd('c-today', 'plan', '플래너 — 오늘', '', () => p.onToday())   // DY
-    cmd('c-todo', 'plan', '플래너 — 계획', '모든 할 일', () => p.onTodo())   // TS
+    if (!p.bot.orchestrator) cmd('c-overview', 'doc', '이 프로젝트 개요 한 장', '', () => p.openDoc(OVERVIEW_REL, true))   // 2026-11-15 · 폴더 개요
+    cmd('c-today', 'plan', '오늘', '', () => p.onToday())   // DY
+    cmd('c-todo', 'plan', '모든 일', '', () => p.onTodo())   // TS
+    cmd('c-admin', 'eye', '관리자', '', () => p.onAdmin())   // OT
     cmd('c-present', 'eye', present ? '보여 주기 끝내기' : '보여 주기', '⌘⇧P', () => p.onPresent())   // 2026-11-15 · 보여 주기 보기
     cmd('c-set', 'gear', '설정', '⌘,', () => p.setModal('settings'))
     cmd('c-keys', 'search', '단축키 보기', '⌘/', () => p.setModal('keys'))
-    cmd('c-sb', 'eye', '폴더 목록 접기 · 펴기', '⌘B', () => p.toggle('sb'))
+    cmd('c-sb', 'eye', '왼쪽 메뉴 접기 · 펴기', '⌘B', () => p.toggle('sb'))
     cmd('c-doc', 'doc', '문서 열 접기 · 펴기', '⌘⇧D', () => p.toggle('doc'))
-    cmd('c-rp', 'eye', '오른쪽 패널 접기 · 펴기', '⌘⇧B', () => p.toggle('rp'))
+    cmd('c-rp', 'eye', '목록 접기 · 펴기', '⌘⇧B', () => p.toggle('rp'))
     // ② 폴더(봇) — 지금 보고 있는 것은 뺀다(갈 데가 아니다)
     for (const b of p.bots) if (b.id !== p.bot.id) out.push({ id: `b-${b.id}`, icon: 'folder', label: b.name, sub: b.rel || '볼트 전체', run: () => p.go(b.id) })
     // ③ 이 폴더의 세션
-    for (const x of p.sessions) out.push({ id: `s-${x.id}`, icon: 'sub', label: x.name, sub: `${p.bot.name} · 세션`, run: () => p.go(p.bot.id, x.id) })
+    for (const x of p.sessions) out.push({ id: `s-${x.id}`, icon: 'sub', label: x.name, sub: `${p.bot.name} · 대화`, run: () => p.go(p.bot.id, x.id) })
     // ④ 이 폴더의 문서
     for (const rel of files ?? []) out.push({ id: `f-${rel}`, icon: 'doc', label: rel.split('/').pop() ?? rel, sub: rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : p.bot.name, run: () => p.openDoc(rel, true) })
     return out
@@ -107,7 +110,7 @@ export function Palette(p: PaletteProps) {
   const pick = (a?: PalAct) => { if (!a) return; p.onClose(); a.run() }
   return <><div className="backdrop" onClick={p.onClose} /><div className="modal pal">
     <div className="pq"><Icon n="search" size={14} color="var(--t3)" />
-      <input autoFocus placeholder="어디로 갈까요 — 폴더 · 문서 · 세션 · 명령 · 세션에 쓴 글" value={q} onChange={(e) => setQ(e.target.value)}
+      <input autoFocus placeholder="어디로 갈까요 — 프로젝트 · 문서 · 대화 · 명령 · 대화에 쓴 글" value={q} onChange={(e) => setQ(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Escape') { e.preventDefault(); p.onClose(); return }
           if (e.key === 'ArrowDown') { e.preventDefault(); setI((n) => Math.min(rows.length - 1, n + 1)); return }

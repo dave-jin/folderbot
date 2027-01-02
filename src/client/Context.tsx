@@ -297,7 +297,8 @@ function GoalTile({ g, onOpen }: { g: GoalCard; onOpen: () => void }) {
   </button>
 }
 
-export function ContextPage({ onClose, go, goTodo, openRoutines, at, phone, openDoc }: {
+export function ContextPage({ onClose, go, goTodo, openRoutines, at, phone, openDoc, tab0 }: {
+  /** OT · 프로젝트의 «이어진 폴더» 에서 열면 연결부터 */ tab0?: 'link'
   onClose(): void; go: Go; goTodo: (botId: string) => void; openRoutines(): void; at?: { bot: string; task?: string }; phone: boolean
   /** 이야기의 파일 근거 — 그 봇의 문서 창으로 연다 */
   openDoc?: (botId: string, rel: string) => void
@@ -310,7 +311,7 @@ export function ContextPage({ onClose, go, goTodo, openRoutines, at, phone, open
   const [goal, setGoal] = useState<{ bot: string; task?: string } | null>(at ?? null)
   const [note, setNote] = useState('')
   /** LM · «목표 | 연결» — 연결 지도는 상황판의 두 번째 보기(11/3 Dave) · 마지막에 고른 쪽을 기억한다 */
-  const [tab, setTab] = useState<'goal' | 'link'>(() => { try { return localStorage.getItem('fb.cx.tab') === 'link' ? 'link' : 'goal' } catch { return 'goal' } })
+  const [tab, setTab] = useState<'goal' | 'link'>(() => { if (tab0) return tab0; try { return localStorage.getItem('fb.cx.tab') === 'link' ? 'link' : 'goal' } catch { return 'goal' } })
   useEffect(() => { try { localStorage.setItem('fb.cx.tab', tab) } catch { /* */ } }, [tab])
   const load = (p: Period) => {
     if (p === 'away') return   // «내가 비운 사이» 는 연 순간 한 번만 — seen 뒤에 다시 읽으면 빈 판이다
