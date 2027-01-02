@@ -18,3 +18,20 @@ export const phoneTab = async (ph, botId, tab) => {
   }
   throw new Error(`폰에서 프로젝트 «${NAME[tab]}» 탭까지 못 갔다 — ${await at()}`)
 }
+/** 폰의 프로젝트 목록까지 — 어디서 불러도 ‹ 로 물러나 아래 탭 «프로젝트» 를 누른다 */
+export const phoneList = async (ph) => {
+  const at = () => ph.evaluate(() => {
+    const on = (s) => [...document.querySelectorAll(s)].some((x) => { const r = x.getBoundingClientRect(); return r.width && r.left >= 0 && r.right <= innerWidth + 1 && x.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) })
+    return on('.mhome .mfbar') ? 'in' : on('.tabbar [data-tab="proj"]') ? 'tabs' : on('[data-th-back], .hb-menu') ? 'back' : on('.docwrap .hdr .rb') ? 'doc' : on('.rpwrap .rb') ? 'panel' : ''
+  })
+  for (let i = 0; i < 12; i++) {
+    const w = await at()
+    if (w === 'in') return
+    if (w === 'tabs') await ph.locator('.tabbar [data-tab="proj"]').tap()
+    else if (w === 'back') await ph.locator('[data-th-back]:visible, .hb-menu:visible').last().tap()
+    else if (w === 'doc') await ph.locator('.docwrap .hdr .rb').first().tap()
+    else if (w === 'panel') await ph.locator('.rpwrap .rb').first().tap()
+    await wait(500)
+  }
+  throw new Error(`폰에서 프로젝트 목록까지 못 갔다 — ${await at()}`)
+}

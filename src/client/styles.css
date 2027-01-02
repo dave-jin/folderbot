@@ -3271,6 +3271,8 @@ body:has(.shw) .app.app .toast.toast { top:calc(var(--sat) + 12px); bottom:auto;
 .th-m .el { flex:1 } .th-m hr { width:auto; margin:4px 8px; border:0; border-top:1px solid var(--line) }
 .app.desktop .thw { -webkit-app-region:drag } .app.desktop .thw :is(button, label, .seg, .menu) { -webkit-app-region:no-drag }
 .th.ph { flex:none; display:block; height:auto; padding:var(--sat) 0 0 } .app.phone .col.chat:has(> .th.ph) .pinq { top:calc(var(--sat) + 104px + 8px) } .app.phone .col.chat:has(> .th.ph) .retorch { top:calc(var(--sat) + 104px + 6px) } .app.phone .col.chat.has-topchip:has(> .th.ph) .pinq { top:calc(var(--sat) + 104px + 50px) }   /* 폰 머리는 두 줄(56 + 48) — 고정 질문은 그 밑에 선다 */ .col.chat:has(> .th:not(.ph)) { --hh:var(--thh) } .col.chat > .th:not(.ph) { position:relative; z-index:4; background:var(--bg); flex:none; height:var(--thh); border-bottom:1px solid var(--line) } .th-1 { display:flex; align-items:center; gap:8px; min-height:56px; padding:6px 12px } .th-1 .th-t { flex:1; font-size:17px } .th-2 { display:flex; align-items:center; gap:8px; min-height:48px; padding:0 16px 3px; border-bottom:1px solid var(--line) }
+/* 🔴 키보드가 오르면 머리를 접는다 — 옛 `.chat-hdr` 의 규칙(H-5)이 새 머리에도 있어야 한다. 두 줄 104px 를 두면 작은 폰에서 읽을 자리가 서너 줄만 남는다. 문서 칸의 머리는 그대로 둔다 */
+.app.phone.kb .col.chat > .th.ph { display:none } .app.phone.kb .col.chat:has(> .th.ph) .pinq { top:8px }
 .th.ph .th-c { width:32px; height:44px; margin-left:-6px } .app.phone .th.ph :is(.th-p, .th-d) { min-height:44px; font-size:14px } .app.phone .th.ph .th-s { flex:none; padding:0 2px; border:0 } .app.phone .th.ph .th-s button { min-height:44px; padding:0 12px; font-size:14px }
 .col.chat.bare { --hh:0px }
 /* 문서 칸 — 할 일의 내용 */

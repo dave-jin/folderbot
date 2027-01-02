@@ -1764,13 +1764,13 @@ function Home({ onStart, onFind, rows, go, setModal, onAsk, say, railSort, setRa
       </div>
       {q !== null ? <div className="mfind">
         {q.trim() ? <>
-          <div className="secl">{hits.length ? `폴더 ${hits.length}` : '맞는 폴더 없음'}</div>
+          <div className="secl">{hits.length ? `프로젝트 ${hits.length}` : '맞는 프로젝트 없음'}</div>
           {!hits.length ? orchLine(true) : null}
           {hits.map((b) => { const sum = sumOf(b.id); return <button key={b.id} className="mrow" data-bot={b.id} onPointerDown={() => prefetch(b.id)} onClick={() => { closeFind(); go(b.id) }}><span className="av"><FolderBot color={b.color} size={46} mood={sum?.mood} unread={sum?.unread} recent={sum?.recent} mono /></span><span className="t"><span className="l1"><b className="dn"><Hit q={q} name={b.displayName || b.name} /></b></span><span className="l2">{b.rel}</span></span></button> })}
           {cands.length ? <><div className="secl">아직 시작 안 한 폴더</div>{cands.map((c) => <button key={c.rel} className="mrow cand" data-rel={c.rel} onClick={() => { closeFind(); onStart(c.rel) }}><span className="av"><Icon n="folder" size={28} /></span><span className="t"><span className="l1"><b className="dn"><Hit q={q} name={c.name} /></b><span className="go">시작</span></span><span className="l2">{c.rel}</span></span></button>)}</> : null}
           {hits.length ? orchLine(false) : null}
           {findLine}
-        </> : <div className="mfhint">폴더 이름이나 경로를 쳐 보세요 — ⏎ 는 맨 위 폴더로, 맞는 것이 없으면 관리자에게 보내요</div>}
+        </> : <div className="mfhint">프로젝트 이름이나 경로를 쳐 보세요 — ⏎ 는 맨 위 프로젝트로, 맞는 것이 없으면 관리자에게 보내요</div>}
       </div> : <>
       {rows.map(([sec, l]) => { const list = l.filter((x) => !x.b.orchestrator); /* LS · 보던 폴더도 제자리에 남는다 */ return <div key={sec}>
         {list.length ? <div className="secl">{sec === '관제' ? '볼트' : sec}</div> : null}

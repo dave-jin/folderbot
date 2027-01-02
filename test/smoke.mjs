@@ -6,6 +6,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync
 import { tmpdir } from 'node:os'
 import { createHmac } from 'node:crypto'
 import { join, relative } from 'node:path'
+import { phoneList, phoneTab } from './fixtures/phone.mjs'
 
 // 브라우저 — 컨테이너(/opt/pw-browsers)면 그것, 맥이면 Playwright 캐시(~/Library/Caches/ms-playwright · `node node_modules/playwright-core/cli.js install chromium-headless-shell`). PW_CHROMIUM 으로 덮는다
 const PW_CHROMIUM = process.env.PW_CHROMIUM || (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined)
@@ -65,28 +66,37 @@ const mcpFetch = (u, init = {}) => fetch(u, { ...init, headers: { ...(init.heade
 const MAC = process.platform === 'darwin'
 const K = { end: MAC ? 'Meta+ArrowRight' : 'End', docEnd: MAC ? 'Meta+ArrowDown' : 'Control+End', selEnd: MAC ? 'Shift+Meta+ArrowRight' : 'Shift+End', selHome: MAC ? 'Shift+Meta+ArrowLeft' : 'Shift+Home' }
 /** PO · 세션 정리 창 — 플래너 «세션» 보기의 [세션 정리](맥·폰 같음) */
-const openClean = async (pg) => {
-  if (await pg.$('.mhome .t-sess')) await pg.click('.mhome .t-sess'); else { await pg.click('.side.left .td-nav'); await pg.click('.pl-v button:has-text("대화")') }
-  await pg.waitForSelector('[data-clean]', { timeout: 6000 }).catch(() => {}); await pg.click('[data-clean]', { timeout: 3000 }).catch(() => {}); await pg.waitForSelector('.modal.clean.manage', { timeout: 3000 }).catch(() => {})
-}
+const openClean = async (pg) => { await adm(pg, 'clean'); await pg.waitForSelector('.modal.clean.manage', { timeout: 3000 }).catch(() => {}) }
+/**
+ * 새 메뉴(OT · 2027-01-02) — 상황판 · 루틴 · 알림 · 설정 · 대화 정리는 «관리자» 안에 산다. 관리자로 가면 보던 자리를 떠나므로,
+ * 돌아올 검사는 `adm` 이 준 옛 주소를 `backTo` 에 준다. 프로젝트의 할 일 · 파일 · 정보는 오른쪽 칸(폰은 프로젝트 화면)의 탭 셋이다.
+ */
+const adm = async (pg, k) => { const was = await pg.evaluate(() => location.hash); if (!(await pg.$('[data-admin]:visible'))) await pg.locator('[data-nav="admin"]:visible').first().click({ timeout: 6000 }); await pg.waitForSelector('[data-admin]', { timeout: 6000 }); if (k) { await pg.click(`[data-admin] [data-ad="${k}"]`, { timeout: 6000 }); await wait(250) } return was }
+const backTo = async (pg, hash) => { await pg.evaluate((h) => { location.hash = h }, hash); await wait(500) }
+const tabOf = async (pg, v) => { await pg.click(`.pj-v button[data-v="${v}"]`, { timeout: 6000 }); await wait(250) }
 const fail = (m) => { console.error('✗', m); console.error(hostLog); host.kill(); process.exit(1) }
 const ok = (m) => console.log('✓', m)
 /**
  * 왼쪽 목록 A안(2026-11-14) — 정렬 단추 셋(`.sortbar button`)이 단추 하나(`.lhead .sortb`) + 메뉴(`.menu.sortm`)가 됐다.
  * `scope` 는 맥 레일이면 `.side.left`, 폰 홈이면 `.mhome`. 메뉴는 뜬 직후 한 박자 뒤부터 누른다(여는 클릭이 바로 닫지 않게).
  */
-const sortBtn = (scope) => `${scope} ${scope === '.mhome' ? '.mfbar' : '.lhead'} .sortb`
+const sortBtn = (scope) => `${scope} .sortb`
 const sortOpen = async (page, scope) => { await page.click(sortBtn(scope)); await page.waitForSelector('.menu.sortm button', { timeout: 3000 }); await wait(250) }
 const sortPick = async (page, scope, k) => { await sortOpen(page, scope); await page.click(`.menu.sortm button[data-sort="${k}"]`); await page.waitForSelector('.menu.sortm', { state: 'detached', timeout: 3000 }) }
 /** 정렬 단추의 지금 값 — 그림 단추라 이름표(«정렬 — 상태»)로 읽는다 (PL · 2026-12-26) */
-const foldN = async (page, scope) => { await sortOpen(page, scope); const t = await page.textContent('.menu.sortm .lf b').catch(() => ''); await page.keyboard.press('Escape'); await page.waitForSelector('.menu.sortm', { state: 'detached', timeout: 3000 }).catch(() => {}); return (/폴더 현황 · (\d+)개/.exec(t ?? '') ?? [])[1] ?? '' }
+const foldN = async (page, scope) => { await sortOpen(page, scope); const t = await page.textContent('.menu.sortm .lf b').catch(() => ''); await page.keyboard.press('Escape'); await page.waitForSelector('.menu.sortm', { state: 'detached', timeout: 3000 }).catch(() => {}); return (/프로젝트 현황 · (\d+)개/.exec(t ?? '') ?? [])[1] ?? '' }
 const sortNow = (page, scope) => page.evaluate((q) => (document.querySelector(q)?.getAttribute('aria-label') ?? '').replace(/^정렬 — /, '').trim(), sortBtn(scope))
 /**
- * 세션 줄 (2026-11-13 Dave 카드) — 세션 목록은 오른쪽 패널의 «세션» 절이 아니라 채팅 머리줄 아래의 줄(`.sstrip`)이다.
- * 탭 수 = 줄에 선 탭 + «＋N» 에 가려진 탭(자동화 세션은 탭이 아니다). 줄이 없으면 -1.
+ * 프로젝트의 대화 목록 (OT · 2027-01-02) — 대화 칸 위의 탭 줄(`.sstrip`)이 아니라 오른쪽 칸 «할 일» 탭 맨 아래의 묶음이다.
+ * 채팅 대화의 줄 수 — 자동화 대화는 접힌 «자동화» 아래라 세지 않는다. 그 탭이 안 보이면 -1.
  */
-const stripTabs = (pg) => pg.evaluate(() => { const el = document.querySelector('.sstrip'); if (!el) return -1; const m = /^＋(\d+)/.exec(el.querySelector(':scope > .smore')?.textContent ?? ''); return el.querySelectorAll(':scope > .stab:not(.sempty)').length + (m ? Number(m[1]) : 0) })
-/** 세션 줄의 탭 ✕ 는 올려야 선다(`.stab:hover .del`) — 올리고 누른다 */
+const TALK = '[data-g="p-talk"]', TROW = `${TALK} .srow[data-sid]:not(.auto)`
+const stripTabs = (pg) => pg.evaluate((q) => (document.querySelector('[data-g="p-talk"]') ? document.querySelectorAll(q).length : -1), TROW)
+/** 지금 연 일의 제목 — 할 일이 아니면 대화 이름이다 */
+/** 머리 밑으로 글이 비치지 않는가 — 머리에 불투명한 바탕이 있거나(겹침), 대화 상자가 머리 아래에서 시작한다(나란히) */
+const headClear = (pg) => pg.evaluate(() => { const t = document.querySelector('.th')?.getBoundingClientRect(), c = document.querySelector('.chat-scroll')?.getBoundingClientRect(); return !!t && !!c && c.top >= t.bottom - 1 })
+const headOf = (pg) => pg.evaluate(() => document.querySelector('.th .th-t')?.textContent ?? '')
+/** 줄의 ✕ 는 올려야 선다 — 올리고 누른다 */
 const tabDel = async (pg, tab) => { await pg.hover(tab); await pg.click(`${tab} .del`) }
 /** 폰 — 채팅에서 왼쪽으로 쓸어 폴더 패널로 (H-5 뒤 헤더에 폴더 단추가 없다) */
 /** Z-2(2026-09-22) · 폴더로 **들어가는** 문은 독이다 — 쓸기는 «뒤로/앞으로» 뿐이라 👈 로는 폴더가 안 열린다 */
@@ -94,9 +104,10 @@ const tabDel = async (pg, tab) => { await pg.hover(tab); await pg.click(`${tab} 
  * 「앞으로 가는 문」을 누른다 — **좁음(폰)은 하단 탭, 중간은 알약 독**이다(Z · 2026-09-22 Dave 「B」).
  * 한 헬퍼로 묶어 두지 않으면 검사가 단계마다 갈려 어느 쪽이 깨졌는지 헷갈린다.
  */
-const DOCK_TITLE = { files: '파일', doc: '문서', todo: '할 일' }
+const DOCK_TITLE = { files: '파일', doc: '문서', todo: '프로젝트' }
 const tapNav = async (p, id) => {
-  if (await p.$('.tabbar')) { await p.click(`.tabbar [data-tab="${id}"]`); return 'tab' }
+  // OT · 폰은 아래 탭에 파일 · 할 일이 없다 — 프로젝트 첫 화면의 탭까지 간다(길은 fixtures/phone.mjs 한 곳)
+  if (await p.$('.app.phone')) { const q = new URLSearchParams(await p.evaluate(() => location.hash.slice(1))); await phoneTab(p, q.get('bot'), id); return 'tab' }
   const title = DOCK_TITLE[id]
   if (title && (await p.$(`.dock .db[title="${title}"]`))) {
     // ⚠ 실패하면 «왜» 를 남긴다 — 30초 기다렸다 «타임아웃» 만 나오면 어느 단계가 깨졌는지 알 수 없다
@@ -1193,11 +1204,9 @@ try {
         await pg.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
         const perrs = []; pg.on('pageerror', (e) => perrs.push(e.message))
         await pg.goto(base + '/#bot=orch&full=1')
-        await pg.waitForSelector('.sb-list .brg-row[data-peer="auto"]', { timeout: 10000 }).catch(() => fail('🔴 BQ-9: 레일에 «연결» 절의 상대 줄이 없다'))
-        const order = await pg.evaluate(() => [...document.querySelectorAll('.sb-list .secl')].map((x) => x.textContent))
-        // PO · 오케스트레이터는 플래너 안에 살아 왼쪽 목록에 줄이 없다 — 목록은 «연결» 부터 선다
-        if (order[0] !== '연결' || (await pg.$('.sb-list .brow[data-id="orch"]'))) fail('🔴 BQ-9: «연결» 절이 관제 바로 아래가 아니다 · ' + JSON.stringify(order))
-        if (await pg.$('.sb-list .brow[data-peer]')) fail('BQ-9: 상대 줄이 봇 줄(.brow)로 그려졌다 — 끌어 놓기·정렬 검사가 센다')
+        // OT · 바깥 상대와 주고받은 편지는 관리자 화면에 산다 — 왼쪽 목록에는 프로젝트만 남는다
+        await pg.waitForSelector('[data-admin] .brg-row[data-peer="auto"]', { timeout: 10000 }).catch(() => fail('🔴 BQ-9: 관리자 화면에 연결 상대 줄이 없다'))
+        if (await pg.$('.sb-list .brow[data-id="orch"], .sb-list .brg-row, .sb-list .brow[data-peer]')) fail('🔴 BQ-9: 왼쪽 목록에 관리자나 연결 상대가 섞였다')
         await pg.click('.brg-row[data-peer="auto"]')
         await pg.waitForSelector('.brg-thread[data-peer="auto"] .brg-letter', { timeout: 8000 }).catch(() => fail('🔴 BQ-9: 상대를 눌렀는데 가운데에 편지 스레드가 안 열렸다'))
         if (!/bot=orch/.test(await pg.evaluate(() => location.hash)) || !/peer=auto/.test(await pg.evaluate(() => location.hash))) fail('BQ-9: 스레드 주소가 받는 봇·상대를 안 가리킨다')
@@ -1228,7 +1237,7 @@ try {
         await pg.click('.side.left .brow[data-id]')
         await pg.waitForSelector('.brg-thread', { state: 'detached', timeout: 3000 }).catch(() => fail('BQ-9: 봇을 눌렀는데 스레드가 안 닫혔다'))
         // 설정 › 연결 — 마법사 세 단계
-        await pg.click('.side.left .numrow .t-set')   // 왼쪽 목록 A안(2026-11-14) — 레일의 «설정» 줄(`.nav`)은 숫자 줄의 `.t-set` 칸이 됐다
+        await adm(pg, 'settings')
         await pg.click('.snav .nv:has-text("연결")')
         if (!(await pg.$('.setr[data-t="지금 연결"]')) || !(await pg.$('.brg-prow[data-peer="auto"]'))) fail('BQ-10: 설정 › 연결 에 지금 연결 목록이 없다')
         await pg.click('.setr[data-t="새 연결 만들기"] .btn')
@@ -1343,7 +1352,7 @@ try {
   {
     const c1 = await mcp('tools/call', { name: 'bot_send', arguments: { bot: '재무_CFO', text: '느린일 소통 첫째' } })
     const c2 = await mcp('tools/call', { name: 'bot_send', arguments: { bot: '재무_CFO', text: '되읊어: 소통 둘째' } })
-    const sidOf = (r) => /대화 (s_\w+)/.exec(r.result.content[0].text)?.[1]
+    const sidOf = (r) => /세션 (s_\w+)/.exec(r.result.content[0].text)?.[1]
     if (!sidOf(c1) || sidOf(c1) !== sidOf(c2)) fail('🔴 소통 대화: bot_send 두 번이 다른 대화로 갔다 ' + JSON.stringify([c1.result.content[0].text, c2.result.content[0].text]))
     if (!/큐에 넣었어요/.test(c2.result.content[0].text)) fail('소통 대화: 일하는 중에 온 둘째가 큐로 안 갔다 · ' + c2.result.content[0].text)
     const comm = (await api(`/bots/${cfo.id}/sessions`)).filter((x) => x.comm)
@@ -1412,7 +1421,7 @@ try {
     if (!botTools.includes('orch_ask') || botTools.includes('bot_send')) fail('BH orch_ask: 폴더 봇 도구 목록 — orch_ask 는 있고 bot_send 는 없어야 한다 ' + JSON.stringify(botTools))
     const mine = await api(`/bots/${bot.id}/send`, { text: '되읊어: 요청을 보낼 대화', name: 'BH 요청 대화' }); await wait(900)
     const r = await orchAsk(bot.id, mine.sessionId, '재무_CFO 에게 이번 달 숫자를 물어봐 줘')
-    if (r.error || r.result?.isError || !/관리자에게 보냈어요/.test(r.result?.content?.[0]?.text ?? '')) fail('BH orch_ask: 보내기 실패 ' + JSON.stringify(r))
+    if (r.error || r.result?.isError || !/오케스트레이터에게 보냈어요/.test(r.result?.content?.[0]?.text ?? '')) fail('BH orch_ask: 보내기 실패 ' + JSON.stringify(r))
     await wait(900)
     // 2026-10-02 · 요청은 오케스트레이터의 «🤝 소통» 세션 하나로 온다(종전 «요청 ← 봇» 세션은 없앴다)
     const os = (await api('/bots/orch/sessions')).find((x) => x.comm)
@@ -1434,10 +1443,10 @@ try {
     // 가드 — 위임받은 세션(오케스트레이터의 bot_send 로 새로 열린 CFO 세션)은 되묻지 못한다
     const deleg = (await api(`/bots/${cfo.id}/sessions`)).find((x) => x.name === '위임 · 숫자 검토')
     const rd = await orchAsk(cfo.id, deleg.id, '다시 물어볼게')
-    if (!rd.result?.isError || !rd.result.content[0].text.includes('위임받은 대화에서는 관리자에게 다시 요청할 수 없어요')) fail('BH orch_ask: 위임 대화에서 거절돼야 한다 ' + JSON.stringify(rd))
+    if (!rd.result?.isError || !rd.result.content[0].text.includes('위임받은 세션에서는 오케스트레이터에게 다시 요청할 수 없어요')) fail('BH orch_ask: 위임 대화에서 거절돼야 한다 ' + JSON.stringify(rd))
     // 가드 — 오케스트레이터 자신
     const ro = await orchAsk('orch', os.id, 'x')
-    if (!ro.result?.isError || !/관리자는 orch_ask 를 쓸 수 없어요/.test(ro.result.content[0].text)) fail('BH orch_ask: 관리자 자신은 거절돼야 한다 ' + JSON.stringify(ro))
+    if (!ro.result?.isError || !/오케스트레이터는 orch_ask 를 쓸 수 없어요/.test(ro.result.content[0].text)) fail('BH orch_ask: 관리자 자신은 거절돼야 한다 ' + JSON.stringify(ro))
     // 가드 — 한 세션 한 시간 3건
     await orchAsk(bot.id, mine.sessionId, '둘째'); await orchAsk(bot.id, mine.sessionId, '셋째')
     // CS · 원래 세션의 마지막 턴은 오케스트레이터의 답(봇의 말)이라 원문이 없다 — «없음» 줄이 붙고 그 요청 턴에서는 다시 막힌다
@@ -1538,7 +1547,7 @@ try {
     globalThis.__br = br
     for (const [name, vp] of [['desktop', { width: 1440, height: 900 }], ['phone', { width: 390, height: 844 }]]) {
       const pg = await br.newPage({ viewport: vp, deviceScaleFactor: 1, ...(name === 'phone' ? { hasTouch: true } : {}) })   // H · 쓸기는 터치 지점이 있는 기기에서만 켜진다 — 폰 판은 터치 기기다
-      await pg.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
+      await pg.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark'); localStorage.setItem('fb:pjtab', 'files') })   // OT · 오른쪽 칸은 탭 셋이다 — 파일 나무를 재는 검사가 많아 «파일» 에서 시작한다
       if (name === 'phone') await pg.addInitScript(() => {
         // iOS 키보드 흉내 — 시각 뷰포트 높이만 줄어든다(레이아웃 뷰포트는 그대로: 홈화면 앱·iOS 26 의 동작)
         const H = window.innerHeight, W = window.innerWidth, t = new EventTarget()
@@ -1596,8 +1605,8 @@ try {
 
         if (!(await pg.$('.sub'))) fail('ui subagent line missing'); if (!(await pg.$('.todow'))) fail('ui todo widget missing')
         if (!(await pg.$('.trow'))) fail('ui tree missing')
-        if (!(await pg.$('.chat-hdr.glass')) || !(await pg.$('.composer .cbar')) || !(await pg.$('.ring'))) fail('ui composer bar / glass header missing')
-        if (!(await pg.$('.sb-foot .mr.main'))) fail('ui main badge')
+        if (!(await pg.$('.th')) || !(await pg.$('.composer .cbar')) || !(await pg.$('.ring'))) fail('ui composer bar / glass header missing')
+        { const h = await adm(pg); if (!(await pg.$('[data-admin] .sb-foot .mr.main'))) fail('ui main badge'); await backTo(pg, h); await pg.waitForSelector('.th') }
         // 테마 — 설정에서 라이트로 바꾸면 토큰이 갈리고 배경이 밝아진다 (다시 다크로 되돌린다)
         {
           const darkBg = await pg.$eval('#root', (e) => getComputedStyle(e).backgroundColor)
@@ -1611,13 +1620,13 @@ try {
         }
         // 표정 C — 아이콘 안에 눈 그룹, 상태가 있으면 모서리 배지. 행 옆의 별도 점은 없다
         if (!(await pg.$('.brow .fb .eyes'))) fail('ui folderbot eyes group'); if (await pg.$('.brow > .dot')) fail('ui rail should not have a separate dot')
-        const hdrBg = await pg.$eval('.chat-hdr', (e) => getComputedStyle(e).backgroundColor); if (/rgba\(\d+, \d+, \d+, 0/.test(hdrBg)) fail('ui chat header should be opaque: ' + hdrBg)
+        if (!(await headClear(pg))) fail('머리 밑으로 대화 글이 비친다')
         // 열 최소 폭 — 저장된 레이아웃이 과해도(목록 480 · 문서 1100) 대화 열은 360 이상, 문서 열은 380 이상
         {
           const pg3 = await br.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 })
-          await pg3.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark'); localStorage.setItem('fb:layout', JSON.stringify({ sb: 480, rp: 290, doc: 1100, sbOpen: true, rpOpen: true, sbPin: true, rpPin: true, secH: { sessions: 120, todo: 128 } })) })
+          await pg3.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark'); localStorage.setItem('fb:pjtab', 'files'); localStorage.setItem('fb:layout', JSON.stringify({ sb: 480, rp: 290, doc: 1100, sbOpen: true, rpOpen: true, sbPin: true, rpPin: true, secH: { sessions: 120, todo: 128 } })) })
           await pg3.goto(base + `/#bot=${bot.id}`); await pg3.waitForSelector('.col.chat .composer', { timeout: 15000 }); await wait(500)
-          await pg3.click('.secb button.trow:not(.dir)'); await wait(700)
+          await pg3.click('button.trow:not(.dir)'); await wait(700)
           const lw = await pg3.evaluate(() => { const q = (s) => document.querySelector(s)?.getBoundingClientRect().width ?? 0; return { chat: q('.cols > .col.chat'), doc: q('.docwrap'), sb: q('.col.side.left'), rp: q('.rpwrap'), win: innerWidth } })
           if (!(lw.chat >= 360 && lw.doc >= 380 && lw.doc > 0)) fail('ui column min widths ' + JSON.stringify(lw))
           await pg3.screenshot({ path: 'test/tmp/desktop-minwidth.png' }); await pg3.close()
@@ -1664,7 +1673,7 @@ try {
             await pg4.click('.updask .btn.ghost'); await wait(300)
             if (await pg4.$('.updask')) fail('업데이트 팝업: 「나중에」 를 눌렀는데 안 닫힌다')
             if ((await pg4.evaluate(() => window.__applied)) !== 0) fail('🔴 업데이트 팝업: 「나중에」 인데 적용됐다')
-            await pg4.click('.sb-foot .bd.upd'); await wait(300)
+            await adm(pg4); await pg4.click('.sb-foot .bd.upd'); await wait(300)
             if (!(await pg4.$('.updask'))) fail('업데이트 팝업: 칩을 눌렀는데 다시 안 묻는다')
             await pg4.click('.updask .btn.primary'); await wait(300)
             if ((await pg4.evaluate(() => window.__applied)) !== 1) fail('업데이트 팝업: 「적용」 을 눌렀는데 apply 가 안 불렸다')
@@ -1673,7 +1682,7 @@ try {
           }
         }
         // 버전 칩을 누르면 확인 — 브라우저 화면에선 안내 토스트
-        await pg.click('.sb-foot .bd.upd'); await wait(200); const vt = await pg.textContent('.toast'); if (!/업데이트/.test(vt ?? '')) fail('ui version chip toast: ' + vt)
+        { const h = await adm(pg); await pg.click('.sb-foot .bd.upd'); await wait(200); const vt = await pg.textContent('.toast'); if (!/업데이트/.test(vt ?? '')) fail('ui version chip toast: ' + vt); await backTo(pg, h) }
         // 레일 순서 — 섹션은 관제 → 2 → 3 → 4, 행은 마감일 오름차순(폴더명 날짜 · 연·월은 그 기간 끝날 · 날짜 없으면 뒤에 이름순), 활동으로 자리가 안 바뀐다
         const order = await pg.evaluate(() => Array.from(document.querySelectorAll('.sb-list > div')).map((sec) => ({ s: sec.querySelector('.secl')?.textContent, n: Array.from(sec.querySelectorAll('.brow .n .bname')).map((e) => e.getAttribute('title')) })).filter((o) => o.n.length))
         const secNames = order.map((o) => o.s); const sorted = [...secNames].sort((a, b) => (a === '볼트' ? -1 : b === '볼트' ? 1 : a.localeCompare(b, 'ko', { numeric: true })))
@@ -1703,7 +1712,7 @@ try {
           if (!a || a.dn !== '예시고객 자문' || a.tag !== null || a.due !== `${now.getMonth() + 1}월` || !a.cls.includes('normal') || a.time) fail('F 예시: ' + exName + ' ' + JSON.stringify(a))
           await mcp('tools/call', { name: 'bot_start', arguments: { rel: '2. Projects/2026-10_해커톤-제안' } }); await wait(600)
           const h = await rowOf('2026-10_해커톤-제안'); if (!h || h.dn !== '해커톤 제안' || h.tag !== null || h.due !== '10월') fail('F 예시: 2026-10_해커톤-제안 ' + JSON.stringify(h))
-          const r0 = await rowOf('제품_Rondo'); if (!r0 || r0.dn !== '제품_Rondo' || r0.due !== null || !r0.time) fail('F 규칙 밖: 제품_Rondo 는 그대로 + 활동 시각 ' + JSON.stringify(r0))
+          const r0 = await rowOf('제품_Rondo'); if (!r0 || r0.dn !== '제품_Rondo' || r0.due !== null || r0.tag !== null) fail('F 규칙 밖: 제품_Rondo 는 폴더 이름 그대로 ' + JSON.stringify(r0))
           // D-2(강조) · 어제(지남 흐림) · 아주 긴 제목(잘림에도 칩이 남는다)
           const d2 = new Date(now); d2.setDate(d2.getDate() + 2); const y1 = new Date(now); y1.setDate(y1.getDate() - 1)
           const soonRel = `2. Projects/${ymd(d2)}_컨설팅-마감임박`, pastRel = `2. Projects/${ymd(y1)}_행사-지난-행사-아주-긴-이름-말줄임-검사용-폴더-이름-끝까지`
@@ -1742,7 +1751,7 @@ try {
           const CANDS = [{ path: '/Users/dave/Library/CloudStorage/Dropbox/PARA', real: '/Users/dave/Library/CloudStorage/Dropbox/PARA', files: 1200, shell: false }, { path: '/Users/dave/Library/CloudStorage/Dropbox-Cbsjin/진대연 (Dave)/PARA', real: '/Users/dave/Library/CloudStorage/Dropbox-Cbsjin/진대연 (Dave)/PARA', files: 1, shell: true }]
           const rp = await br.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 })
           await rp.addInitScript((cands) => {
-            localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark'); localStorage.removeItem('fb:docopen')
+            localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark'); localStorage.setItem('fb:pjtab', 'files'); localStorage.removeItem('fb:docopen')
             const L = { settings: { openMode: '', vaultLocal: '' }, calls: [], stat: null, cands }; window.__local = L
             window.folderbotDesktop = {
               version: 'qa',
@@ -1770,7 +1779,7 @@ try {
           await rp.click('.perm-gate button.btn.primary:has-text("계속")'); await wait(500)
           if (await rp.$('.perm-gate')) fail('E 온보딩: 고른 뒤 계속이 안 된다')
           await rp.waitForSelector('.col.chat .composer', { timeout: 10000 }); await wait(400)
-          if (!/원격 · macbook/.test((await rp.textContent('.mr.remote').catch(() => '')) ?? '')) fail('E: 이 화면은 «원격 · macbook» 이어야 한다')
+          { const h = await adm(rp); if (!/원격 · macbook/.test((await rp.textContent('.mr.remote').catch(() => '')) ?? '')) fail('E: 이 화면은 «원격 · macbook» 이어야 한다'); await backTo(rp, h); await rp.waitForSelector('.trow') }
           // ① 같으면 바로 이 기기의 Finder — 호스트 stat 과 같은 값을 돌려주는 가짜 stat
           const hs = await api(`/bots/${bot.id}/stat?rel=CLAUDE.md`); if (!hs.head || !hs.size) fail('E stat: ' + JSON.stringify(hs))
           await rp.evaluate((h) => { window.__local.stat = () => ({ exists: true, size: h.size, head: h.head, mtime: Date.now() }) }, hs)
@@ -2214,7 +2223,7 @@ try {
           const mkBridge = async (remote) => {
             const p = await br.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 })
             await p.addInitScript((remote) => {
-              localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark'); localStorage.removeItem('fb:docopen')
+              localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark'); localStorage.setItem('fb:pjtab', 'files'); localStorage.removeItem('fb:docopen')
               const L = { settings: { openMode: 'download', vaultLocal: '' }, calls: [], stat: null, prog: null, cancelled: '', slow: false }; window.__local = L
               window.folderbotDesktop = { version: 'qa', perms: { list: async () => [], open: async () => ({ ok: true }), ack: async () => [], reset: async () => [], test: async () => ({ ok: true }), relaunch: () => {}, onChange: () => () => {} },
                 local: { settings: async () => ({ ...L.settings }), set: async (q) => { Object.assign(L.settings, q); return { ...L.settings } }, detect: async () => [], stat: async (q) => (L.stat ? L.stat(q) : { exists: false }), open: async () => '', reveal: async () => '', wait: async () => true, download: async (u, h, rel) => '/cache/' + rel, icloud: async () => true, pick: async () => '',
@@ -2314,19 +2323,19 @@ try {
           await ph.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
           await ph.goto(base + `/#bot=${bot.id}&s=${sidN}`); await ph.waitForSelector('.composer.ph .cin', { timeout: 15000 }); await wait(700)
           // H-5 헤더 · 글자 크기/줄 간격 = 본문
-          const hd = await ph.evaluate(() => { const h = document.querySelector('.chat-hdr'); const cin = getComputedStyle(document.querySelector('.composer.ph .cin')); const body = getComputedStyle(document.querySelector('.chat-body')); return { h: h.getBoundingClientRect().height, menu: !!h.querySelector('.hb-menu'), name: h.querySelector('.hnb .dn')?.textContent, folder: !!h.querySelector('button[title="이 폴더에서"]'), fs: cin.fontSize, lh: cin.lineHeight, bfs: body.fontSize, blh: body.lineHeight } })
-          if (Math.abs(hd.h - 44) > 1 || !hd.menu || hd.folder || !/제품_Rondo/.test(hd.name ?? '')) fail('N/H-5: 헤더 ' + JSON.stringify(hd))
+          const hd = await ph.evaluate(() => { const h = document.querySelector('.th.ph'); const cin = getComputedStyle(document.querySelector('.composer.ph .cin')); const body = getComputedStyle(document.querySelector('.chat-body')); return { h: h.getBoundingClientRect().height, back: !!h.querySelector('[data-th-back]'), name: h.querySelector('[data-th-proj]')?.textContent, fs: cin.fontSize, lh: cin.lineHeight, bfs: body.fontSize, blh: body.lineHeight } })
+          if (Math.abs(hd.h - 104) > 2 || !hd.back || !/제품_Rondo/.test(hd.name ?? '')) fail('N/H-5: 헤더 ' + JSON.stringify(hd))
           if (hd.fs !== hd.bfs || hd.lh !== hd.blh) fail('N-1: 입력창 글자 크기·줄 간격이 본문과 다르다 ' + JSON.stringify(hd))
           // Q-2 (09-19 Dave, N-2 를 덮음) · 고정 질문은 **라운드 유리 알약(.pinq)** 하나 — «화면 바로 위로 지나간 질문» 이 붙고, 더 올리면 그 앞 질문으로 바뀌고, 맨 위에서는 없다
           //   세션에는 본문 0~3 네 질문이 있다(위에서 보냈다). 헤더 페이드는 10px 이하 — 글을 가리지 않는다
           await ph.evaluate(() => { const sc = document.querySelector('.chat-scroll'); sc.scrollTop = sc.scrollHeight }); await wait(300)
-          const qAt = async (fn) => { await ph.evaluate(fn); await wait(400); return ph.evaluate(() => { const p = document.querySelector('.pinq'); if (!p) return null; const r = p.getBoundingClientRect(); const h = document.querySelector('.chat-hdr').getBoundingClientRect(); return { text: p.textContent, top: r.top, hdrBottom: h.bottom, radius: getComputedStyle(p).borderTopLeftRadius, inFlow: !!document.querySelector('.qhdr'), pos: getComputedStyle(p).position } }) }
+          const qAt = async (fn) => { await ph.evaluate(fn); await wait(400); return ph.evaluate(() => { const p = document.querySelector('.pinq'); if (!p) return null; const r = p.getBoundingClientRect(); const h = document.querySelector('.th').getBoundingClientRect(); return { text: p.textContent, top: r.top, hdrBottom: h.bottom, radius: getComputedStyle(p).borderTopLeftRadius, inFlow: !!document.querySelector('.qhdr'), pos: getComputedStyle(p).position } }) }
           const qTop = await qAt(() => { const sc = document.querySelector('.chat-scroll'); sc.scrollTop = 0; sc.dispatchEvent(new Event('scroll')) })
           if (qTop) fail('Q-2: 맨 위에서는 고정 질문이 없어야 한다 ' + JSON.stringify(qTop))
           // 본문 1 질문의 답 중간까지 내린다 → 본문 1 이 고정 · 본문 2 는 아직 아래
           const qMid = await qAt(() => { const sc = document.querySelector('.chat-scroll'); const us = [...document.querySelectorAll('.umsg[data-id]')]; const u1 = us[1]; sc.scrollTop = u1.offsetTop + u1.offsetHeight + 40; sc.dispatchEvent(new Event('scroll')) })
           if (!qMid || !/본문 1/.test(qMid.text ?? '') || qMid.inFlow || qMid.pos !== 'absolute' || parseFloat(qMid.radius) < 12 || qMid.top < qMid.hdrBottom) fail('Q-2: 화면 바로 위 질문(본문 1)이 라운드 알약으로 헤더 아래 붙어야 한다 ' + JSON.stringify(qMid))
-          const fade = await ph.$eval('.chat-hdr', (h) => parseFloat(getComputedStyle(h, '::after').height)); if (fade > 10) fail('Q-2: 헤더 페이드가 글을 가린다(' + fade + 'px)')
+          const fade = await ph.$eval('.th', (h) => parseFloat(getComputedStyle(h, '::after').height) || 0); if (fade > 10) fail('Q-2: 헤더 페이드가 글을 가린다(' + fade + 'px)')
           await ph.screenshot({ path: 'test/tmp/q2-pinq.png' })
           // 더 내리면(본문 2 지나침) 본문 2 로 바뀐다 · 탭하면 그 질문이 보이고 알약은 사라진다
           const qNext = await qAt(() => { const sc = document.querySelector('.chat-scroll'); const us = [...document.querySelectorAll('.umsg[data-id]')]; const u2 = us[2]; sc.scrollTop = u2.offsetTop + u2.offsetHeight + 40; sc.dispatchEvent(new Event('scroll')) })
@@ -2779,14 +2788,14 @@ try {
             if (p4.hOv !== 'hidden' || p4.bOv !== 'hidden' || p4.hOb !== 'none' || p4.bOb !== 'none' || p4.scOb !== 'contain' || p4.scOv !== 'auto') fail('P-4: 문서 스크롤 규격 ' + JSON.stringify(p4))
             // 키보드 열림 → 문서를 당겨도(scrollTo 80 · 시각 뷰포트 scroll) scrollY 는 0 으로 돌아오고 루트는 시각 뷰포트에 닻을 내린다
             await pp.evaluate(() => document.querySelector('.composer .cin').focus()); await pp.evaluate(() => window.__kb(336)); await wait(400)
-            const pulled = await pp.evaluate(async () => { window.scrollTo(0, 80); const y0 = scrollY; window.__kbScroll(80); await new Promise((r) => setTimeout(r, 300)); const r = document.querySelector('#root').getBoundingClientRect(); const c = document.querySelector('.composer').getBoundingClientRect(); return { y0, y: scrollY, docTop: document.scrollingElement.scrollTop, rootTop: r.top, rootH: r.height, vvTop: visualViewport.offsetTop, vvH: visualViewport.height, compBottom: c.bottom, hdr: getComputedStyle(document.querySelector('.chat-hdr')).display } })
+            const pulled = await pp.evaluate(async () => { window.scrollTo(0, 80); const y0 = scrollY; window.__kbScroll(80); await new Promise((r) => setTimeout(r, 300)); const r = document.querySelector('#root').getBoundingClientRect(); const c = document.querySelector('.composer').getBoundingClientRect(); return { y0, y: scrollY, docTop: document.scrollingElement.scrollTop, rootTop: r.top, rootH: r.height, vvTop: visualViewport.offsetTop, vvH: visualViewport.height, compBottom: c.bottom, hdr: getComputedStyle(document.querySelector('.th')).display } })
             if (pulled.y !== 0 || pulled.docTop !== 0) fail('P-4: 키보드 열린 채 당겼는데 문서가 굴렀다 ' + JSON.stringify(pulled))
             if (Math.abs(pulled.rootTop - pulled.vvTop) > 2 || Math.abs(pulled.rootH - pulled.vvH) > 2) fail('P-4: 루트가 시각 뷰포트(top=offsetTop · height)에 안 붙어 있다 ' + JSON.stringify(pulled))
             if (pulled.compBottom > pulled.vvTop + pulled.vvH + 1) fail('P-4: 컴포저가 보이는 영역 밖으로 밀렸다 ' + JSON.stringify(pulled))
             await pp.screenshot({ path: 'test/tmp/p-keyboard-phone.png' })
             // 키보드 내려감 → 컴포저는 다시 바닥, 헤더 복귀, scrollY 0
             await pp.evaluate(() => window.__kbReset()); await pp.evaluate(() => document.activeElement.blur()); await wait(500)
-            const down = await pp.evaluate(() => { const c = document.querySelector('.composer').getBoundingClientRect(); const r = document.querySelector('#root').getBoundingClientRect(); return { y: scrollY, compBottom: c.bottom, ih: innerHeight, rootTop: r.top, rootH: r.height, hdr: getComputedStyle(document.querySelector('.chat-hdr')).display } })
+            const down = await pp.evaluate(() => { const c = document.querySelector('.composer').getBoundingClientRect(); const r = document.querySelector('#root').getBoundingClientRect(); return { y: scrollY, compBottom: c.bottom, ih: innerHeight, rootTop: r.top, rootH: r.height, hdr: getComputedStyle(document.querySelector('.th')).display } })
             // Z(2026-09-22 「B · 하단 탭」) 뒤로 컴포저는 **탭 위**에 앉는다 — 바닥까지 56px(탭) + 여백이 남는 것이 제자리다
             if (down.y !== 0 || down.ih - down.compBottom > 24 + 56 || down.rootTop !== 0 || Math.abs(down.rootH - down.ih) > 2 || down.hdr === 'none') fail('P-4: 키보드 내려간 뒤 컴포저가 바닥으로 안 돌아왔다 ' + JSON.stringify(down))
           } else {
@@ -2880,7 +2889,7 @@ try {
             await hp.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
             const herrs = []; hp.on('pageerror', (e) => herrs.push(e.message))
             await hp.goto(base + `/#bot=${bot.id}&s=${sidH}`); await hp.waitForSelector('.composer .cin', { timeout: 15000 }); await wait(600)
-            const st = await hp.evaluate(() => ({ cls: document.querySelector('.app').className, view: document.querySelector('.app').dataset.view, strip: document.querySelector('.cols > .strip.left')?.getBoundingClientRect().width ?? null, side: !!document.querySelector('.cols > .col.side'), rp: !!document.querySelector('.cols > .rpwrap'), dock: !!document.querySelector('.dock'), tabs: !!document.querySelector('.tabbar'), drawer: !!document.querySelector('.drawer'), menu: !!document.querySelector('.chat-hdr .hb-menu'), chatW: document.querySelector('.col.chat').getBoundingClientRect().width }))
+            const st = await hp.evaluate(() => ({ cls: document.querySelector('.app').className, view: document.querySelector('.app').dataset.view, strip: document.querySelector('.cols > .strip.left')?.getBoundingClientRect().width ?? null, side: !!document.querySelector('.cols > .col.side'), rp: !!document.querySelector('.cols > .rpwrap'), dock: !!document.querySelector('.dock'), tabs: !!document.querySelector('.tabbar'), drawer: !!document.querySelector('.drawer'), menu: !!document.querySelector('.hb-menu'), back: !!document.querySelector('[data-th-back]'), chatW: document.querySelector('.col.chat').getBoundingClientRect().width }))
             await hp.screenshot({ path: `test/tmp/h-${label}.png` }); shots[label] = `h-${label}.png`
             if (label === 'wide') {
               if (!st.side || !st.rp || st.dock || st.tabs || st.drawer || /smid|phone/.test(st.cls)) fail('H 넓음: 지금처럼 세 칸이어야 한다 ' + JSON.stringify(st))
@@ -2896,11 +2905,11 @@ try {
               const g = await hp.evaluate(() => ({ view: document.querySelector('.app').dataset.view, bot: new URLSearchParams(location.hash.slice(1)).get('bot'), drawer: !!document.querySelector('.drawer.left.open') }))
               if (!other || g.view !== 'chat' || g.drawer || g.bot !== other) fail('H 중간: 레일에서 봇 탭 → 닫히며 그 봇 ' + JSON.stringify({ other, ...g }))
               await hp.goto(base + `/#bot=${bot.id}&s=${sidH}`); await wait(600)
-              // UN · 독 📁 → 파일은 왼쪽 폴더 아래에 있으므로 왼쪽 서랍 · 채팅 폭 불변 · Esc 로 닫힘
+              // OT · 독 📁 → 오른쪽 서랍의 «파일» 탭 · 채팅 폭 불변 · Esc 로 닫힘
               await tapNav(hp, 'files'); await wait(500)
-              const lf = await hp.evaluate(() => { const d = document.querySelector('.drawer.left'); return { open: d?.classList.contains('open'), tree: !!d?.querySelector('.rfiles .trow'), chatW: document.querySelector('.col.chat').getBoundingClientRect().width } })
-              if (!lf.open || !lf.tree || lf.chatW !== st.chatW) fail('H 중간: 독 📁 → 왼쪽 서랍에 파일 ' + JSON.stringify(lf))
-              await hp.keyboard.press('Escape'); await wait(400); if ((await hp.evaluate(() => document.querySelector('.app').dataset.view)) !== 'chat') fail('H 중간: 왼쪽 서랍이 Esc 로 안 닫힌다')
+              const lf = await hp.evaluate(() => { const d = document.querySelector('.drawer.right'); return { open: d?.classList.contains('open'), tree: !!d?.querySelector('.trow'), chatW: document.querySelector('.col.chat').getBoundingClientRect().width } })
+              if (!lf.open || !lf.tree || lf.chatW !== st.chatW) fail('H 중간: 독 📁 → 오른쪽 서랍의 파일 탭 ' + JSON.stringify(lf))
+              await hp.keyboard.press('Escape'); await wait(400); if ((await hp.evaluate(() => document.querySelector('.app').dataset.view)) !== 'chat') fail('H 중간: 파일 서랍이 Esc 로 안 닫힌다')
               // 독 ✓ → 할 일 칸이 오른쪽에서 덮여 나온다
               await tapNav(hp, 'todo'); await wait(500)
               const r = await hp.evaluate(() => { const d = document.querySelector('.drawer.right'); return { open: d?.classList.contains('open'), panel: !!d?.querySelector('.rpwrap .panel'), chatW: document.querySelector('.col.chat').getBoundingClientRect().width, view: document.querySelector('.app').dataset.view } })
@@ -2910,355 +2919,117 @@ try {
               // 독 📄 는 문서가 없으면 흐리고 눌리지 않는다 · 문서를 열면 켜진다
               if (!(await hp.$('.dock .db[title="문서"].dim[disabled]'))) fail('H 중간: 문서 없을 때 📄 는 흐려야 한다')
             } else {
-              if (!/phone/.test(st.cls) || st.strip !== null || st.side || st.rp || st.dock || !st.tabs || !st.menu || st.drawer) fail('🔴 Z: 좁음은 띠 없음 · ☰ · **하단 탭**(떠 있는 독이 아니다) ' + JSON.stringify(st))
+              // OT · 2027-01-02 — 폰의 아래 탭은 셋(오늘 · 모든 일 · 프로젝트)이고 목록과 프로젝트 첫 화면에만 선다. 연 대화에는 탭이 없고 머리의 ‹ 로 한 층 위로 간다.
+              //    종전의 «대화 · 문서 · 할 일 · 파일» 탭과 ☰ 를 재던 검사(AD · AG · AH)는 그 자리가 없어져 새 길로 바꿨다.
+              if (!/phone/.test(st.cls) || st.strip !== null || st.side || st.rp || st.dock || st.tabs || st.drawer || !st.back) fail('🔴 Z: 좁음은 띠 · 독 · 탭 없이 대화가 화면을 다 쓰고 머리에 ‹ 가 있어야 한다 ' + JSON.stringify(st))
               const view = () => hp.evaluate(() => document.querySelector('.app').dataset.view)
               const drag = async (x0, y0, x1, y1, steps = 8, ms = 16) => { await hp.mouse.move(x0, y0); await hp.mouse.down(); for (let i = 1; i <= steps; i++) { await hp.mouse.move(x0 + ((x1 - x0) * i) / steps, y0 + ((y1 - y0) * i) / steps); await wait(ms) } await hp.mouse.up(); await wait(350) }
-              /**
-               * ═══ AD · 폰의 길은 하나다 (2026-09-23 Dave) ════════════════════════════════════
-               * *«왼쪽으로 쓸기 기능은 아예 삭제(탭으로 다 해결됨) · 오른쪽으로 쓸기만 남겨서 어디서든 바로 폴더 리스트 ·
-               *   모든 탭의 왼쪽 상단 버튼을 클릭하면 무조건 폴더 리스트로»*.
-               */
-              // 👉 는 어디서든 봇 목록 — 채팅에서
-              /** 🔴 AH(2026-09-24 Dave) · 쓸기는 **맨 왼쪽 가장자리에서만** — 안쪽에서 잡으면 쓸리는 행과 다툰다 */
-              await drag(120, 500, 320, 505); if ((await view()) === 'list') fail('🔴 AH: 안쪽(120px)에서 잡은 끌기가 봇 목록을 열었다')
-              await drag(8, 500, 260, 505); if ((await view()) !== 'list') fail('AH: 가장자리 👉 → 봇 목록 ' + (await view()))
-              /**
-               * 🔴 **AI · 오른쪽 쓸기는 «봇 목록» 하나뿐이다** (2026-09-24 Dave: «그 액션에서 뒤로 가기는 완전히 없애»).
-               *    종전에는 드릴인(서브에이전트) 안에서 👉 가 «드릴에서 나오기» 로 먼저 먹혀, 같은 손짓이 자리에 따라 다른 뜻이었다.
-               */
-              await hp.keyboard.press('Escape'); await wait(350)
-              const drilled = await hp.evaluate(() => { const b = [...document.querySelectorAll('.amsg .meta, .sub-card, [data-drill]')].find((x) => /에이전트|하위|서브/.test(x.textContent ?? '')); if (b) { b.dispatchEvent(new MouseEvent('click', { bubbles: true })); return true } return false })
-              if (drilled) {
-                await wait(500)
-                await drag(8, 500, 260, 505); await wait(400)
-                if ((await view()) !== 'list') fail('🔴 AI: 드릴인 안에서 👉 가 봇 목록을 안 열었다(뒤로 가기로 먹혔다) ' + (await view()))
-                await hp.keyboard.press('Escape'); await wait(350)
+              const talk = async () => { await hp.evaluate((h) => { location.hash = h }, `bot=${bot.id}&s=${sidH}`); await hp.waitForSelector('.composer .cin'); await wait(500); if ((await view()) !== 'chat') { await phoneTab(hp, bot.id, 'todo'); await hp.click(`[data-g="p-talk"] .srow[data-sid="${sidH}"]`); await wait(500) } }
+              /** 🔴 AH(2026-09-24 Dave) · 쓸기는 **맨 왼쪽 가장자리에서만** — 안쪽에서 잡으면 쓸리는 행과 다툰다. 가장자리 쓸기는 ‹ 와 같은 뜻이다(OT) */
+              await hp.click('.composer .cin'); await wait(300)
+              await drag(120, 500, 320, 505); if ((await view()) !== 'chat') fail('🔴 AH: 안쪽(120px)에서 잡은 끌기가 화면을 옮겼다 ' + (await view()))
+              await drag(8, 500, 260, 505); if ((await view()) !== 'panel') fail('AH: 대화에서 가장자리 👉 → 프로젝트 첫 화면 ' + (await view()))
+              /** 🔴 AJ (2026-09-24 Dave) — 쓸어 나오면 키보드가 내려가고, 보던 봇은 그대로다 */
+              { const a = await hp.evaluate(() => ({ bot: new URLSearchParams(location.hash.slice(1)).get('bot'), ae: document.activeElement?.className ?? '' })); if (/cin/.test(a.ae) || a.bot !== bot.id) fail('🔴 AJ: 쓸어 나왔는데 입력칸이 초점을 쥐고 있거나 봇이 바뀌었다 ' + JSON.stringify(a)) }
+              if (!(await hp.$('.tabbar [data-tab="proj"].on'))) fail('프로젝트 첫 화면인데 아래 탭 «프로젝트» 가 켜지지 않았다')
+              await drag(8, 500, 260, 505); if ((await view()) !== 'list') fail('AH: 프로젝트 첫 화면에서 가장자리 👉 → 프로젝트 목록 ' + (await view()))
+              const dl = await hp.evaluate(() => { const d = document.querySelector('.drawer.left'), z = (q) => { const e = document.querySelector(q); return e ? Number(getComputedStyle(e).zIndex) || 0 : null }; return { open: d?.classList.contains('open'), rows: d?.querySelectorAll('.mrow[data-bot]').length ?? 0, w: d?.getBoundingClientRect().width, edge: !!document.elementFromPoint(window.innerWidth - 2, 400)?.closest('.drawer.left'), left: z('.drawer.left'), scrim: z('.scrim'), right: z('.drawer.right'), chatLeft: Math.round(document.querySelector('.col.chat')?.getBoundingClientRect().left ?? 0) } })
+              if (!dl.open || dl.rows < 2 || Math.abs(dl.w - 500) > 1 || !dl.edge) fail('🔴 AD: 폰의 프로젝트 목록이 화면을 다 덮지 않는다 ' + JSON.stringify(dl))
+              // 🔴 AQ (2026-09-24 Dave · IMG_2124) — 목록은 맨 위 레이어로 덮고, 뒤 화면은 제자리에 선다
+              if (!(dl.left > dl.scrim) || (dl.right !== null && !(dl.scrim > dl.right)) || dl.chatLeft !== 0) fail('🔴 AQ: 목록 > 스크림 > 있던 화면 차례가 아니거나 뒤 화면이 같이 밀렸다 ' + JSON.stringify(dl))
+              await hp.screenshot({ path: 'test/tmp/h-narrow-left.png' })
+              await drag(470, 30, 250, 35); if ((await view()) !== 'list') fail('🔴 AD: 👈 가 아직 살아 있다 ' + (await view()))
+              // 목록에서 프로젝트 → 그 첫 화면(할 일 · 파일 · 정보)
+              await hp.click(`.drawer.left .mrow[data-bot="${bot.id}"]`); await wait(450)
+              { const back = await hp.evaluate(() => ({ view: document.querySelector('.app').dataset.view, bot: new URLSearchParams(location.hash.slice(1)).get('bot'), tabs: [...document.querySelectorAll('.pj-v button')].map((b) => b.dataset.v).join('|') })); if (back.view !== 'panel' || back.bot !== bot.id || back.tabs !== 'todo|files|info') fail('AD: 목록에서 프로젝트 줄 → 그 프로젝트의 첫 화면 ' + JSON.stringify(back)) }
+              // 🔴 AD · 탭마다 다른 화면이다 — 할 일에는 파일 나무가 없고, 파일에는 대화 목록이 없다. 루틴 · 지우기 · 은퇴는 정보에 있다
+              const paneOf = () => hp.evaluate(() => ({ tree: !!document.querySelector('.drawer.right .trow'), talk: !!document.querySelector('.drawer.right [data-g="p-talk"] .srow[data-sid]'), rt: !!document.querySelector('.drawer.right [data-g="p-rt"]'), folder: document.querySelector('.drawer.right [data-g="p-folder"]')?.textContent ?? '' }))
+              await phoneTab(hp, bot.id, 'files'); { const v = await paneOf(); if (!v.tree || v.talk || v.rt) fail('🔴 AD: 「파일」 탭은 파일만 보여야 한다 ' + JSON.stringify(v)) }
+              await hp.screenshot({ path: 'test/tmp/h-narrow-right.png' })
+              await phoneTab(hp, bot.id, 'todo'); { const v = await paneOf(); if (v.tree || !v.talk || v.rt) fail('🔴 AD · AG: 「할 일」 탭에 대화 목록이 없거나 파일 나무가 보인다 ' + JSON.stringify(v)) }
+              await phoneTab(hp, bot.id, 'info'); { const v = await paneOf(); if (v.tree || v.talk || !v.rt || !/은퇴/.test(v.folder)) fail('🔴 AR: 「정보」 탭에 루틴과 폴더 일(은퇴)이 없다 ' + JSON.stringify(v)) }
+              /* 🔴 CF-4 · 폰 루틴 시트는 편집 칸이 화면 폭을 쓴다 (2026-10-12 Dave: «루틴은 모바일에서 안 보여»).
+                    종전엔 목록 240px 가 옆에 붙어 374px 시트에 편집 칸이 92px — 단추 글자가 세로로 꺾였다 */
+              {
+                const rtBtn = await hp.evaluate(() => { const b = [...document.querySelectorAll('[data-g="p-rt"] button')].find((x) => /루틴 (고치기|추가)/.test(x.textContent ?? '')); b?.click(); return !!b })
+                if (!rtBtn) fail('CF-4: 정보 탭에 «루틴 고치기/추가» 가 없다 — 검사가 헛돈다')
+                await wait(400); await hp.evaluate(() => { if (!document.querySelector('.modal.rted textarea')) { const n = [...document.querySelectorAll('.modal.rted button.srow')].find((x) => /새 루틴/.test(x.textContent ?? '')); n?.click() } }); await wait(300)
+                const sw = await hp.evaluate(() => { const t = document.querySelector('.modal.rted textarea'); return { ta: t ? Math.round(t.getBoundingClientRect().width) : 0, vw: innerWidth } })
+                if (!sw.ta) fail('CF-4: 폰에서 루틴 시트의 편집 칸을 못 찾았다 — 검사가 헛돈다')
+                if (sw.ta < sw.vw * 0.7) fail('🔴 CF-4: 폰 루틴 시트의 편집 칸이 너무 좁다 ' + JSON.stringify(sw))
+                await hp.evaluate(() => { const c = [...document.querySelectorAll('.modal.rted .modal-f button')].find((x) => /취소/.test(x.textContent ?? '')); c?.click() }); await wait(300)
+                ok(`CF-4 폰 루틴 시트 — 편집 칸 ${sw.ta}/${sw.vw}px`)
               }
+              await talk()
               /**
-               * 🔴 **AJ (2026-09-24 Dave)** — ① 목록을 열었다 닫아도 **보던 봇이 그대로**여야 한다(오케스트레이터로 안 간다)
-               *    ② 목록을 **끌어 오면 키보드가 내려간다**(반쯤 덮인 채 열리면 볼 수 있는 폴더가 절반으로 준다)
+               * 🔴 **AK (2026-09-24 Dave · 폰 세 가지)** — ① «무조건 다 1depth» : 사진과 파일은 우리 줄 하나 ② 입력창이 길어져도 + 팝업 머리가 화면 위로 안 넘어간다
+               *  ③ 대화 아래 여백이 아래에 고정된 것(입력창)만큼은 비어 맨 아래 줄이 안 가린다.
                */
               {
-                const st = () => hp.evaluate(() => ({ bot: new URLSearchParams(location.hash.slice(1)).get('bot'), view: document.querySelector('.app').dataset.view, ae: document.activeElement?.className ?? '' }))
-                if ((await view()) === 'list') { await hp.keyboard.press('Escape'); await wait(400) }
-                await hp.click('.composer .cin'); await wait(300)
-                const b0 = await st()
-                if (!/cin/.test(b0.ae)) fail('AJ: 입력칸에 초점이 안 갔다 ' + JSON.stringify(b0))
-                await drag(8, 500, 260, 505); await wait(450)
-                const b1 = await st()
-                if (b1.view !== 'list') fail('AJ: 가장자리 끌기로 목록이 안 열렸다 ' + JSON.stringify(b1))
-                if (/cin/.test(b1.ae)) fail('🔴 AJ: 목록을 끌어 왔는데 입력칸이 초점을 쥐고 있다(키보드가 안 내려간다) ' + JSON.stringify(b1))
-                await hp.keyboard.press('Escape'); await wait(450)
-                const b2 = await st()
-                if (b2.bot !== b0.bot) fail('🔴 AJ: 목록을 닫았더니 보던 봇이 바뀌었다(관리자로 갔다) ' + JSON.stringify({ b0, b2 }))
-              }
-              /**
-               * 🔴 **AK (2026-09-24 Dave · 폰 세 가지)**
-               *  ① *«플러스 → 사진에서 고르기 를 눌렀을 때 세 개의 메뉴가 뜨는 대신 바로 사진첩이 … 무조건 다 1depth»* —
-               *     세 줄짜리 시트는 **iOS 것**이라 웹앱이 못 건너뛴다. **우리 줄**을 합쳐 겹을 하나 걷었다.
-               *  ② *«채팅창 공간이 너무 길어지면 플러스 버튼이 잘려서 선택이 안 돼»* — 팝업 머리가 화면 위로 넘어가면 안 된다.
-               *  ③ *«대기 화면이 나오면 채팅의 맨 아래 화면까지 안 보이는 버그»* — 아래 여백이 **탭 바 높이까지** 비워야 한다.
-               */
-              {
-                if ((await view()) === 'list') { await hp.keyboard.press('Escape'); await wait(400) }
-                await tapNav(hp, 'chat'); await wait(500)   // ⚠ 앞 검사가 문서·폴더에 있을 수 있다 — 채팅으로 데려온다
-                // ③ — `.tobot` 은 이미 탭 바를 세는데 `.chat-body` 는 안 셌다. 둘이 같은 셈을 써야 한다
-                const pad = await hp.evaluate(() => {
-                  const col = document.querySelector('.col.chat'), body = document.querySelector('.chat-body'), tb = document.querySelector('.tabbar')
-                  return { pb: parseFloat(getComputedStyle(body).paddingBottom), footh: parseFloat(getComputedStyle(col).getPropertyValue('--footh')) || 0, tab: tb ? tb.getBoundingClientRect().height : 0 }
-                })
-                if (pad.tab > 0 && pad.pb < pad.footh + pad.tab - 2) fail('🔴 AK: 대화 아래 여백이 탭 바 높이만큼 모자라다 — 맨 아래 줄이 가린다 ' + JSON.stringify(pad))
-                // ①② — 입력창을 길게 만든 뒤 + 를 연다
+                const pad = await hp.evaluate(() => { const col = document.querySelector('.col.chat'), body = document.querySelector('.chat-body'); return { pb: parseFloat(getComputedStyle(body).paddingBottom), footh: parseFloat(getComputedStyle(col).getPropertyValue('--footh')) || 0 } })
+                if (!pad.footh || pad.pb < pad.footh - 2) fail('🔴 AK: 대화 아래 여백이 입력창 높이만큼 모자라다 — 맨 아래 줄이 가린다 ' + JSON.stringify(pad))
                 await hp.fill('.composer .cin', Array.from({ length: 8 }, (_, i) => `길게 쓴 줄 ${i + 1}`).join('\n')); await wait(400)
-                // ⚠ 합성 클릭은 «입력칸 초점 해제 → 입력창이 움직임 → click 이 안 남» 순서를 타서 팝업이 안 열린다
-                //   (실기기 탭은 그 문제가 없다 — 2026-09-23 AB 에서 배운 자리다). 재려는 것은 **길이**이므로 초점만 먼저 뗀다
+                // ⚠ 합성 클릭은 «입력칸 초점 해제 → 입력창이 움직임 → click 이 안 남» 순서를 타서 팝업이 안 열린다. 재려는 것은 길이이므로 초점만 먼저 뗀다
                 await hp.evaluate(() => document.activeElement?.blur()); await wait(300)
                 await hp.click('.composer.ph .cleft .plusb'); await wait(400)
-                const pop = await hp.evaluate(() => {
-                  const el = document.querySelector('.cpop.plus')
-                  if (!el) return { miss: { view: document.querySelector('.app')?.dataset.view, cls: document.querySelector('.app')?.className, plus: !!document.querySelector('.composer.ph .cleft .plusb'), pops: document.querySelectorAll('.cpop').length } }
-                  const hdr = document.querySelector('.chat-hdr')
-                  return { top: el.getBoundingClientRect().top, ceil: hdr ? hdr.getBoundingClientRect().bottom : 0, rows: [...el.querySelectorAll('.prow2 .t b')].map((b2) => b2.textContent ?? '') }
-                })
-                if (!pop || pop.miss) fail('AK: 입력창이 길 때 + 팝업이 안 열렸다 ' + JSON.stringify(pop))
-                if (pop.top < pop.ceil - 1) fail('🔴 AK: 입력창이 길어지자 + 팝업 머리가 화면(헤더) 위로 잘렸다 — 윗줄을 못 누른다 ' + JSON.stringify(pop))
-                if (pop.rows.some((r) => /사진에서 고르기/.test(r))) fail('🔴 AK: + 메뉴에 아직 우리가 만든 겹(「사진에서 고르기」)이 있다 ' + JSON.stringify(pop.rows))
-                if (!pop.rows.some((r) => /사진·파일 고르기/.test(r))) fail('🔴 AK: 사진과 파일을 합친 한 줄이 없다 ' + JSON.stringify(pop.rows))
-                if (!pop.rows.some((r) => /카메라로 찍기/.test(r))) fail('AK: 카메라(진짜 1depth)는 남아 있어야 한다 ' + JSON.stringify(pop.rows))
+                const pop = await hp.evaluate(() => { const el = document.querySelector('.cpop.plus'); if (!el) return null; return { top: el.getBoundingClientRect().top, ceil: document.querySelector('.th')?.getBoundingClientRect().bottom ?? 0, rows: [...el.querySelectorAll('.prow2 .t b')].map((b2) => b2.textContent ?? '') } })
+                if (!pop) fail('AK: 입력창이 길 때 + 팝업이 안 열렸다 ' + (await view()))
+                if (!pop.ceil || pop.top < pop.ceil - 1) fail('🔴 AK: 입력창이 길어지자 + 팝업 머리가 화면(헤더) 위로 잘렸다 — 윗줄을 못 누른다 ' + JSON.stringify(pop))
+                if (pop.rows.some((r) => /사진에서 고르기/.test(r)) || !pop.rows.some((r) => /사진·파일 고르기/.test(r)) || !pop.rows.some((r) => /카메라로 찍기/.test(r))) fail('🔴 AK: + 메뉴는 «사진·파일 고르기» 한 줄과 카메라여야 한다 ' + JSON.stringify(pop.rows))
                 await hp.keyboard.press('Escape'); await hp.fill('.composer .cin', ''); await wait(300)
-                ok(`AK 폰 — 대화 아래 여백 ${pad.pb}px(탭 ${pad.tab}) · + 팝업 안 잘림 · 메뉴 ${pop.rows.length}줄(사진·파일 한 줄)`)
+                ok(`AK 폰 — 대화 아래 여백 ${pad.pb}px(입력창 ${pad.footh}) · + 팝업 안 잘림 · 메뉴 ${pop.rows.length}줄(사진·파일 한 줄)`)
               }
               /**
-               * 🔴 **AL · 안전영역을 두 곳에서 세지 않는다** (`docs/LAYOUT.md` 불변식 1 · 2026-09-24 Dave:
-               *    *«특정 모델뿐만 아니라 **어떤 환경에서도** 이런 불필요한 여백은 만들어지면 안 되거든»*).
-               * ⚠ **브라우저에는 안전영역이 없어서**(`env(safe-area-inset-bottom)` = 0) 이 버그는 검사에
-               *    한 번도 안 잡혔다 — 실기기에서만 빈 띠가 생겼다. 그래서 `--sab` 를 **한 토큰**으로 모아 두고
-               *    여기서 값을 갈아 끼워 실기기를 흉내 낸다.
-               * ⚠ 판정은 «안전영역을 키웠을 때 여백이 **같이 커지는가**» 하나다. 절대 여백은 못 쓴다 —
-               *    목록이 짧아 화면을 안 채우면 아래가 비는 게 정상이라 거짓 빨강이 난다.
-               * ⚠ 범위를 화면별로 좁힌다 — 채팅 입력칸은 어느 탭에서나 살아 있어 늘 그것이 잡힌다(실측).
+               * 🔴 **AR · 폰에서 «전체 복사»** (2026-09-24 Dave) — 코드 복사 단추는 `opacity:0` 이고 마우스를 올려야 나타나서, 터치에서는 보이지도 눌리지도 않았다.
+               *    그래서 「있나」가 아니라 **「보이고 누를 수 있나」**를 잰다. BN(2026-10-07 · IMG_2311) — iPhone 에서 단추가 코드 상자 밑에 깔린 적이 있다.
                */
               {
-                /**
-                 * ⚠ **재는 것은 «바닥에 붙는 UI» 뿐이다.** 스크롤되는 목록(할 일·폴더)을 재면 탭 바가 올라간 만큼
-                 *    다른 줄이 드러나서 여백이 **한 줄 높이만큼 들쭉날쭉**해진다 — 거짓 빨강이다(실측 +10px).
-                 *    안전영역을 두 번 셀 위험이 있는 것은 애초에 **아래에 고정된 것**뿐이다.
-                 */
-                const SCOPE = { chat: '.chat-foot', doc: '.dfoot', files: '.pfoot' }
-                const gapOf = (sel) => hp.evaluate((s2) => {
-                  const tb = document.querySelector('.tabbar'); if (!tb) return null
-                  const top = tb.getBoundingClientRect().top
-                  const root = document.querySelector(s2); if (!root) return null
-                  let low = -1, who = ''
-                  for (const el of root.querySelectorAll('*')) {
-                    if (el.children.length) continue                       // 잎만 — 컨테이너 상자는 패딩을 품어 버그를 0 으로 보이게 한다
-                    if (el.closest('.tabbar') || el.closest('.drawer.left') || el.closest('.tsheet') || el.closest('.backdrop')) continue
-                    const st = getComputedStyle(el)
-                    if (st.visibility === 'hidden' || st.display === 'none' || Number(st.opacity) === 0) continue
-                    const r = el.getBoundingClientRect()
-                    if (r.width < 2 || r.height < 2 || r.bottom > top + 1 || r.bottom < 0) continue
-                    if (r.bottom > low) { low = r.bottom; who = el.className || el.tagName }
-                  }
-                  return low < 0 ? null : { gap: Math.round(top - low), who: String(who).slice(0, 24) }
-                }, sel)
-                const setSab = (v) => hp.evaluate((n) => document.documentElement.style.setProperty('--sab', `${n}px`), v)
-                const dead = [], why = []
-                let openedDoc = false     // ⚠ 내가 연 문서는 내가 닫는다 — 뒤 검사가 «열린 문서가 없을 때» 를 본다
-                if ((await view()) === 'list') { await hp.keyboard.press('Escape'); await wait(400) }
-                /* ⚠ **채팅에서 입력 중이면 탭 바가 숨는다**(AE 계약). 앞 검사가 입력칸에 초점을 두고 끝나면
-                      여기서 잴 탭 바가 없어 검사가 조용히 헛돈다 — 실제로 그랬다. 초점을 먼저 뗀다. */
-                await hp.evaluate(() => document.activeElement?.blur()); await wait(500)
-                for (const [id, sel] of Object.entries(SCOPE)) {
-                  const tab = await hp.$(`.tabbar [data-tab="${id}"]`)
-                  if (!tab) { why.push(`${id}: 탭 없음`); continue }
-                  await tab.click(); await wait(600)
-                  if (id === 'doc' && !(await hp.$('.dfoot'))) {           // 문서는 실제로 열어야 아래 줄이 생긴다
-                    const back = await hp.$('.tabbar [data-tab="files"]')
-                    if (back) { await back.click(); await wait(600); const f = await hp.$('.secb button.trow:not(.dir)'); if (f) { await f.click(); await wait(900); openedDoc = true } }
-                    await tab.click(); await wait(600)
-                  }
-                  await setSab(0); await wait(200); const g0 = await gapOf(sel)
-                  await setSab(34); await wait(200); const g1 = await gapOf(sel)
-                  await setSab(0)
-                  if (!g0 || !g1) { why.push(`${id}: ${sel} 안에서 잴 잎이 없음`); continue }
-                  dead.push({ id, grow: g1.gap - g0.gap, gap: g1.gap, who: g1.who })
-                }
-                const twice = dead.filter((d) => d.grow > 2)
-                if (twice.length) fail('🔴 AL: 안전영역을 두 곳에서 세는 화면이 있다(그만큼 빈 띠가 생긴다) ' + JSON.stringify(twice))
-                if (!dead.some((d) => d.id === 'doc')) fail('AL: 문서 화면을 못 재 봤다 — 검사가 헛돌았다 ' + JSON.stringify({ dead, why, tabs: await hp.$$eval('.tabbar [data-tab]', (r) => r.map((x) => x.dataset.tab)).catch(() => null), view: await view() }))
-              /**
-               * 🔴 **AR · 폰에서 «전체 복사» 와 «루틴»** (2026-09-24 Dave: *«모바일에서 코드블록 및 텍스트 문서
-               *    내용 전체 복사 기능이 없어 … 폴더 섹션에 모바일에서도 루틴 메뉴 추가해줘»*).
-               * ⚠ 코드 복사 단추는 **원래 있었다** — `opacity:0` 이고 마우스를 올려야 나타나서, 터치에서는
-               *    보이지도 눌리지도 않았다. 그래서 「있나」가 아니라 **「보이고 누를 수 있나」**를 잰다.
-               */
-              {
-                const home = await hp.$('.tabbar [data-tab="chat"]'); if (home) { await home.click(); await wait(500) }
                 const cb = await hp.evaluate(() => {
                   const bar = document.querySelector('.md .cbbar'); if (!bar) return null
-                  const b = bar.querySelector('.cp'); const cs = getComputedStyle(bar)
-                  const r = b ? b.getBoundingClientRect() : null
-                  b?.scrollIntoView({ block: 'center' })   // 화면 밖이면 elementFromPoint 가 null 이다 — 먼저 보이는 자리로
-                  const rr = b ? b.getBoundingClientRect() : null
-                  const top = rr ? document.elementFromPoint(rr.left + rr.width / 2, rr.top + rr.height / 2) : null
-                  const hit = top
-                  return { op: Number(cs.opacity), pe: cs.pointerEvents, h: r ? Math.round(r.height) : 0, txt: b ? (b.textContent ?? '') : '', hit: !!hit && (hit === b || b.contains(hit)), after: bar.previousElementSibling?.tagName === 'PRE', z: Number(cs.zIndex) || 0 }
+                  const b = bar.querySelector('.cp'), cs = getComputedStyle(bar), r = b ? b.getBoundingClientRect() : null
+                  b?.scrollIntoView({ block: 'center' })
+                  const rr = b ? b.getBoundingClientRect() : null, hit = rr ? document.elementFromPoint(rr.left + rr.width / 2, rr.top + rr.height / 2) : null
+                  return { op: Number(cs.opacity), pe: cs.pointerEvents, h: r ? Math.round(r.height) : 0, hit: !!hit && (hit === b || b.contains(hit)), after: bar.previousElementSibling?.tagName === 'PRE', z: Number(cs.zIndex) || 0 }
                 })
                 if (!cb) fail('AR: 코드 블록이 화면에 없어 복사 단추를 못 쟀다 — 검사가 헛돈다')
-                if (cb.op < 1 || cb.pe === 'none') fail('🔴 AR: 폰에서 코드 복사 단추가 안 보이거나 안 눌린다(올려놓기가 없는 기기다) ' + JSON.stringify(cb))
-                // BN (2026-10-07 · IMG_2311) — iPhone 에서 단추가 코드 상자 밑에 깔렸다. 누른 자리에 단추가 있고, 머리줄은 pre 뒤 · 쌓임 순서가 있다
+                if (cb.op < 1 || cb.pe === 'none') fail('🔴 AR: 폰에서 코드 복사 단추가 안 보이거나 안 눌린다 ' + JSON.stringify(cb))
                 if (!cb.hit || !cb.after || cb.z < 1) fail('🔴 BN: 코드 복사 단추가 코드 상자에 가려질 수 있다 ' + JSON.stringify(cb))
-                if (cb.h < 30) fail('🔴 AR: 코드 복사 단추가 손가락으로 누르기엔 작다(보이는 크기 30px + 누를 넓이 44px 계약) ' + JSON.stringify(cb))
-                // 폴더 탭에 루틴이 있나
-                const ft = await hp.$('.tabbar [data-tab="files"]'); if (ft) { await ft.click(); await wait(600) }
-                // 오른쪽 패널(2026-11-14) — 루틴은 절이 아니라 도구 막대의 단추다. 누르면 목록이 뜬다
-                const rt = await hp.evaluate(() => [...document.querySelectorAll('.panel .ptools .tb')].map((x) => (x.textContent ?? '').trim()))
-                if (!rt.some((t) => /^루틴/.test(t))) fail('🔴 AR: 폰 「폴더」 탭에 루틴이 없다 ' + JSON.stringify(rt))
-                /* 🔴 CF-4 · 폰 루틴 시트는 편집 칸이 화면 폭을 쓴다 (2026-10-12 Dave: «루틴은 모바일에서 안 보여»).
-                      종전엔 목록 240px 가 옆에 붙어 374px 시트에 편집 칸이 92px — 단추 글자가 세로로 꺾였다 */
-                {
-                  await hp.click('.panel .ptools .tb.rt')
-                  await hp.waitForSelector('.spop.rtpop button.kv', { timeout: 3000 }); await wait(300)
-                  const rtBtn = await hp.evaluate(() => { const b = [...document.querySelectorAll('.spop.rtpop button.kv')].find((x) => /루틴 (고치기|추가)/.test(x.textContent ?? '')); b?.click(); return !!b })
-                  if (!rtBtn) fail('CF-4: 도구 막대의 루틴 목록에 «루틴 편집/추가» 가 없다 — 검사가 헛돈다')
-                  await wait(400)
-                  await hp.evaluate(() => { if (!document.querySelector('.modal.rted textarea')) { const n = [...document.querySelectorAll('.modal.rted button.srow')].find((x) => /새 루틴/.test(x.textContent ?? '')); n?.click() } })
-                  await wait(300)
-                  const sw = await hp.evaluate(() => { const t = document.querySelector('.modal.rted textarea'); return { ta: t ? Math.round(t.getBoundingClientRect().width) : 0, vw: innerWidth } })
-                  if (!sw.ta) fail('CF-4: 폰에서 루틴 시트의 편집 칸을 못 찾았다 — 검사가 헛돈다')
-                  else if (sw.ta < sw.vw * 0.7) fail('🔴 CF-4: 폰 루틴 시트의 편집 칸이 너무 좁다 ' + JSON.stringify(sw))
-                  await hp.evaluate(() => { const c = [...document.querySelectorAll('.modal.rted .modal-f button')].find((x) => /취소/.test(x.textContent ?? '')); c?.click() })
-                  await wait(300)
-                  ok(`CF-4 폰 루틴 시트 — 편집 칸 ${sw.ta}/${sw.vw}px`)
-                }
-                const td = await hp.$('.tabbar [data-tab="todo"]'); if (td) { await td.click(); await wait(600) }
-                const rt2 = await hp.evaluate(() => [...document.querySelectorAll('.panel .sech, .panel .ptools .tb')].map((x) => (x.textContent ?? '').trim()))
-                if (rt2.some((t) => /루틴/.test(t))) fail('🔴 AR: 「할 일」 탭에는 루틴이 없어야 한다(그 탭은 지금 할 일만) ' + JSON.stringify(rt2))
-                if (home) { await home.click(); await wait(500) }
-                ok(`AR 폰 — 코드 복사 단추 보임·누를 수 있음(${cb.h}px) · 폴더 탭에 루틴 · 할 일 탭에는 없음`)
+                if (cb.h < 30) fail('🔴 AR: 코드 복사 단추가 손가락으로 누르기엔 작다 ' + JSON.stringify(cb))
+                ok(`AR 폰 — 코드 복사 단추 보임·누를 수 있음(${cb.h}px)`)
               }
-                /* ⚠ 다음 검사는 «열린 문서가 없고 채팅에서 시작» 을 전제한다 — **내가 바꾼 것은 내가 되돌린다.**
-                      안 되돌리면 뒤의 AD 검사가 «빈 문서 화면이 안 나온다» 로 엉뚱하게 빨개진다(실측). */
-                if (openedDoc) { const d = await hp.$('.tabbar [data-tab="doc"]'); if (d) { await d.click(); await wait(500); await hp.click('.col.doc'); await hp.keyboard.press('ControlOrMeta+w'); await wait(600) } }
-                const home = await hp.$('.tabbar [data-tab="chat"]'); if (home) { await home.click(); await wait(600) }
+              /** 🔴 AD · 문서 칸은 **비어 있어도 눌린다** — 흐린 단추는 「고장」 으로 읽힌다. 돌아오면 그 대화다 */
+              await hp.click('.th-v [data-v="doc"]'); await wait(450)
+              { const de = await hp.evaluate(() => ({ view: document.querySelector('.app').dataset.view, empty: document.querySelector('.drawer.right .empty')?.textContent ?? null, tree: !!document.querySelector('.drawer.right .trow') })); if (de.view !== 'doc' || !/연 문서가 없어요/.test(de.empty ?? '') || de.tree) fail('🔴 AD: 문서가 없을 때 빈 문서 화면이 안 나온다 ' + JSON.stringify(de)) }
+              await hp.locator('.th-v [data-v="chat"]:visible').last().click(); await wait(400); if ((await view()) !== 'chat') fail('AD: 문서 칸에서 «대화» 로 못 돌아왔다 ' + (await view()))
+              /**
+               * 🔴 **AL · 안전영역을 두 곳에서 세지 않는다** (`docs/LAYOUT.md` 불변식 1 · 2026-09-24 Dave).
+               * ⚠ 브라우저에는 안전영역이 없어서(`env(safe-area-inset-bottom)` = 0) 실기기에서만 빈 띠가 생겼다. `--sab` 를 갈아 끼워 실기기를 흉내 낸다.
+               * ⚠ 재는 것은 «바닥에 붙는 UI» 뿐이다 — 34px 을 주면 바닥과의 사이가 많아야 34px 커진다. 두 번 세면 68px 이 된다.
+               */
+              {
+                const gapOf = (sel) => hp.evaluate((q) => { const root = document.querySelector(q); if (!root) return null; let low = -1, who = ''
+                  for (const el of root.querySelectorAll('*')) { if (el.children.length) continue; const cs = getComputedStyle(el), r = el.getBoundingClientRect(); if (cs.visibility === 'hidden' || cs.display === 'none' || Number(cs.opacity) === 0 || r.width < 2 || r.height < 2 || r.bottom > innerHeight + 1 || r.bottom < 0) continue; if (r.bottom > low) { low = r.bottom; who = el.className || el.tagName } }
+                  return low < 0 ? null : { gap: Math.round(innerHeight - low), who: String(who).slice(0, 24) } }, sel)
+                const setSab = (v) => hp.evaluate((n) => document.documentElement.style.setProperty('--sab', `${n}px`), v), dead = []
+                const measure = async (id, sel) => { await setSab(0); await wait(200); const g0 = await gapOf(sel); await setSab(34); await wait(200); const g1 = await gapOf(sel); await setSab(0); if (!g0 || !g1) fail(`AL: ${id} 화면을 못 재 봤다 — 검사가 헛돌았다 ` + JSON.stringify({ g0, g1, view: await view() })); dead.push({ id, grow: g1.gap - g0.gap, gap: g1.gap, who: g1.who }) }
+                await hp.evaluate(() => document.activeElement?.blur()); await wait(400); await measure('chat', '.chat-foot')
+                await phoneTab(hp, bot.id, 'files'); await measure('tabs', '.tabbar'); await hp.click('.drawer.right button.trow:not(.dir)'); await wait(900); await hp.waitForSelector('.dfoot', { timeout: 5000 }).catch(() => {}); await measure('doc', '.dfoot')
+                const twice = dead.filter((d) => d.grow > 36); if (twice.length) fail('🔴 AL: 안전영역을 두 곳에서 세는 화면이 있다(그만큼 빈 띠가 생긴다) ' + JSON.stringify(twice))
                 ok(`AL 죽은 여백 — ${dead.map((d) => `${d.id} ${d.gap}px(+${d.grow})`).join(' · ')}`)
               }
-              // 아래 검사들은 «목록이 열린 채» 를 본다 — 도로 열어 둔다
-              if ((await view()) !== 'list') { await drag(8, 500, 260, 505); await wait(400) }
-              if ((await view()) !== 'list') fail('AI: 봇 목록을 다시 못 열었다 ' + (await view()))
-              const dl = await hp.evaluate(() => { const d = document.querySelector('.drawer.left'); return { open: d?.classList.contains('open'), home: !!d?.querySelector('.mhome'), rows: d?.querySelectorAll('.mrow').length ?? 0, w: d?.getBoundingClientRect().width, scrim: !!document.querySelector('.scrim') } })
-              // 폰의 폴더 목록은 화면을 다 덮는다(2026-11-13 Dave «그냥 전체로 보이게» · 목업 «가») — 오른쪽 끝도 목록이라 뒤의 대화 화면이 안 비친다
-              { const edge = await hp.evaluate(() => !!document.elementFromPoint(window.innerWidth - 2, 400)?.closest('.drawer.left')); if (!edge) fail('🔴 AD: 폰 목록의 오른쪽 끝에 뒤 화면이 비친다(전체 폭이 아니다)') }
-              if (!dl.open || !dl.home || dl.rows < 2 || Math.abs(dl.w - 500) > 1 || !dl.scrim) fail('AD: 왼쪽 서랍 = 봇 목록(홈) ' + JSON.stringify(dl))
+              // 문서에서 가장자리 👉 · ‹ — 그 프로젝트 첫 화면으로
+              await drag(8, 500, 260, 505); if ((await view()) !== 'panel') fail('AH: 문서에서 가장자리 👉 → 프로젝트 첫 화면 ' + (await view()))
               /**
-               * 🔴 **AQ · 목록은 «맨 위 레이어» 로 덮고, 뒤 화면은 제자리에 선다** (2026-09-24 Dave · IMG_2124:
-               *    *«폴더보드 자체가 레이어상 더 위에 있어야 … 리스트 부분만 와야 하는데 뒤에 배경이 같이 따라오거든»*).
-               * ⚠ Dave 가 본 그림은 **우리 서랍이 아니라 사파리의 뒤로 쓸기**였다(화면 전체가 밀리고 옛 스냅숏이 따라온다).
-               *    그래도 «우리 것은 그렇지 않다» 를 수치로 못 박아 둔다 — 다음에 같은 신고가 오면 어느 쪽인지 바로 갈린다.
+               * 🔴 **S-2 · 맥 알림 배너를 눌렀을 때** (2026-09-21 Dave) — 셸은 `location.hash` 만 놓는다. 서랍이 덮여 있어도 그 대화로 가야 한다.
                */
-              {
-                const lay = await hp.evaluate(() => {
-                  const z = (sel) => { const el = document.querySelector(sel); return el ? Number(getComputedStyle(el).zIndex) || 0 : null }
-                  const c = document.querySelector('.col.chat')
-                  return { drawer: z('.drawer.left'), scrim: z('.scrim'), right: z('.drawer.right'), chatLeft: c ? Math.round(c.getBoundingClientRect().left) : null }
-                })
-                if (lay.drawer === null || lay.scrim === null) fail('AQ: 서랍·스크림을 못 찾았다 ' + JSON.stringify(lay))
-                if (!(lay.drawer > lay.scrim)) fail('🔴 AQ: 봇 목록이 스크림보다 위가 아니다(뒤에 있는 것처럼 보인다) ' + JSON.stringify(lay))
-                if (lay.right !== null && !(lay.drawer > lay.right)) fail('🔴 AQ: 봇 목록이 다른 서랍보다 위가 아니다 ' + JSON.stringify(lay))
-                if (lay.chatLeft !== 0) fail('🔴 AQ: 목록을 여는데 뒤 화면이 같이 밀렸다(배경이 따라온다) ' + JSON.stringify(lay))
-                ok(`AQ 목록 레이어 — 서랍 z=${lay.drawer} > 스크림 ${lay.scrim} · 뒤 화면 제자리(x=${lay.chatLeft})`)
-              }
-              await hp.screenshot({ path: 'test/tmp/h-narrow-left.png' })
-              // 🔴 👈 는 아예 없다 — 무엇을 해도 아무 일이 없어야 한다
-              await drag(470, 30, 250, 35); if ((await view()) !== 'list') fail('🔴 AD: 👈 가 아직 살아 있다 ' + (await view()))
-              // 돌아가는 길 = 목록에서 지금 폴더 줄 누르기. 전체 폭이 되어 누를 어둠막 띠가 없다(2026-11-13)
-              await hp.click(`.drawer.left .mrow[data-bot="${bot.id}"]`); await wait(450)
-              { const back = await hp.evaluate(() => ({ view: document.querySelector('.app').dataset.view, bot: new URLSearchParams(location.hash.slice(1)).get('bot') })); if (back.view !== 'chat' || back.bot !== bot.id) fail('AD: 목록에서 지금 폴더 줄 → 그 대화 ' + JSON.stringify(back)) }
-              await drag(380, 500, 150, 505); if ((await view()) !== 'chat') fail('🔴 AD: 채팅에서 👈 가 뭔가를 열었다 ' + (await view()))
-
-              /** AD · 하단 탭이 화면을 가른다 — 「할 일」과 「폴더」는 **다른 화면**이다 */
-              await tapNav(hp, 'files'); await wait(450); if ((await view()) !== 'panel') fail('AD: 탭 «폴더» ' + (await view()))
-              await hp.screenshot({ path: 'test/tmp/h-narrow-right.png' })
-              const paneOf = () => hp.evaluate(() => ({
-                ttl: document.querySelector('.drawer.right .hdr .ttl')?.textContent ?? null,
-                secs: [...document.querySelectorAll('.drawer.right .sech span:not(.c):not(.tools):not(.sp)')].map((x) => x.textContent?.trim()).filter(Boolean),
-                tree: !!document.querySelector('.drawer.right .trow'),
-                foot: !!document.querySelector('.drawer.right .pfoot'),
-                bar: [...document.querySelectorAll('.drawer.right .ptools .tb')].map((x) => (x.textContent ?? '').trim().replace(/\s*\d+$/, '') || x.getAttribute('aria-label')),
-                ov: !!document.querySelector('.drawer.right .ovw'),
-                on: document.querySelector('.tabbar .tb.on')?.dataset.tab ?? null,
-              }))
-              let pane = await paneOf()
-              if (pane.ttl !== '폴더' || !pane.tree) fail('AD: 「폴더」 탭은 파일만 보여야 한다 ' + JSON.stringify(pane))
-              /* 🔴 **AR 에서 「루틴」은 뺐다** (2026-09-24 Dave 가 AD 결정을 뒤집었다: *«폴더 섹션에 모바일에서도
-                    루틴 메뉴 추가해줘»*). 루틴이 **도는지 보고 손보는 일**은 오히려 폰에서 더 자주 생긴다.
-                 ⚠ 세션·명령·스킬은 그대로 뺀다 — 그것들은 만들고 고치는 자리가 데스크톱이다. */
-              for (const bad of ['대화', '명령 · 스킬']) if (pane.secs.includes(bad) || pane.bar.includes(bad)) fail(`🔴 AD: 「폴더」 탭에 «${bad}» 이 남아 있다 · ` + JSON.stringify(pane))
-              // 오른쪽 패널(2026-11-14) — 폰 「폴더」 탭은 개요 · 파일 · 도구 막대(루틴 · ⋯)
-              if (!pane.ov || JSON.stringify(pane.bar) !== JSON.stringify(['루틴', '이 봇'])) fail('오른쪽 패널: 폰 「폴더」 탭에 개요나 도구 막대(루틴 · ⋯)가 없다 · ' + JSON.stringify(pane))
-              if (!pane.foot) fail('AD: 지우기·은퇴 줄은 폴더 탭 아래에 남아야 한다 ' + JSON.stringify(pane))
-              if (pane.on !== 'files') fail('AD: 탭 표시가 «폴더» 여야 한다 ' + JSON.stringify(pane))
-              await tapNav(hp, 'todo'); await wait(450)
-              pane = await paneOf()
-              if (pane.ttl !== '할 일') fail('🔴 AD: 「할 일」 탭이 「폴더」 탭과 같은 화면이다 ' + JSON.stringify(pane))
-              if (pane.tree) fail('🔴 AD: 「할 일」 탭에 파일 트리가 보인다 — 둘이 똑같으면 의미가 없다 ' + JSON.stringify(pane))
-              // 🔴 세션 줄(2026-11-13 Dave 카드) · 9/24 AG «세션은 할 일 위에 같이 보인다» 를 뒤집었다 — 폰의 세션 목록은 「할 일」 탭이 아니라
-              //    채팅 머리줄의 세션 이름 → 바닥 시트에 있다(«세션 줄이 보인다» 는 아래 채팅 화면에서 시트로 잰다)
-              const sessTop = await hp.evaluate(() => { const secs = [...document.querySelectorAll('.drawer.right .sech')].map((x) => x.textContent?.trim().slice(0, 4)); const rows = document.querySelectorAll('.drawer.right .srow').length; return { secs, rows } })
-              if (pane.secs.includes('대화') || sessTop.rows) fail('🔴 대화 줄: 「할 일」 탭에 대화 목록이 남아 있다(폰은 머리줄 → 시트) ' + JSON.stringify({ pane, sessTop }))
-              if (pane.foot || pane.bar.length || pane.ov) fail('AD: 지우기·은퇴(도구 막대)와 개요는 할 일 탭에는 없어야 한다 ' + JSON.stringify(pane))
-              if (pane.on !== 'todo') fail('AD: 탭 표시가 «할 일» 이어야 한다 ' + JSON.stringify(pane))
-
-              /** 🔴 AD · 모든 화면의 좌상단 = 봇 목록 (화면마다 다른 데로 가지 않는다) */
-              const topLeft = async (what) => { await hp.click('.drawer.right .hdr .rb.glassb'); await wait(400); if ((await view()) !== 'list') fail(`🔴 AD: ${what} 의 좌상단이 봇 목록으로 안 간다 · ` + (await view())); await hp.keyboard.press('Escape'); await wait(300) }
-              /**
-               * 🔴 **AG · 봇 목록은 «있던 화면» 위로 미끄러진다** (2026-09-24 Dave: «채팅창에서 슬라이딩이 나온다»).
-               *    종전에는 목록으로 가는 순간 오른쪽 서랍이 먼저 사라져 **채팅이 드러난 뒤** 목록이 덮였다.
-               */
-              await hp.click('.drawer.right .hdr .rb.glassb'); await wait(450)
-              const kept = await hp.evaluate(() => ({ view: document.querySelector('.app').dataset.view, right: !!document.querySelector('.drawer.right.open'), left: !!document.querySelector('.drawer.left.open'), ttl: document.querySelector('.drawer.right .hdr .ttl')?.textContent ?? null }))
-              if (kept.view !== 'list' || !kept.left) fail('AG: 좌상단이 봇 목록을 안 연다 ' + JSON.stringify(kept))
-              if (!kept.right || kept.ttl !== '할 일') fail('🔴 AG: 목록을 여는 순간 있던 화면이 사라졌다(채팅이 드러난다) ' + JSON.stringify(kept))
-              const zs = await hp.evaluate(() => { const z = (q) => { const e = document.querySelector(q); return e ? +getComputedStyle(e).zIndex : null }; return { left: z('.drawer.left'), scrim: z('.scrim'), right: z('.drawer.right') } })
-              if (!(zs.left > zs.scrim && zs.scrim > zs.right)) fail('AG: 목록 > 스크림 > 있던 화면 차례가 아니다 ' + JSON.stringify(zs))
-              /**
-               * 🔴 **AH · 목록을 도로 넣으면 있던 화면으로 돌아간다** (2026-09-24 Dave: «항상 채팅 화면으로 가더라»).
-               *    목록은 덮개일 뿐이라 걷으면 밑에 있던 것이 나와야 한다.
-               */
-              await hp.keyboard.press('Escape'); await wait(400)
-              const back1 = await hp.evaluate(() => ({ view: document.querySelector('.app').dataset.view, ttl: document.querySelector('.drawer.right .hdr .ttl')?.textContent ?? null }))
-              if (back1.view !== 'panel' || back1.ttl !== '할 일') fail('🔴 AH: 목록을 닫았더니 「할 일」이 아니라 딴 데로 갔다 ' + JSON.stringify(back1))
-              await tapNav(hp, 'files'); await wait(400); await topLeft('폴더')
-              // 문서에서도 같다 — 닫으면 문서로 돌아온다
-              await tapNav(hp, 'doc'); await wait(450)
-              await hp.click('.drawer.right .hdr .rb.glassb'); await wait(450)
-              await hp.keyboard.press('Escape'); await wait(400)
-              if ((await view()) !== 'doc') fail('🔴 AH: 문서에서 목록을 닫았더니 문서로 안 돌아왔다 ' + (await view()))
-              await tapNav(hp, 'chat'); await wait(350)
-              /** 🔴 세션 줄 · 폰의 세션 목록은 채팅 머리줄의 세션 이름을 누르면 뜨는 바닥 시트다 — 9/24 AG «세션 줄이 하나도 안 보인다» 를 여기로 옮겨 잰다 */
-              {
-                await hp.click('.chat-hdr .hnb'); await hp.waitForSelector('.tsheet.sesssheet', { timeout: 3000 }).catch(() => {}); await wait(350)
-                const sh = await hp.evaluate(() => ({ sheet: !!document.querySelector('.tsheet.sesssheet'), rows: document.querySelectorAll('.tsheet.sesssheet .srow[data-sid]').length }))
-                if (!sh.sheet || !sh.rows) fail('🔴 AG: 폰에서 대화 줄이 하나도 안 보인다(머리줄 → 바닥 시트) ' + JSON.stringify(sh))
-                await hp.click('.tsheet.sesssheet .mx'); await wait(350)
-                if (await hp.$('.tsheet.sesssheet')) fail('대화 시트: 닫기 단추로 안 닫혔다 — 뒤 검사가 시트에 가린다(검사 전제)')
-              }
-
-              /** 🔴 AD · 문서 탭은 **비어 있어도 눌린다** — 흐린 단추는 「고장」 으로 읽힌다 */
-              await hp.evaluate(() => { const b = document.querySelector('.tabbar [data-tab="doc"]'); if (b?.disabled) throw new Error('문서 탭이 disabled 다') })
-              await tapNav(hp, 'doc'); await wait(450)
-              const de = await hp.evaluate(() => ({ view: document.querySelector('.app').dataset.view, empty: document.querySelector('.drawer.right .empty')?.textContent ?? null, tree: !!document.querySelector('.drawer.right .trow') }))
-              if (de.view !== 'doc' || !/연 문서가 없어요/.test(de.empty ?? '') || de.tree) fail('🔴 AD: 문서가 없을 때 빈 문서 화면이 안 나온다 ' + JSON.stringify(de))
-              await hp.keyboard.press('Escape'); await wait(350)
-
-              /** 🔴 AD · 탭은 **숨지 않는다** (2026-09-23 Dave: 숨어도 채팅 높이가 안 변해 버는 자리가 없다) */
-              const barY = () => hp.evaluate(() => { const b = document.querySelector('.tabbar'); return b ? Math.round(b.getBoundingClientRect().top) : null })
-              const y0 = await barY()
-              await hp.evaluate(() => { const el = document.querySelector('.chat-scroll'); el.scrollTop = 0; el.dispatchEvent(new Event('scroll')); el.scrollTop = 600; el.dispatchEvent(new Event('scroll')) }); await wait(400)
-              if ((await barY()) !== y0) fail('🔴 AD: 내려 읽었더니 탭이 움직였다 — 고정이어야 한다')
-              if (await hp.$('.tabbar.hide')) fail('AD: 숨김 클래스가 아직 붙는다')
-              /** 🔴 AD · 입력칸과 탭 사이 여백 — 안전영역을 두 번 빼지 않는다(«여백이 너무 많다») */
-              const gap = await hp.evaluate(() => { const c = document.querySelector('.composer').getBoundingClientRect(); const b = document.querySelector('.tabbar').getBoundingClientRect(); return Math.round(b.top - c.bottom) })
-              if (gap < 0 || gap > 14) fail('🔴 AD: 입력칸과 하단 탭 사이 여백이 적절하지 않다 · ' + gap + 'px')
-              /** 🔴 AG · 네 화면의 **머리말 글씨와 좌상단 아이콘**이 같다 (2026-09-24 Dave) */
-              const hdrOf = async () => hp.evaluate(() => {
-                const h = document.querySelector('.drawer.right .hdr') ?? document.querySelector('.chat-hdr')
-                const t = h?.querySelector('.ttl') ?? h?.querySelector('.hnb')
-                const b = h?.querySelector('button')
-                return { size: t ? Math.round(parseFloat(getComputedStyle(t).fontSize)) : null, icon: b?.querySelector('svg path')?.getAttribute('d')?.slice(0, 12) ?? null }
-              })
-              await tapNav(hp, 'chat'); await wait(400); const hChat = await hdrOf()
-              await tapNav(hp, 'todo'); await wait(400); const hTodo = await hdrOf()
-              await tapNav(hp, 'files'); await wait(400); const hFiles = await hdrOf()
-              await tapNav(hp, 'doc'); await wait(450); const hDoc = await hdrOf()
-              const sizes = [hChat.size, hTodo.size, hFiles.size, hDoc.size]
-              if (new Set(sizes).size !== 1) fail('🔴 AG: 상단 머리말 글씨 크기가 화면마다 다르다 ' + JSON.stringify({ sizes, hChat, hTodo, hFiles, hDoc }))
-              const icons = [hChat.icon, hTodo.icon, hFiles.icon, hDoc.icon]
-              if (new Set(icons).size !== 1) fail('🔴 AG: 좌상단 버튼이 화면마다 다르다 ' + JSON.stringify(icons))
-              await tapNav(hp, 'chat'); await wait(350)
-              await hp.screenshot({ path: 'test/tmp/ad-phone.png' })
-              // ☰ 로도 레일 · ⎋ → 닫힘(좁힌 맥 창의 길 — 전체 폭이라 어둠막 띠는 없다)
-              await hp.click('.chat-hdr .hb-menu'); await wait(400); if ((await view()) !== 'list') fail('H 좁음: ☰ → 레일')
-              await hp.keyboard.press('Escape'); await wait(350); if ((await view()) !== 'chat') fail('H 좁음: ⎋ → 목록 닫힘 ' + (await view()))
-              /**
-               * 🔴 **S-2 · 맥 알림 배너를 눌렀을 때** (2026-09-21 Dave: «알림 버튼을 클릭했을 때 해당 세션으로 이동하는 문제»).
-               *    셸(`desktop/main.js` 의 `navigate`)은 `location.hash` 만 놓는다 — 앱 안의 벨처럼 화면을 바꿔 주지 않는다.
-               *    서랍이 덮여 있으면 뒤에서 폴더만 바뀌고 화면은 그대로였다(= 아무 일도 안 일어난 것처럼 보인다).
-               */
-              await hp.click('.chat-hdr .hb-menu'); await wait(400); if ((await view()) !== 'list') fail('S-2: 서랍을 먼저 열어야 한다')
               const sidB = (await api(`/bots/${bot.id}/sessions`, { name: 's2-banner' })).id
               await hp.evaluate((h) => { location.hash = h }, `bot=${bot.id}&s=${sidB}`); await wait(700)
               const land = await hp.evaluate(() => ({ view: document.querySelector('.app').dataset.view, s: new URLSearchParams(location.hash.slice(1)).get('s'), drawer: !!document.querySelector('.drawer.left.open') }))
               if (land.view !== 'chat' || land.s !== sidB || land.drawer) fail('🔴 S-2: 배너처럼 해시만 놓았는데 화면이 그 대화로 안 갔다 ' + JSON.stringify(land))
-              await fetch(base + `/api/sessions/${sidB}`, { method: 'DELETE' })
-              // 서랍 상태 기억 — 패널을 연 채 앱을 다시 켜면(해시 없이) 그 칸으로 돌아온다
-              await tapNav(hp, 'files'); await wait(500)
-              await hp.goto(base + '/'); await wait(1200)
-              const back = await hp.evaluate(() => ({ view: document.querySelector('.app').dataset.view, bot: new URLSearchParams(location.hash.slice(1)).get('bot') }))
-              if (back.view !== 'panel' || back.bot !== bot.id) fail('H 좁음: 서랍 상태가 재시작 후 기억돼야 한다 ' + JSON.stringify(back))
-              // A 의 순서 · F 의 표시 이름 · 확인 대기 점 — 세 단계가 같은 rows 를 쓴다: 넓음 레일 / 중간 띠 / 좁음 홈의 봇 순서가 같다
-              await hp.keyboard.press('Escape'); await wait(300); await hp.click('.chat-hdr .hb-menu'); await wait(400)
-              const homeOrder = await hp.$$eval('.drawer.left .mrow .bname', (r) => r.map((x) => x.textContent?.trim()))
+              await fetch(base + `/api/sessions/${sidB}`, { method: 'DELETE' }); await wait(400)
+              // A 의 순서 · F 의 표시 이름 — 세 단계가 같은 rows 를 쓴다: 넓음 레일과 좁음 목록의 프로젝트 순서가 같다
+              await phoneTab(hp, bot.id, 'todo'); await hp.click('.tabbar [data-tab="proj"]'); await wait(400)
+              const homeOrder = await hp.$$eval('.drawer.left .mrow[data-bot] .bname', (r) => r.map((x) => x.textContent?.trim()))
               await hp.setViewportSize({ width: 1400, height: 900 }); await wait(500)
               const railOrder = await hp.$$eval('.cols > .col.side .brow .n', (r) => r.map((x) => (x.querySelector('.dn')?.textContent ?? x.textContent ?? '').trim()))
               if (homeOrder.length < 2 || homeOrder.join('|') !== railOrder.slice(0, homeOrder.length).join('|')) fail('H: 세 단계의 봇 순서·표시 이름이 다르다 ' + JSON.stringify({ homeOrder, railOrder }))
@@ -3279,19 +3050,20 @@ try {
         {
           await pg.mouse.move(700, 700)   // 어디에도 안 올려 둔 상태
           await wait(200)
-          // 세션 줄(2026-11-13) — 절 머리의 ＋ 와 목록 끝의 «＋ 새 세션»(BG)은 세션 줄 마지막 탭 뒤의 ＋(`.sstrip > .splus`) 하나가 됐다
-          const ns = await pg.evaluate(() => { const b = document.querySelector('.sstrip > .splus'); if (!b) return null; const st = getComputedStyle(b); const r = b.getBoundingClientRect(); return { op: Number(st.opacity), vis: st.visibility, w: r.width, h: r.height } })
+          // OT · 새 대화는 오른쪽 칸 «할 일» 탭의 «대화» 묶음 끝에 있다(할 일 없이 바로 시작하는 길은 ⌘N 의 적는 칸)
+          await tabOf(pg, 'todo')
+          const ns = await pg.evaluate((q) => { const b = document.querySelector(q); if (!b) return null; const st = getComputedStyle(b); const r = b.getBoundingClientRect(); return { op: Number(st.opacity), vis: st.visibility, w: r.width, h: r.height } }, `${TALK} .sadd`)
           if (!ns) fail('새 대화 +: 단추가 없다')
           if (ns.op < 1 || ns.vis !== 'visible' || ns.w < 8 || ns.h < 8) fail('🔴 새 대화 +: 마우스를 안 올리면 안 보인다 ' + JSON.stringify(ns))
           // BG · 목록 끝에도 ＋ — 마지막 세션 탭 바로 뒤 · 누르면 세션이 하나 는다 (2026-09-27 Dave · 스크린샷_1721)
           {
             const hashBg = await pg.evaluate(() => location.hash)
-            const row = await pg.evaluate(() => { const b = document.querySelector('.sstrip > .splus'); if (!b) return null; const tabs = [...b.parentElement.querySelectorAll(':scope > .stab')]; const st = getComputedStyle(b); return { last: !!tabs.length && b.previousElementSibling === tabs[tabs.length - 1], text: `${b.getAttribute('aria-label') ?? ''} ${b.getAttribute('title') ?? ''}`, op: Number(st.opacity), h: Math.round(b.getBoundingClientRect().height) } })
+            const row = await pg.evaluate((q) => { const b = document.querySelector(`${q} .sadd`); if (!b) return null; const st = getComputedStyle(b); return { last: !!b.previousElementSibling?.matches('.srow[data-sid]'), text: b.textContent ?? '', op: Number(st.opacity), h: Math.round(b.getBoundingClientRect().height) } }, TALK)
             if (!row) fail('BG: 대화 줄 끝에 ＋(새 대화) 단추가 없다')
             else {
               if (!row.last || !/새 대화/.test(row.text) || row.op < 1 || row.h < 20) fail('BG: ＋(새 대화) 단추가 마지막 탭 뒤에 제대로 안 보인다 ' + JSON.stringify(row))
               const n0 = (await api(`/bots/${bot.id}/sessions`)).length
-              await pg.click('.sstrip > .splus'); await wait(900)
+              await pg.click(`${TALK} .sadd`); await wait(900)
               const n1 = (await api(`/bots/${bot.id}/sessions`)).length
               if (n1 !== n0 + 1) fail('BG: 목록 끝 ＋ 를 눌렀는데 대화가 안 늘었다 ' + n0 + '→' + n1)
               const madeBg = (await api(`/bots/${bot.id}/sessions`)).find((x) => !x.lastReplyAt && x.id !== (new URLSearchParams(hashBg.slice(1)).get('s')))
@@ -3312,29 +3084,22 @@ try {
               const chatN = tgt.xs.filter((x) => !isAuto(x)).length, autoN = tgt.xs.filter(isAuto).length
               const firstChat = tgt.xs.find((x) => !isAuto(x))
               await pg.evaluate((id) => { location.hash = `bot=${id}` }, tgt.b.id); await wait(800)
-              // 세션 줄(2026-11-13) — 채팅 세션은 줄의 탭(넘치면 «＋N» 목록)이고, 자동화 세션은 오른쪽 끝 단추(`.sstrip > .smore`)가 여는 목록 안 «자동화» 묶음에 접혀 있다.
-              //    종전 패널 «세션» 절의 숫자 배지는 없어졌다 — «세션 목록은 채팅만» 은 탭 수(보이는 것 + 가려진 것)로 잰다
-              if (!(await pg.$('.sstrip > .smore'))) fail('🔴 CC: 자동화 대화가 있는데 대화 줄 오른쪽 끝 단추(«자동화 N» · «＋N»)가 없다')
-              const sessPop = async () => { if (!(await pg.$('.spop.sessm'))) { await pg.click('.sstrip > .smore'); await pg.waitForSelector('.spop.sessm', { timeout: 3000 }) } await wait(200) }
               const tabsN = await stripTabs(pg)
-              await sessPop()
-              const v = await pg.evaluate(() => { const pop = document.querySelector('.spop.sessm'); return { more: document.querySelector('.sstrip > .smore')?.textContent ?? null, tabs: [...document.querySelectorAll('.sstrip > .stab .n')].map((x) => x.textContent), autoh: pop?.querySelector('.srow.autoh')?.textContent ?? null, autoRows: pop?.querySelectorAll('.srow.auto').length ?? -1, hash: location.hash } })
+              const v = await pg.evaluate((q) => { const pop = document.querySelector(q); return { autoh: pop?.querySelector('.srow.autoh')?.textContent ?? null, autoRows: pop?.querySelectorAll('.srow.auto').length ?? -1, hash: location.hash } }, TALK)
               if (tabsN !== chatN) fail('🔴 CC: 대화 줄의 탭 수가 채팅 대화 수가 아니다(자동화 대화가 탭으로 섰나) ' + JSON.stringify({ tabsN, v, chatN }))
               if (!v.autoh || !v.autoh.includes(String(autoN))) fail('🔴 CC: «자동화 N» 줄이 없다 ' + JSON.stringify(v))
               // 채팅이 있으면 접힌 채로 · 채팅이 없어 자동화 세션이 열렸으면(CM) 보고 있는 세션이 자동화라 펼쳐 보인다
               if (v.autoRows !== (firstChat ? 0 : autoN)) fail('🔴 CC: «자동화» 줄 접힘이 맞지 않다(채팅이 있으면 접힘 · 자동화 대화를 보고 있으면 펼침) ' + JSON.stringify({ v, firstChat: !!firstChat }))
               // CM(2026-10-16) 뒤로 «처음 열 세션» 은 `openSessionOf` 가 정한다 — 채팅이 하나라도 있으면 자동화 세션으로 들어가지 않는다
               if (firstChat && tgt.xs.some((x) => isAuto(x) && v.hash.includes(x.id))) fail('🔴 CC: 채팅 대화가 있는데 처음 연 대화가 자동화 대화가다 ' + JSON.stringify({ hash: v.hash, firstChat: firstChat?.id }))
-              await pg.click('.spop.sessm .srow.autoh'); await wait(400)
-              const opened = await pg.evaluate(() => [...document.querySelectorAll('.spop.sessm .srow.auto')].map((r) => r.querySelector('.ak')?.textContent ?? ''))
+              await pg.click(`${TALK} .srow.autoh`); await wait(400)
+              const opened = await pg.evaluate(() => [...document.querySelectorAll('[data-g="p-talk"] .srow.auto')].map((r) => r.querySelector('.ak')?.textContent ?? ''))
               if (opened.length !== autoN || opened.some((k) => !/^(소통|채널|루틴|봇끼리)$/.test(k))) fail('CC: 펼친 자동화 줄 수·종류 표시가 안 맞다 ' + JSON.stringify({ opened, autoN }))
-              await pg.click('.spop.sessm .srow.auto'); await wait(600)   // 고르면 목록은 닫힌다
+              await pg.click(`${TALK} .srow.auto`); await wait(600)
               const note = await pg.evaluate(() => document.querySelector('.autonote')?.textContent ?? '')
               if (!/대화예요 — 여기에 쓰면/.test(note)) fail('🔴 CC: 자동화 대화를 열었는데 입력창 위 안내가 없다 · ' + note)
-              await sessPop(); await pg.screenshot({ path: 'test/tmp/cc-auto-area.png' })
-              await pg.click('.spop.sessm .srow.autoh'); await wait(200)   // 접힘 기억을 원래대로
-              await pg.keyboard.press('Escape'); await wait(250)
-              if (await pg.$('.spop.sessm')) fail('CC: 대화 목록이 ⎋ 로 안 닫혔다 — 뒤 검사가 목록에 가린다(검사 전제)')
+              await pg.screenshot({ path: 'test/tmp/cc-auto-area.png' })
+              await pg.click(`${TALK} .srow.autoh`); await wait(200)   // 접힘 기억을 원래대로
               await pg.evaluate((h) => { location.hash = h }, hashCc); await wait(700)
               ok(`CC 대화 목록 — 채팅 ${chatN}개만 · «자동화 ${autoN}» 접힘 · 펼치면 종류 표시 · 열면 «${note}»`)
             }
@@ -3354,7 +3119,7 @@ try {
               await gate; return rt.continue()
             })
             const t0 = Date.now()
-            await pg.click('.sstrip > .splus')
+            await pg.click(`${TALK} .sadd`)
             await pg.waitForFunction((prev) => { const x = new URLSearchParams(location.hash.slice(1)).get('s'); return !!x && x !== prev }, prevBo, { timeout: 2500 }).catch(() => null)
             const dt = Date.now() - t0; const sidBo = await sOf()
             if (!sidBo || sidBo === prevBo || dt > 600) { release(); fail(`BO: 만들기 답을 붙잡았더니 새 대화 화면이 바로 안 열렸다 (${dt}ms · s=${sidBo})`) }
@@ -3378,7 +3143,7 @@ try {
             if (bad.status !== 400) fail('BO: 이상한 형식의 id 를 받았다 ' + bad.status)
             // 실패 — 임시 세션을 걷고 원래 보던 세션으로 돌아온다
             mode = 'fail'; const errMark = errs.length
-            await pg.click('.sstrip > .splus')
+            await pg.click(`${TALK} .sadd`)
             let back = null
             for (let i = 0; i < 20; i++) { await wait(100); back = await sOf(); if (back === sidBo) break }
             const ghostLeft = await stripTabs(pg)
@@ -3748,15 +3513,14 @@ try {
           const t0 = new Date(Date.now() - 3600_000)
           appendFileSync(rf, JSON.stringify({ ts: t0.toISOString(), host: 'smoke', event: 'start', botId: cfo.id, routine: 'RB 실패 검사', run: 'rb-smoke-1' }) + '\n' + JSON.stringify({ ts: new Date(t0.getTime() + 60_000).toISOString(), host: 'smoke', event: 'end', botId: cfo.id, routine: 'RB 실패 검사', run: 'rb-smoke-1', ok: false, result: 'fail', reason: '검사용 로그인 필요', ms: 60_000 }) + '\n')
           await wait(400)
-          // 왼쪽 목록 A안(2026-11-14) — 네 칸 아래 «⏰ 루틴» 줄(`.rtline`)은 숫자 줄의 «루틴» 칸(`.numrow .t-rt`)이 됐다
-          const rtCell = (phone) => `${phone ? '.mhome' : '.side.left'} .numrow .t-rt`
-          await pg.waitForSelector(rtCell(false), { timeout: 4000 }).catch(() => fail('🔴 RB-6: 숫자 줄에 «루틴» 칸이 없다'))
-          // 🔴 (2026-11-01 Dave «루틴도 한쪽으로 치우쳐져서 안 예뻐») — 버튼 width:auto 가 글자 폭만큼 줄어 왼쪽에 붙었다.
-          //    왼쪽 목록 A안(2026-11-14) — 뜻이 바뀐 단언: 종전에는 «루틴 줄의 양 끝이 네 칸의 양 끝과 맞는다» 를 쟀다. 줄이 칸이 됐으므로
-          //    «루틴 칸이 숫자 줄의 다른 칸과 같은 폭 · 같은 높이로 한 줄에 선다(혼자 줄거나 치우치지 않는다)» 를 잰다
-          const rtFit = async (page, phone) => page.$eval(rtCell(phone), (b) => { const cells = [...b.parentElement.querySelectorAll('.ncell')].map((x) => x.getBoundingClientRect()); const r = b.getBoundingClientRect(); return { n: cells.length, dw: Math.round(Math.max(...cells.map((c) => Math.abs(c.width - r.width)))), dt: Math.round(Math.max(...cells.map((c) => Math.abs(c.top - r.top)))), dh: Math.round(Math.max(...cells.map((c) => Math.abs(c.height - r.height)))) } })
-          { const f = await rtFit(pg, false); if (f.n < 3 || f.dw > 1 || f.dt > 1 || f.dh > 1) fail('🔴 RB-6: «루틴» 칸이 숫자 줄의 다른 칸과 폭 · 자리가 안 맞는다(치우침) · ' + JSON.stringify(f)) }
-          await pg.click(rtCell(false)); await pg.waitForSelector('.modal.rt .rtgrp', { timeout: 6000 }).catch(() => fail('🔴 RB-6: «루틴» 칸을 눌렀는데 루틴 페이지가 안 열린다'))
+          // OT(2027-01-02) — 숫자 줄의 «루틴» 칸은 관리자의 단추 줄(`.ad-t [data-ad="routines"]`)로 옮겼다
+          const rtCell = '[data-admin] [data-ad="routines"]'
+          const backRt = await adm(pg); await pg.waitForSelector(rtCell, { timeout: 4000 }).catch(() => fail('🔴 RB-6: 관리자에 «루틴» 단추가 없다'))
+          // 🔴 (2026-11-01 Dave «루틴도 한쪽으로 치우쳐져서 안 예뻐») — 관리자의 단추들은 같은 높이로 서고, 칸 밖으로 안 나가고, 글자가 안 잘린다
+          const rtFit = (page) => page.$eval(rtCell, (b) => { const box = b.parentElement.getBoundingClientRect(), cells = [...b.parentElement.querySelectorAll('[data-ad]')], r = b.getBoundingClientRect(); return { n: cells.length, dh: Math.round(Math.max(...cells.map((c) => Math.abs(c.getBoundingClientRect().height - r.height)))), out: cells.filter((c) => { const q = c.getBoundingClientRect(); return q.right > box.right + 1 || q.left < box.left - 1 || c.scrollWidth > c.clientWidth + 1 }).map((c) => c.textContent) } })
+          const rtBad = (f) => f.n < 7 || f.dh > 1 || f.out.length
+          { const f = await rtFit(pg); if (rtBad(f)) fail('🔴 RB-6: 관리자의 단추들이 어긋나거나 잘린다 · ' + JSON.stringify(f)) }
+          await pg.click(rtCell); await pg.waitForSelector('.modal.rt .rtgrp', { timeout: 6000 }).catch(() => fail('🔴 RB-6: «루틴» 단추를 눌렀는데 루틴 페이지가 안 열린다'))
           const first = await pg.$eval('.modal.rt .rtgrp', (g) => ({ st: g.getAttribute('data-state'), names: [...g.querySelectorAll('.rtr')].map((x) => x.getAttribute('data-routine')), dave: !!g.querySelector('.dave') }))
           if (first.st !== 'fail' || !first.names.includes('RB 실패 검사') || !first.dave) fail('🔴 RB-6: 실패 묶음이 맨 위에 안 왔다 · ' + JSON.stringify(first))
           const nBad = await pg.$$eval('.modal.rt .rtr', (r) => r.length)
@@ -3768,13 +3532,13 @@ try {
           const made = (await api(`/bots/${cfo.id}/sessions`)).filter((x) => !before.has(x.id) && x.name === '루틴 · RB 실패 검사')
           if (!made.length) fail('🔴 RB-6: [지금 돌리기] 가 루틴 대화를 안 만들었다')
           await pg.keyboard.press('Escape'); await wait(200); if (await pg.$('.modal.rt')) fail('🔴 RB-6: 루틴 창이 Esc 로 안 닫힌다(뒤 화면을 가린다)')
+          await backTo(pg, backRt)
           for (const vp of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
             const sp3 = await br.newPage({ viewport: vp, deviceScaleFactor: 1, hasTouch: vp.width < 500, isMobile: vp.width < 500 })
             await sp3.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
-            const ph3 = vp.width < 500
-            await sp3.goto(base + '/'); await sp3.waitForSelector(rtCell(ph3), { timeout: 8000 }).catch(() => fail(`RB-6(${vp.width}): 숫자 줄에 «루틴» 칸이 없다`))
-            { const f = await rtFit(sp3, ph3); if (f.n < 3 || f.dw > 1 || f.dt > 1 || f.dh > 1) fail(`🔴 RB-6(${vp.width}): «루틴» 칸이 숫자 줄의 다른 칸과 폭 · 자리가 안 맞는다 · ` + JSON.stringify(f)) }
-            await sp3.click(rtCell(ph3)); await sp3.waitForSelector('.modal.rt .rtgrp', { timeout: 6000 })
+            await sp3.goto(base + '/'); await sp3.waitForSelector('.app', { timeout: 8000 }); await adm(sp3); await sp3.waitForSelector(rtCell, { timeout: 8000 }).catch(() => fail(`RB-6(${vp.width}): 관리자에 «루틴» 단추가 없다`))
+            { const f = await rtFit(sp3); if (rtBad(f)) fail(`🔴 RB-6(${vp.width}): 관리자의 단추들이 어긋나거나 잘린다 · ` + JSON.stringify(f)) }
+            await sp3.click(rtCell); await sp3.waitForSelector('.modal.rt .rtgrp', { timeout: 6000 })
             const m = await sp3.evaluate(() => { const r = document.querySelector('.modal.rt').getBoundingClientRect(); return { W: innerWidth, sw: document.scrollingElement.scrollWidth, l: r.left, r: r.right, over: [...document.querySelectorAll('.modal.rt .btn')].filter((b) => { const q = b.getBoundingClientRect(); return q.width && (q.right > innerWidth + 1 || q.left < -1) }).length } })
             if (m.sw > m.W + 1 || m.l < -1 || m.r > m.W + 1 || m.over) fail(`🔴 RB-6(${vp.width}): 루틴 페이지가 화면 밖으로 넘친다 · ` + JSON.stringify(m))
             await sp3.screenshot({ path: `test/tmp/rb6-${vp.width}.png` })
@@ -3782,7 +3546,7 @@ try {
           }
           await putRt(was)
           for (const x of made) await api(`/sessions/${x.id}`, undefined, 'DELETE').catch(() => {})
-          ok('RB-6 루틴 페이지 — 숫자 줄의 «루틴» 칸으로 연다 · 실패 묶음이 맨 위(Dave 할 일) · [전체] > [문제만] · [지금 돌리기] 가 루틴 대화 · 폰·맥 폭에서 안 넘침')
+          ok('RB-6 루틴 페이지 — 관리자의 «루틴» 으로 연다 · 실패 묶음이 맨 위(Dave 할 일) · [전체] > [문제만] · [지금 돌리기] 가 루틴 대화 · 폰·맥 폭에서 안 넘침')
         }
         /**
          * 🔴 **세션 정리** (2026-10-02 Dave · 시안 B) — 모든 폴더의 세션 한 표 · 잠긴 줄은 못 고른다 · 지우고 10초 되돌리기.
@@ -3919,6 +3683,7 @@ try {
         // 레일 폴더봇 크기 — 설정에서 고르고(작게·보통·크게), 마우스를 올리면 한 번 더 커진다
         // (2026-09-13 Dave: «너무 작게 보여서 귀여운 폴더 표정이 잘 안 보여» · «마우스 오버했을 때는 크게 보이면 더 좋아»)
         // 왼쪽 아래 — 두 줄이고, 아무것도 잘리지 않는다 (2026-09-13 Dave: «메뉴가 짤린다»)
+        const backFoot = await adm(pg); await pg.locator('[data-admin] .sb-foot').scrollIntoViewIfNeeded()   // OT · 맥 · 판 줄은 관리자 맨 아래로 옮겼다
         const foot = await pg.evaluate(() => {
           const f = document.querySelector('.sb-foot'); const fr = f.getBoundingClientRect()
           const rows = f.querySelectorAll(':scope > div').length
@@ -3932,9 +3697,9 @@ try {
         if (await pg.$('.sb-foot .uchip')) fail('사용량: 맥 상태바에 칩이 돌아왔다 — 메뉴바 전용이다')
         if (await pg.$('.upop')) fail('사용량: 맥 앱 안에 카드가 떠 있다 — 메뉴바 전용이다')
         await pg.keyboard.press('Escape'); await pg.evaluate(() => document.querySelectorAll('.backdrop').forEach((b) => b.click())); await wait(300)
-        const iconOf = () => pg.evaluate(() => { const el = document.querySelector('.brow .fb'); return { w: el.getBoundingClientRect().width, attr: Number(el.getAttribute('width')) } })
+        const iconOf = () => pg.evaluate(() => { const el = document.querySelector('.side.left .sb-list .brow .fb'); return { w: el.getBoundingClientRect().width, attr: Number(el.getAttribute('width')) } })
         const before = await iconOf()
-        await pg.click('.side.left .numrow .t-set'); await pg.waitForSelector('.modal.setw', { timeout: 4000 }); await wait(300)   // 왼쪽 목록 A안(2026-11-14) — 레일의 «설정» 줄 → 숫자 줄의 `.t-set` 칸
+        await adm(pg, 'settings'); await pg.waitForSelector('.modal.setw', { timeout: 4000 }); await wait(300)   // OT · 숫자 줄의 `.t-set` 칸 → 관리자의 «설정»
         // 설정 V25 — 왼쪽 목차 · 한 화면에 한 가지 (2026-09-13 Dave 승인)
         {
           const navs = await pg.$$eval('.snav .nv', (ns) => ns.map((n) => n.textContent.trim()))
@@ -4012,9 +3777,10 @@ try {
         if (!segs.some((t) => /작게.*보통.*크게/.test(t))) fail('설정에 폴더봇 크기 없음: ' + JSON.stringify(segs))
         await pg.click('.sp-b .setr[data-t="폴더봇 크기"] .seg button:has-text("크게")'); await wait(400)
         await pg.click('.sp-h .ib'); await wait(300)
+        await backTo(pg, backFoot)
         const big = await iconOf()
         if (big.attr <= before.attr) fail('폴더봇 «크게» 가 안 커짐 ' + JSON.stringify({ before, big }))
-        const rowH = await pg.evaluate(() => document.querySelector('.brow').getBoundingClientRect().height)
+        const rowH = await pg.evaluate(() => document.querySelector('.side.left .sb-list .brow').getBoundingClientRect().height)
         if (rowH < big.attr) fail('줄 높이가 아이콘을 못 담음 ' + JSON.stringify({ rowH, big }))
         await pg.hover('.brow'); await wait(350)
         const hovW = await pg.evaluate(() => document.querySelector('.brow .fb').getBoundingClientRect().width)
@@ -4852,30 +4618,28 @@ try {
            *    (원천이 같아 하나로 · 설계 §8 · Ruling 22). 알림 칸은 마지막 결과 한 줄만. 줄은 **이 맥의 세션**으로 짓는다(Ruling 21).
            */
           {
-            // 왼쪽 목록 A안(2026-11-14) — 네 칸(`.sbtiles .mcards`)은 봇 목록 아래 숫자 줄(`.numrow .ncell`)이 됐고, «폴더봇» 칸은 목록 머리의 «폴더 N»(`.lhead .lf`)이 됐다.
-            //    상황판 띠는 «내 답을 기다림» 띠(`.side.left .wband`)만 남았고, 판 상태 글(«아직 메인 판 없음» 등)은 목록 아래 상황판 한 줄(`.cx-line .s`)이 말한다
-            const labels = await pg.$$eval('.side.left .numrow .ncell .l', (r) => r.map((x) => x.textContent ?? ''))
-            for (const want of ['알림', '루틴']) if (!labels.some((l) => l.includes(want))) fail(`레일 숫자 줄: «${want}» 칸이 없다 · ` + JSON.stringify(labels))
-            if (labels.some((l) => l.includes('할 일'))) fail('PL: «할 일» 칸이 남았다 — 맨 위 «플래너» 와 같은 입구가 둘이다 · ' + JSON.stringify(labels))
-            if (!(await foldN(pg, '.side.left'))) fail('레일 정렬 메뉴: «폴더 현황 · N개» 가 없다')
+            // OT(2027-01-02) — 숫자 줄은 관리자의 단추로, «내 답을 기다림» 띠는 «오늘» 맨 위 묶음(`[data-g="w-wait"]`)으로 옮겼다.
+            //    띠에서 바로 [허용] 하던 단추는 없다 — 줄을 누르면 그 대화가 열리고 승인 카드에서 답한다. 판 상태 글은 관리자의 상황판 한 줄(`.cx-line .s`)이 말한다
+            const back0 = await adm(pg)
+            const ads = await pg.$$eval('[data-admin] [data-ad]', (r) => r.map((x) => x.getAttribute('data-ad')))
+            for (const want of ['board', 'routines', 'notify', 'files', 'inbox', 'clean', 'settings']) if (!ads.includes(want)) fail(`관리자: «${want}» 단추가 없다 · ` + JSON.stringify(ads))
+            await backTo(pg, back0)
+            if (!(await foldN(pg, '.side.left'))) fail('목록 정렬 메뉴: «프로젝트 현황 · N개» 가 없다')
             const dnR = (await api('/bots')).find((b) => b.id === bot.id)?.displayName ?? '제품_Rondo'
-            const rowOf = (sid) => pg.evaluate((sid) => { const r = document.querySelector(`.side.left .wband .cx-it[data-kind="waiting"][data-sid="${sid}"]`); return r ? { f: r.querySelector('.cx-f')?.textContent ?? '', acts: [...r.querySelectorAll('.cx-a .btn')].map((b) => b.textContent ?? ''), line: document.querySelector('.side.left .cx-line .s')?.textContent ?? '' } : null }, sid)
-            const waitRow = async (sid) => { for (let i = 0; i < 60; i++) { const r = await rowOf(sid); if (r) return r; await wait(250) } return null }
+            const WAIT = (sid) => `[data-g="w-wait"] [data-sid="${sid}"]`
+            const waitRow = async (sid) => { await pg.click('[data-nav="today"]'); return pg.waitForSelector(WAIT(sid), { timeout: 15000 }).then((h) => h.evaluate((r) => (r.closest('.pl-row') ?? r).textContent ?? '')).catch(() => null) }
+            const boardLine = async () => { await adm(pg); return pg.$eval('[data-admin] .cx-line .s', (e) => e.textContent ?? '') }
             const stOf = async (sid) => ((await api(`/bots/${bot.id}/sessions`)).find((x) => x.id === sid) ?? {}).state
-            // ① 승인 대기 — 띠 줄의 [답하기] 는 그 대화를 열고, [허용] 은 그 자리에서 푼다
+            // ① 승인 대기 — «오늘» 맨 위에 서고, 누르면 그 대화가 열리고, 카드의 [허용] 이 푼다
             const hold = await api(`/bots/${bot.id}/sessions`, { name: '칸에서 허용' })
             await api(`/sessions/${hold.id}/send`, { text: '승인이 필요한 일 해 줘' })
             const row = await waitRow(hold.id)
-            if (!row) fail('상황판 띠: 승인 대기가 생겼는데 «내 답을 기다림» 줄이 안 뜬다')
+            if (!row) fail('🔴 오늘: 승인 대기가 생겼는데 «내 답을 기다려요» 줄이 안 뜬다')
             else {
-              if (!row.f.includes(dnR)) fail('상황판 띠: 어느 폴더가 묻는지 안 보인다 · ' + JSON.stringify([row.f, dnR]))
-              if (!row.acts.includes('허용') || !row.acts.includes('답하기')) fail('🔴 상황판 띠: 승인 대기 줄에 [허용]·[답하기] 가 다 없다 · ' + JSON.stringify(row.acts))
-              if (await pg.$('.side.left .numrow .ncell.hot')) fail('🔴 상황판: 확인 대기가 알림 칸에도 또 선다 — 띠와 두 번 보인다')
-              if ((await pg.textContent('.side.left .numrow .t-note .l') ?? '') !== '알림') fail('상황판: 확인 대기가 생기자 알림 칸 이름이 바뀌었다')
-              const hashWas = await pg.evaluate(() => location.hash)
-              await pg.click(`.side.left .wband .cx-it[data-sid="${hold.id}"] .cx-reply`); await wait(500)
-              const h = await pg.evaluate(() => { const q = new URLSearchParams(location.hash.slice(1)); return { bot: q.get('bot'), s: q.get('s') } })
-              if (h.bot !== bot.id || h.s !== hold.id) fail('🔴 상황판 띠: [답하기] 가 그 대화 대화를 안 열었다 · ' + JSON.stringify(h))
+              await pg.click(WAIT(hold.id)); await wait(600)
+              const h = await pg.evaluate(() => { const q = new URLSearchParams(location.hash.slice(1)); return { bot: q.get('bot'), s: q.get('s'), proj: document.querySelector('.th [data-th-proj]')?.textContent ?? '' } })
+              if (h.bot !== bot.id || h.s !== hold.id) fail('🔴 오늘: 기다리는 줄이 그 대화를 안 열었다 · ' + JSON.stringify(h))
+              if (!h.proj.includes(dnR)) fail('🔴 일 머리: 어느 프로젝트가 묻는지 안 보인다 · ' + JSON.stringify([h.proj, dnR]))
               // 🔴 부품 넷 (2026-11-13 Dave 카드 «오른쪽 끝으로») — 승인 카드의 [허용] 은 줄의 **오른쪽 끝**, [거부] 가 왼쪽 첫 자리. 종전에는 [허용] 이 왼쪽 끝이었다
               {
                 let pc = null
@@ -4887,17 +4651,16 @@ try {
                   })
                   if (!pc) await wait(150)
                 }
-                if (!pc) fail('🔴 승인 카드: [답하기] 로 연 대화에 승인 카드가 없다')
+                if (!pc) fail('🔴 승인 카드: 기다리는 줄로 연 대화에 승인 카드가 없다')
                 await pg.screenshot({ path: 'test/tmp/parts-perm-desktop.png' })
                 const al = pc.bs.find((b) => b.act === 'allow'), dn = pc.bs.find((b) => b.act === 'deny')
                 if (!al || !dn || !al.primary) fail('🔴 승인 카드: [허용](흰 주 단추) · [거부] 가 없다 · ' + JSON.stringify(pc))
                 if (pc.bs[0].act !== 'deny' || pc.bs[pc.bs.length - 1].act !== 'allow' || pc.bs.some((b) => b !== al && b.r > al.l) || pc.right - al.r > 2) fail('🔴 승인 카드: [허용] 이 줄의 오른쪽 끝이 아니다(2026-11-13 Dave «오른쪽 끝으로») · ' + JSON.stringify(pc))
               }
-              await pg.click(`.side.left .wband .cx-it[data-sid="${hold.id}"] .cx-allow`)
+              await pg.click('.card[data-kind="perm"] .btns [data-act="allow"]')
               let st = 'awaiting_input'
               for (let i = 0; i < 60; i++) { st = await stOf(hold.id); if (st !== 'awaiting_input') break; await wait(250) }
-              if (st === 'awaiting_input') fail('🔴 상황판 띠: [허용] 을 눌렀는데 그대로 기다린다')
-              await pg.evaluate((h) => { location.hash = h }, hashWas); await wait(400)   // 뒤 검사들이 보던 화면으로 되돌린다
+              if (st === 'awaiting_input') fail('🔴 승인 카드: [허용] 을 눌렀는데 그대로 기다린다')
             }
             await api(`/sessions/${hold.id}`, undefined, 'DELETE')
             // ② 주인이 아닌 맥 · 판 파일 없음 — 판이 «아직 메인 판 없음» 이어도 이 맥의 대기는 이 맥 세션 id 로 선다(Ruling 21)
@@ -4907,23 +4670,18 @@ try {
             try {
               const hold2 = await api(`/bots/${bot.id}/sessions`, { name: '주인 아님 대기' })
               await api(`/sessions/${hold2.id}/send`, { text: '승인이 필요한 일 해 줘' })
-              const r2 = await waitRow(hold2.id)
-              // 왼쪽 목록 A안(2026-11-14) — «아직 메인 판 없음» 은 띠가 아니라 목록 아래 상황판 한 줄(`.cx-line .s`)에 선다
-              let strip = r2?.line ?? ''
-              for (let i = 0; i < 40 && !/아직 메인 판 없음/.test(strip); i++) { await wait(250); strip = (await rowOf(hold2.id))?.line ?? '' }
-              if (!r2) fail('🔴 Ruling 21: 주인 아닌 맥·판 파일 없음에서 이 맥의 확인 대기가 띠에 안 선다')
-              else {
-                if (!/아직 메인 판 없음/.test(strip)) fail('Ruling 21: 판 파일이 없는데 «아직 메인 판 없음» 이 안 보인다 · ' + strip.slice(0, 200))
-                if (/모두 순조로워요/.test(strip)) fail('🔴 판 파일이 없는데 «모두 순조로워요» 으로 보인다')
-                if (!r2.acts.includes('허용')) fail('Ruling 21: 주인 아닌 맥 대기 줄에 [허용] 이 없다 · ' + JSON.stringify(r2.acts))
-              }
+              if (!(await waitRow(hold2.id))) fail('🔴 Ruling 21: 주인 아닌 맥·판 파일 없음에서 이 맥의 확인 대기가 «오늘» 에 안 선다')
+              const line = await boardLine()
+              if (!/아직 메인 판 없음/.test(line)) fail('Ruling 21: 판 파일이 없는데 «아직 메인 판 없음» 이 안 보인다 · ' + line.slice(0, 200))
+              if (/모두 순조로워요/.test(line)) fail('🔴 판 파일이 없는데 «모두 순조로워요» 으로 보인다')
               await api(`/sessions/${hold2.id}`, undefined, 'DELETE')
             } finally {
               if (opsWas === null) rmSync(opsF, { force: true }); else writeFileSync(opsF, opsWas)
               if (boardWas !== null) { mkdirSync(join(root, '.folderbot/context'), { recursive: true }); writeFileSync(boardF, boardWas) }
             }
+            await backTo(pg, back0)
             await wait(400)
-            ok('상황판 띠 «내 답을 기다림» — [답하기] 는 그 대화로 · [허용] 은 그 자리에서 · 주인 아닌 맥·판 없음에서도 이 맥 대기가 선다 · 알림 칸은 «알림» 그대로')
+            ok('오늘 «내 답을 기다려요» — 줄은 그 대화로 · 카드의 [허용] 이 푼다 · 주인 아닌 맥·판 없음에서도 이 맥 대기가 선다 · 관리자에 단추 일곱')
           }
           /**
            * 🔴 **CJ · 네 칸 = 관리 입구 넷** (2026-10-16 Dave «전부 추천대로» · 기획안 §2) — 칸 숫자가 호스트의 bots · sessions · notifications · todos 와 같다.
@@ -4940,21 +4698,21 @@ try {
               const rt = await api('/routines/overview')
               return { fold: String(bots.filter((b) => !b.orchestrator).length), sess: String(sess), note: String((await api('/notifications')).filter((n) => !n.read).length), rt: String(rt.counts.fail + rt.counts.missed + rt.counts.unknown) }
             }
-            // 칸의 숫자는 `.ncell .v b` 다. 🔴 0 이면 `b` 가 없고 그림(`.v svg`)만 선다 — 그때만 '0' 으로 읽는다(숫자도 그림도 없으면 '' 이라 호스트의 0 과도 안 맞는다)
+            // OT — 숫자는 관리자의 단추(`[data-ad] b`)에 선다. 0 이면 `b` 가 없다
             const fold = await foldN(pg, '.side.left')
-            const got = () => pg.evaluate((fold) => ({
-              ...Object.fromEntries([...document.querySelectorAll('.side.left .numrow .ncell')].map((b) => [(b.className.match(/t-(\w+)/) ?? [])[1], b.querySelector('.v b')?.textContent ?? (b.querySelector('.v svg') ? '0' : '')])),
-              fold
-            }), fold)
+            const num = (k) => pg.evaluate((k) => { const t = document.querySelector(`[data-admin] [data-ad="${k}"]`); return t ? t.querySelector('b')?.textContent ?? '0' : '' }, k)
+            const got = async () => ({ fold, note: await num('notify'), rt: await num('routines') })
             const sameN = (g, w) => g.fold === w.fold && g.note === w.note && g.rt === w.rt
             // 앞 검사들이 API 로 바로 읽음 처리·세션 지우기를 해서 화면 저장소가 호스트보다 뒤처져 있다 — 새로 받은 판끼리 견준다
-            await pg.reload(); await pg.waitForSelector('.side.left .numrow .t-note', { timeout: 8000 }); await wait(800)
+            const backN = await pg.evaluate(() => location.hash)
+            await pg.reload(); await pg.waitForSelector('[data-nav="admin"]', { timeout: 8000 }); await wait(800); await adm(pg)
             let w = null, g = null
             for (let i = 0; i < 30; i++) { w = await want(); g = await got(); if (sameN(g, w)) break; await wait(300) }
-            if (!sameN(g, w)) fail('🔴 CJ 숫자 줄: 칸 숫자가 호스트와 다르다 · ' + JSON.stringify({ got: g, want: w }))
-            if (g.set !== '0') fail('CJ 숫자 줄: «설정» 칸에 숫자가 섰거나 그림이 없다 · ' + JSON.stringify(g))
-            const navs = await pg.$$eval('.col.side.left .nav > span:nth-child(2)', (r) => r.map((x) => x.textContent))
-            if (navs.includes('알림') || navs.includes('대화 정리')) fail('🔴 CJ: 레일에 «알림»·«대화 정리» 줄이 남았다(칸과 같은 숫자가 두 번) · ' + JSON.stringify(navs))
+            if (!sameN(g, w)) fail('🔴 CJ: 관리자의 숫자가 호스트와 다르다 · ' + JSON.stringify({ got: g, want: w }))
+            const navs = await pg.$$eval('.side.left [data-nav]', (r) => r.map((x) => x.getAttribute('data-nav')))
+            if (navs.join() !== 'today,all,admin') fail('🔴 OT: 왼쪽 메뉴가 «오늘 · 모든 일 · 관리자» 가 아니다 · ' + JSON.stringify(navs))
+            await pg.locator('[data-admin] .ad-t').screenshot({ path: 'test/tmp/cj-tiles-rail.png' })
+            await backTo(pg, backN)
             // 할 일 보드 — 검사용 줄 하나를 더해 찾고, 칸으로 끝내고, 줄을 눌러 그 폴더로
             await api(`/bots/${bot.id}/todo`, { title: '보드 검사용 줄', desc: '' })
             {   // 줄 번호가 밀렸을 때 엉뚱한 줄을 끝내지 않는다 — 제목이 다르면 409 (리뷰 10/16)
@@ -4962,30 +4720,28 @@ try {
               const r409 = await fetch(base + '/api/bots/' + bot.id + '/todo/toggle', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ line: l0.line, done: true, title: '다른 줄' }) })
               if (r409.status !== 409 || (await api(`/bots/${bot.id}/todo`)).find((t) => t.title === '보드 검사용 줄')?.done) fail('🔴 CJ 보드: 제목이 다른데 그 줄 번호를 끝냈다 · ' + r409.status)
             }
-            // PL · 맨 위 «플래너» 가 모든 할 일의 화면이다(2026-12-26 · «할 일» 화면과 «오늘» 이 합쳐졌다). 화면의 나머지는 `test/tasks.mjs`
+            // OT · «모든 일» 이 모든 프로젝트의 할 일 화면이다. 화면의 나머지는 `test/tasks.mjs`
             const backB = await pg.evaluate(() => location.hash)
-            await pg.click('.side.left .td-top .nav >> nth=0'); await pg.waitForSelector('.planner .pl-v', { timeout: 6000 }).catch(() => fail('🔴 PL: 맨 위 «플래너» 를 눌렀는데 플래너가 안 선다'))
-            await pg.click('.pl-v button:has-text("계획")'); const rowT = pg.locator('.pl-row', { hasText: '보드 검사용 줄' }); await rowT.waitFor({ timeout: 6000 }).catch(() => fail('🔴 PL: 계획에 그 폴더의 할 일이 없다'))
-            if (!(await pg.$(`.side.left .curf .brow[data-id="${bot.id}"]`))) fail('🔴 PL: 플래너를 보는 동안 지금 폴더가 왼쪽 위에서 사라졌다')
+            await pg.click('[data-nav="all"]'); const rowT = pg.locator('.pl-all .pl-row', { hasText: '보드 검사용 줄' }); await rowT.waitFor({ timeout: 6000 }).catch(() => fail('🔴 PL: 모든 일에 그 프로젝트의 할 일이 없다'))
+            if (!(await pg.$(`.side.left .sb-list .brow[data-id="${bot.id}"]`))) fail('🔴 PL: 모든 일을 보는 동안 프로젝트 목록이 왼쪽에서 사라졌다')
             await rowT.locator('.chk').click()
             let doneT = false
             for (let i = 0; i < 20; i++) { doneT = (await api(`/bots/${bot.id}/todo`)).some((t) => t.title === '보드 검사용 줄' && t.done); if (doneT) break; await wait(200) }
             if (!doneT) fail('🔴 PL: 체크박스를 눌렀는데 todo.md 에서 안 끝났다')
             const lineT = (await api(`/bots/${bot.id}/todo`)).find((t) => t.title === '보드 검사용 줄'); if (lineT) await api(`/bots/${bot.id}/todo/delete`, { line: lineT.line })
-            await pg.click(`.side.left .curf .brow[data-id="${bot.id}"]`); await wait(600)
-            const hB = await pg.evaluate(() => (document.querySelector('.planner') ? 'planner' : new URLSearchParams(location.hash.slice(1)).get('bot')))
-            if (hB !== bot.id) fail('PL: 지금 폴더를 눌렀는데 그 폴더로 안 돌아갔다 · ' + JSON.stringify(hB))
+            await pg.click(`.side.left .sb-list .brow[data-id="${bot.id}"]`); await wait(600)
+            const hB = await pg.evaluate(() => (document.querySelector('.pl-all') ? 'all' : new URLSearchParams(location.hash.slice(1)).get('bot')))
+            if (hB !== bot.id) fail('PL: 프로젝트를 눌렀는데 그 폴더로 안 돌아갔다 · ' + JSON.stringify(hB))
             await pg.evaluate((x) => { location.hash = x }, backB); await wait(400)
             // 폴더봇 칸 → 현황 시트 — 폴더 수만큼 줄(오래 쉼은 접혀 있어 묶음 머리의 수로 센다) · 줄을 누르면 그 대화
             await sortOpen(pg, '.side.left'); await pg.click('.menu.sortm .lf'); await pg.waitForSelector('.modal.fsheet', { timeout: 4000 }).catch(() => {})   // PL(2026-12-26) — 목록 머리의 «폴더 N» → 정렬 메뉴의 «폴더 현황»
-            if (!(await pg.$('.modal.fsheet'))) fail('🔴 CJ: 정렬 메뉴의 «폴더 현황» 을 눌렀는데 현황 시트가 안 열린다')
+            if (!(await pg.$('.modal.fsheet'))) fail('🔴 CJ: 정렬 메뉴의 «프로젝트 현황» 을 눌렀는데 현황 시트가 안 열린다')
             const sumG = await pg.$$eval('.modal.fsheet .gh .c', (r) => r.reduce((a, x) => a + Number(x.textContent), 0))
             if (String(sumG) !== w.fold) fail('CJ 현황 시트: 묶음 수의 합이 폴더봇 수와 다르다 · ' + JSON.stringify([sumG, w.fold]))
             if (await pg.$('.modal.fsheet .act, .modal.fsheet [aria-label="중단"]')) fail('CJ 현황 시트: [중단] 은 두지 않기로 했다(결정 ②)')
             await pg.keyboard.press('Escape'); await wait(200)
             if (await pg.$('.modal.fsheet')) fail('CJ 현황 시트: ⎋ 로 안 닫힌다')
-            await (await pg.$('.sbtiles')).screenshot({ path: 'test/tmp/cj-tiles-rail.png' })
-            ok('CJ 숫자 줄 — 숫자가 호스트와 같다(대화 = 안 읽은 채팅 대화 · 알림 = 안 읽은 알림 · 루틴 = 문제 수 · 0 이면 그림만) · 레일 «알림»·«대화 정리» 줄 없음 · 플래너에서 체크박스 · 지금 폴더로 돌아가기 · 현황 시트')
+            ok('CJ 관리자의 숫자가 호스트와 같다(알림 = 안 읽은 알림 · 루틴 = 문제 수) · 왼쪽 메뉴 셋 · 모든 일에서 체크박스 · 프로젝트로 돌아가기 · 현황 시트')
           }
           /**
            * 🔴 **모델 목록 — 첫 목록은 짧게, 「더 많은 모델」에 옛 판** (2026-09-15 Dave 스크린샷).
@@ -5129,7 +4885,7 @@ try {
             if (await pg.$('.modal .nrow')) fail('알림 점프: 줄을 눌렀는데 목록이 안 닫혔다')
             const where = await pg.evaluate(() => Object.fromEntries(new URLSearchParams(location.hash.slice(1))))
             if (where.s !== two.id) fail('알림 점프: 폴더만 열리고 대화는 안 열렸다 · ' + JSON.stringify(where))
-            const head = await pg.evaluate(() => document.querySelector('.sstrip > .stab.on .n')?.textContent ?? '')   // 세션 줄(2026-11-13) — 데스크톱 머리줄에는 세션 이름이 없다 · 지금 보는 세션은 줄의 켜진 탭이다
+            const head = await headOf(pg)
             if (!/알림 대상/.test(head ?? '')) fail('알림 점프: 화면이 그 대화를 안 보여 준다 · ' + JSON.stringify(head))
             await api(`/sessions/${two.id}`, undefined, 'DELETE')
             await pg.evaluate((h) => { location.hash = h }, backHash); await wait(600)
@@ -5148,7 +4904,7 @@ try {
             await api(`/sessions/${late.id}/send`, { text: '되읊어: 늦게 온 답' }); await wait(1200)
             await pg.evaluate((h) => { window.__fbNavVia = Date.now(); history.replaceState(null, '', '#' + h); dispatchEvent(new HashChangeEvent('hashchange')) }, `bot=${bot.id}&s=${late.id}`)
             await wait(900)
-            const head = await pg.evaluate(() => document.querySelector('.sstrip > .stab.on .n')?.textContent ?? '')   // 세션 줄(2026-11-13) — 데스크톱 머리줄에는 세션 이름이 없다 · 지금 보는 세션은 줄의 켜진 탭이다
+            const head = await headOf(pg)
             await pg.evaluate(() => { window.__fbHoldFrames = false })
             if (!/늦게 온 대화/.test(head ?? '')) fail('BH 알림 점프: 화면 목록에 없던 대화인데 첫 대화로 떨어졌다 · ' + JSON.stringify(head))
             await api(`/sessions/${late.id}`, undefined, 'DELETE')
@@ -5189,25 +4945,18 @@ try {
             {
               let sidQ = '', reqQ = ''
               for (const x of await api(`/bots/${bot.id}/sessions`)) { const c = await api(`/sessions/${x.id}/chat`); const p = c.info.pending?.find((q) => q.ask); if (p) { sidQ = x.id; reqQ = p.requestId } }
-              let tile = null
-              for (let i = 0; i < 40; i++) { tile = await pg.evaluate((sid) => { const r = document.querySelector(`.cx-strip .cx-it[data-kind="waiting"][data-sid="${sid}"]`); return r ? { acts: [...r.querySelectorAll('.cx-a .btn')].map((b) => b.textContent ?? ''), text: r.textContent ?? '' } : null }, sidQ); if (tile) break; await wait(250) }
-              if (!tile) fail('상황판 띠: 질문이 떴는데 «내 답을 기다림» 줄이 없다(검사 전제 깨짐)'); else if (tile.acts.some((a) => a !== '답하기') || /AskUserQuestion/.test(tile.text)) fail('🔴 상황판 띠: 질문에 [허용]·도구 이름이 떴다 · ' + JSON.stringify(tile))
+              const backQ = await pg.evaluate(() => location.hash)
+              await pg.click('[data-nav="today"]')
+              const tile = await pg.waitForSelector(`[data-g="w-wait"] [data-sid="${sidQ}"]`, { timeout: 10000 }).then((h) => h.evaluate((r) => (r.closest('.pl-row') ?? r).textContent ?? '')).catch(() => null)
+              if (tile === null) fail('오늘: 질문이 떴는데 «내 답을 기다려요» 줄이 없다(검사 전제 깨짐)'); else if (/허용|AskUserQuestion/.test(tile)) fail('🔴 오늘: 질문에 [허용]·도구 이름이 떴다 · ' + JSON.stringify(tile))
+              await backTo(pg, backQ); await pg.waitForSelector('.card .opt input', { timeout: 8000 })
               const r = await fetch(base + `/api/sessions/${sidQ}/permission`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ requestId: reqQ, allow: true }) })
               if (r.status !== 400) fail('🔴 호스트: 질문에 온 «허용» 을 받아 줬다 · ' + r.status)
               if (!(await pg.$('.card .opt input'))) fail('🔴 호스트: 질문에 «허용» 이 오자 질문 카드가 사라졌다')
               // 🔴 답(/ask)은 질문에만 (리뷰 · Codex) — 질문이 아닌 id 에 답을 보내면 400
               const r2 = await fetch(base + `/api/sessions/${sidQ}/ask`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ requestId: 'not-a-question', answers: { a: 'b' } }) })
               if (r2.status !== 400) fail('🔴 호스트: 질문이 아닌 id 에도 답을 받아 줬다(허용 가드 우회) · ' + r2.status)
-              ok('질문에는 [허용] 이 없다 — 상황판 띠는 [답하기] · 호스트는 질문에 온 허용을 400 으로 거절')
-              // 🔴 타일 부제목은 말줄임표로 끝나고 단추 밑으로 안 들어간다 · 제목은 안 눌린다 (2026-09-25 디자인 검수)
-              //    왼쪽 목록 A안(2026-11-14) — 타일의 둘째 줄(`.sub`)과 타일 안 단추(`.act`)가 화면에서 없어져 «부제목이 단추 밑으로 · 부제목이 타일 밖으로» 두 단언은 지웠다.
-              //    남은 것: 숫자 줄 칸의 이름(`.l`)이 눌리지 않고(높이 ≥ 글자 크기) 칸 밖으로 잘려 나가지 않는다
-              const tl = await pg.evaluate(() => [...document.querySelectorAll('.side.left .numrow .ncell')].map((b) => {
-                const n = b.querySelector('.l'), v = b.querySelector('.v'), r = b.getBoundingClientRect()
-                return { k: b.className, nH: n.getBoundingClientRect().height, fs: parseFloat(getComputedStyle(n).fontSize), cut: n.getBoundingClientRect().bottom - r.bottom, top: r.top - v.getBoundingClientRect().top, wide: n.getBoundingClientRect().width - r.width }
-              }))
-              const badT = tl.filter((t) => t.nH < t.fs || t.cut > 0.5 || t.top > 0.5 || t.wide > 0.5)
-              if (!tl.length || badT.length) fail('🔴 숫자 줄: 칸의 이름이 눌리거나 칸 밖으로 잘린다 · ' + JSON.stringify(tl))
+              ok('질문에는 [허용] 이 없다 — 오늘의 줄에도 없다 · 호스트는 질문에 온 허용을 400 으로 거절')
             }
             const ins = await pg.$$('.card .opt input')
             if (ins.length < 2) fail('질문 카드: 「기타」 칸이 질문 수만큼 없다 · ' + ins.length)
@@ -5711,7 +5460,7 @@ try {
           const pp = await br.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 })
           await pp.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark'); localStorage.setItem('fb.cx.tab', 'link') })
           await pp.goto(base + '/'); await pp.waitForSelector('.app', { timeout: 15000 }); await wait(800)
-          await pp.click('.mhome .mbar .cx-line'); await pp.waitForSelector('.lm', { timeout: 8000 }); await wait(600)   // 왼쪽 목록 A안(2026-11-14) — 폰 홈 바닥 묶음의 상황판 한 줄
+          await adm(pp); await pp.click('[data-admin] .cx-line'); await pp.waitForSelector('.lm', { timeout: 8000 }); await wait(600)   // OT · 상황판 한 줄은 관리자에 있다
           await pp.click('.lm-bar .seg button:has-text("지도")'); await wait(400)
           await pp.click('.lm-bar2 .lm-chip:has-text("줄기 관리")'); await pp.waitForSelector('.modal.smg', { timeout: 5000 }); await wait(300)
           const box = await pp.$eval('.modal.smg', (el) => { const r = el.getBoundingClientRect(); return { l: r.left, r: r.right, w: innerWidth } })
@@ -5732,10 +5481,10 @@ try {
         //    클래스만 붙이고 CSS 를 안 써서 아이콘이 한 줄, 이름·범위가 붙어 흘렀다
         //    ⚠ V(09-22) 에서 「지침 · 하네스」와 「슬래시 명령」이 한 칸(명령 · 스킬)으로 합쳐졌다
         {
-          // 오른쪽 패널(2026-11-14) — 「명령 · 스킬」 절은 도구 막대의 단추가 됐다. 누르면 같은 목록(`.hsec.cmds`)이 뜬다
-          await pg.click('.panel .ptools .tb.cmd'); await pg.waitForSelector('.spop.cmdpop .hsec.cmds', { timeout: 3000 }); await wait(900)
+          // OT(2027-01-02) — 「명령 · 스킬」 은 뜨는 창이 아니라 «정보» 탭의 «봇이 읽는 것» 에 그대로 선다
+          await tabOf(pg, 'info'); await pg.waitForSelector('[data-g="p-read"] .hsec.cmds .hz', { timeout: 5000 }); await wait(900)
           const hz = await pg.evaluate(() => {
-            const rows = [...document.querySelectorAll('.spop.cmdpop .hz')]
+            const rows = [...document.querySelectorAll('[data-g="p-read"] .hz')]
             if (!rows.length) return null
             return rows.slice(0, 6).map((r) => {
               const rb = r.getBoundingClientRect()
@@ -5748,18 +5497,17 @@ try {
           if (!hz) fail('명령 · 스킬: 줄이 하나도 없다')
           const bad = hz.filter((r) => r.h > 44 || !r.sameLine || r.gap < 2)
           if (bad.length) fail('명령 · 스킬: 줄이 깨졌다(아이콘·이름·범위가 한 줄이 아니거나 붙어 있다) ' + JSON.stringify(bad))
-          await pg.click('.panel .ptools .tb.cmd'); await wait(300)
-          if (await pg.$('.spop.cmdpop')) fail('명령 · 스킬: 같은 단추를 다시 눌러도 목록이 안 닫힌다')
         }
         // 세션 삭제 버튼 — 세션 줄의 탭에 있고(2026-11-13 · 종전 패널 «세션» 절의 행 · 올리면 ✕), 누르면 **묻지 않고** 사라지고 10초 되돌리기가 선다(2026-11-13 Dave 카드 «바로 지우고 되돌리기»). 원래 보던 세션은 건드리지 않는다
-        const keep = (await pg.textContent('.sstrip > .stab.on .n')).trim()
+        await tabOf(pg, 'todo')
+        const keep = (await pg.textContent(`${TALK} .srow.on .n`)).trim()
         const rows0 = await stripTabs(pg)
-        await pg.click('.sstrip > .splus') // 지울 세션 하나 더 만든다 — 생길 때까지(포화된 맥에서 1초를 넘긴다) · 세션 줄(2026-11-13)의 ＋
+        await pg.click(`${TALK} .sadd`) // 지울 대화 하나 더 만든다 — 생길 때까지(포화된 맥에서 1초를 넘긴다)
         for (let i = 0; i < 40 && (await stripTabs(pg)) <= rows0; i++) await wait(150)
-        const names = await pg.$$eval('.sstrip > .stab .n', (r) => r.map((x) => x.textContent.trim()))
+        const names = await pg.$$eval(`${TROW} .n`, (r) => r.map((x) => x.textContent.trim()))
         const victim = names.find((n) => n !== keep)
         if (!victim) fail('대화 삭제 UI: 지울 대화가 안 생김 ' + JSON.stringify(names))
-        const row = `.sstrip > .stab:has(.n:text-is("${victim}"))`
+        const row = `${TROW}:has(.n:text-is("${victim}"))`
         if (!(await pg.$(`${row} .del`))) fail('대화 삭제 UI: 삭제 버튼 없음')
         {
           // 🔴 브라우저 기본 확인창은 어디서도 뜨지 않는다 — 뜨면 받아 주되 센다(안 받으면 검사가 멈춘다)
@@ -5777,7 +5525,7 @@ try {
           // ③ 다시 지운다 — 원래 보던 세션은 그대로
           await tabDel(pg, row)
           if (!(await gone(true))) fail('대화 삭제 UI: 되살린 대화가 다시 안 지워진다 · ' + victim)
-          const back = await pg.$$eval('.sstrip > .stab .n', (r) => r.map((x) => x.textContent.trim()))
+          const back = await pg.$$eval(`${TROW} .n`, (r) => r.map((x) => x.textContent.trim()))
           if (!back.includes(keep)) fail('대화 삭제 UI: 남겨야 할 대화가 사라졌다 ' + JSON.stringify({ keep, back }))
           const hb = await pg.evaluate(() => new URLSearchParams(location.hash.slice(1)).get('bot'))
           {
@@ -5785,6 +5533,7 @@ try {
             const hbAbs = (await api('/bots')).find((b) => b.id === hb)?.abs
             if (!hbAbs) fail('휴지통 UI: 보고 있는 봇의 폴더를 못 찾았다(검사 전제) · ' + hb)
             const tf = join(hbAbs, 'parts-trash.txt'); writeFileSync(tf, 'x')
+            await tabOf(pg, 'files')
             const seen = () => pg.evaluate(() => [...document.querySelectorAll('.trow')].some((x) => /parts-trash\.txt/.test(x.textContent ?? '')))
             let trow = false
             for (let i = 0; i < 40 && !trow; i++) { trow = await seen(); if (!trow) await wait(250) }
@@ -5805,7 +5554,7 @@ try {
           await api(`/sessions/${busyS.id}/send`, { text: '승인이 필요한 일 해 줘' })
           let bst = ''; for (let i = 0; i < 60; i++) { bst = ((await api(`/bots/${hb}/sessions`)).find((x) => x.id === busyS.id) ?? {}).state; if (bst === 'awaiting_input') break; await wait(250) }
           if (bst !== 'awaiting_input') fail('대화 삭제 UI: 승인 대기 대화를 못 만들었다(검사 전제) · ' + bst)
-          const brow = '.sstrip > .stab:has(.n:text-is("도는 대화 지우기"))'
+          const brow = `${TROW}:has(.n:text-is("도는 대화 지우기"))`; await tabOf(pg, 'todo')
           await pg.waitForSelector(brow, { timeout: 5000 })
           await tabDel(pg, brow); await wait(400)
           const cf = await pg.evaluate(() => { const m = document.querySelector('.modal.conf'); if (!m) return null; const okb = m.querySelector('[data-conf="ok"]'); return { danger: okb?.classList.contains('danger'), primary: okb?.classList.contains('primary'), focus: document.activeElement?.getAttribute('data-conf'), x: !!m.querySelector('.modal-h .ib') } })
@@ -5846,7 +5595,7 @@ try {
           ok('부품 넷 · 지우기 확인 — 쉬는 대화는 묻지 않고 지우고 되돌리기로 돌아옴 · 파일 휴지통도 묻지 않고 되돌리기로 제자리 · 턴이 걸린 대화만 앱 확인창(빨간 테두리 · 초점 [취소] · ⏎ 로 안 지워짐 · ✕) · 브라우저 기본 확인창 0번 · 폰 폭에서도 창과 토스트가 화면 안')
           for (let i = 0; i < 30 && (await pg.$('.toast')); i++) await wait(400)   // 10초 토스트가 뒤 검사의 화면을 가리지 않게
         }
-        await pg.click(`.sstrip > .stab:has(.n:text-is("${keep}"))`); await wait(1000)
+        await pg.click(`${TROW}:has(.n:text-is("${keep}"))`); await wait(1000)
         await pg.click('.side.left .lhead .ladd'); await pg.waitForSelector('.pk [data-rel]', { timeout: 5000 }); await wait(300)
 
         // 🔴 **라이트 테마에서 글자가 배경에 묻히지 않는다** (2026-09-13 Dave: «여기서 시작 이 안 보여»)
@@ -5913,8 +5662,6 @@ try {
               txt: live?.querySelector('.tx')?.textContent ?? null,
               el: live?.querySelector('.el')?.textContent ?? null,
               act: live?.querySelector('.hact')?.textContent ?? null,
-              face: [...document.querySelectorAll('.chat-hdr .fb')].map((e) => [...e.classList].find((c) => /^fb-/.test(c)))[0] ?? null,
-              hstate: document.querySelector('.chat-hdr .hstate')?.textContent ?? null,
               // 레일은 **글이 아니라 얼굴·색**으로 말한다(멀리서 보는 자리라서) — 그 봇 줄의 얼굴이 기다리는 얼굴인가
               rail: [...document.querySelectorAll('.brow')].map((e) => [...(e.querySelector('.fb')?.classList ?? [])].find((c) => /^fb-/.test(c))).filter(Boolean),
               // 올려 보면 글로도 같은 말을 한다(hover 카드)
@@ -5932,8 +5679,7 @@ try {
           for (let i = 0; i < 80; i++) { await wait(60); v = await view(); if (v.hold) break }
           if (!v.hold) fail('🔴 AB: 남을 기다리는데 대기 줄이 없다 ' + JSON.stringify(v))
           if (!/기다리는 중/.test(v.txt ?? '')) fail('AB-2: 대기 줄이 무엇을 기다리는지 안 말한다 ' + JSON.stringify(v))
-          if (v.face !== 'fb-hold') fail('🔴 AB-1: 헤더 얼굴이 «기다리는 얼굴»이 아니다 ' + JSON.stringify(v))
-          if (!/기다리는 중/.test(v.hstate ?? '')) fail('🔴 AB-5: 헤더 한 줄이 없다 ' + JSON.stringify(v))
+          // OT — 일 머리(`.th`)에는 봇 얼굴과 상태 글이 없다. 상태는 대화 바닥의 대기 줄과 왼쪽 목록의 얼굴이 말한다
           if (!v.rail.includes('fb-hold')) fail('🔴 AB-5: 레일 얼굴이 대기 줄과 다른 말을 한다 ' + JSON.stringify(v))
 
 
@@ -6015,19 +5761,19 @@ try {
              *    이제 연필은 없고(두 번 누르기), X 와 시각은 줄 위에 겹쳐 뜬다(할 일 줄 .tools 와 같은 방식).
              */
             {
-              // 세션 줄(2026-11-13) — 세션 줄은 패널의 행이 아니라 채팅 머리줄 아래의 탭이다. 탭에는 연필이 없고 ✕ 는 올렸을 때만 탭 위에 겹쳐 선다(안 보일 때 칸을 안 잡는다)
-              const TAB = '.sstrip > .stab:not(.edit):not(.sempty)'
+              // OT · 대화는 «할 일» 탭의 줄이다. 연필과 ✕ 는 올렸을 때만 줄 위에 겹쳐 선다(안 보일 때 칸을 안 잡는다)
+              const TAB = `${TROW}:not(.edit)`; await tabOf(pg, 'todo')
               await pg.mouse.move(2, 2); await wait(250)
               const g = await pg.evaluate((q) => {
                 const row = document.querySelector(q); if (!row) return null
                 const ren = row.querySelector('.ren'), del = row.querySelector('.del'); const ds = del ? getComputedStyle(del) : null
-                const last = [...row.children].filter((c) => !c.classList.contains('del') && c.getBoundingClientRect().width > 0).pop()
+                const last = [...row.children].filter((c) => !c.classList.contains('del') && !c.classList.contains('ren') && c.getBoundingClientRect().width > 0).pop()
                 const tr = [...document.querySelectorAll('.trow:not(.dir):not(.trefadd)')].find((x) => x.querySelector('time'))
-                return { ren: ren ? getComputedStyle(ren).display : 'none', delPos: ds ? ds.position : '', delShown: !!ds && ds.display !== 'none' && ds.visibility !== 'hidden' && ds.opacity !== '0', gap: last ? Math.round(row.getBoundingClientRect().right - last.getBoundingClientRect().right) : -1, tpos: tr ? getComputedStyle(tr.querySelector('time')).position : 'none' }
+                const rs = ren ? getComputedStyle(ren) : null; return { ren: !!rs && rs.position !== 'absolute' && rs.display !== 'none', delPos: ds ? ds.position : '', delShown: !!ds && ds.display !== 'none' && ds.visibility !== 'hidden' && ds.opacity !== '0', gap: last ? Math.round(row.getBoundingClientRect().right - last.getBoundingClientRect().right) : -1, tpos: tr ? getComputedStyle(tr.querySelector('time')).position : 'none' }
               }, TAB)
               if (!g) fail('오른쪽 빈칸: 대화 줄에 탭이 없다')
               else {
-                if (g.ren !== 'none') fail('🔴 오른쪽 빈칸: 대화 탭에 연필이 아직 있다(이름 바꾸기는 두 번 누르기) · ' + JSON.stringify(g))
+                if (g.ren) fail('🔴 오른쪽 빈칸: 연필이 손을 안 올려도 칸을 잡는다 · ' + JSON.stringify(g))
                 if (g.delPos !== 'absolute' || g.delShown) fail('🔴 오른쪽 빈칸: X 가 손을 안 올려도 칸을 잡거나 보인다 · ' + JSON.stringify(g))
                 if (g.gap > 16) fail('🔴 오른쪽 빈칸: 대화 탭의 이름·경과 글자 오른쪽이 비어 있다 · ' + JSON.stringify(g))
                 if (g.tpos !== 'none' && g.tpos !== 'absolute') fail('🔴 오른쪽 빈칸: 파일 줄의 시각이 안 보일 때도 칸을 잡는다 · ' + JSON.stringify(g))
@@ -6037,11 +5783,11 @@ try {
                 ok('대화·파일 줄 오른쪽 빈칸 없음 — X·시각은 손을 올리면 겹쳐 뜬다')
               }
             }
-            await pg.hover('.sstrip > .stab'); await pg.dblclick('.sstrip > .stab')
-            await pg.waitForSelector('.sstrip .stab.edit .rin', { timeout: 4000 })
-            await pg.fill('.sstrip .stab.edit .rin', '내가 고친 제목')
+            await pg.hover(TROW); await pg.dblclick(`${TROW} .n`)
+            await pg.waitForSelector(`${TALK} .srow.edit .rin`, { timeout: 4000 })
+            await pg.fill(`${TALK} .srow.edit .rin`, '내가 고친 제목')
             await pg.keyboard.press('Enter'); await wait(700)
-            const names = await pg.$$eval('.sstrip > .stab .n', (r) => r.map((x) => x.textContent))
+            const names = await pg.$$eval(`${TROW} .n`, (r) => r.map((x) => x.textContent))
             if (!names.includes('내가 고친 제목')) fail('제목 고치기: 화면에 안 남았다 · ' + JSON.stringify(names))
             const hostNames = (await api(`/bots/${bot.id}/sessions`)).map((x) => x.name)
             if (!hostNames.includes('내가 고친 제목')) fail('제목 고치기: 호스트에 안 남았다 · ' + JSON.stringify(hostNames))
@@ -6185,7 +5931,7 @@ try {
           if (ring.style === 'auto') fail('초점 테두리: 시스템 강조색 네모가 그대로다 ' + JSON.stringify(ring))
           if (ring.style !== 'none' && ring.w !== '1px') fail('초점 테두리: 우리 선이 1px 가 아니다 ' + JSON.stringify(ring))
           // 세션 줄(2026-11-13) — 세션 목록은 채팅 머리줄 아래의 탭이다(종전 패널의 `.srow`)
-          const marks = await pg.evaluate(() => ({ menu: document.querySelectorAll('.menu .vmk').length, side: document.querySelectorAll('.sstrip > .stab .vmk').length, rows: document.querySelectorAll('.sstrip > .stab:not(.edit):not(.sempty)').length }))
+          const marks = await pg.evaluate(() => ({ menu: document.querySelectorAll('.menu .vmk').length, side: document.querySelectorAll('[data-g="p-talk"] .srow[data-sid] .vmk').length, rows: document.querySelectorAll('[data-g="p-talk"] .srow[data-sid]').length }))
           if (marks.rows && marks.side && marks.side !== marks.rows) fail('회사 표식: 대화 줄에 표식이 빠진 탭이 있다 ' + JSON.stringify(marks))
           ok('주황 초점 네모 없음 · 회사 표식은 대화 줄마다')
         }
@@ -6489,11 +6235,11 @@ try {
             el.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }))
           }, [sel, rels, find])
           // ① «파일» 제목 줄 — 끌고 들어오면 밝아지고 안내가 붙는다 · 놓으면 맨 위로
-          if (await drag('.rfiles button.sech', ['끌기폴더/끌기.md'], '파일') === 'no target') fail('끌어 놓기: «파일» 제목 줄을 못 찾았다')
+          if (await drag('.panel button.sech', ['끌기폴더/끌기.md'], '파일') === 'no target') fail('끌어 놓기: «파일» 제목 줄을 못 찾았다')
           await wait(150)
-          const hint = await pg.evaluate(() => document.querySelector('.rfiles button.sech.dover .dhint')?.textContent ?? '')
+          const hint = await pg.evaluate(() => document.querySelector('.panel button.sech.dover .dhint')?.textContent ?? '')
           if (!/맨 위로/.test(hint)) fail('끌어 놓기: 제목 줄 위에서 «여기 놓으면 맨 위로» 가 안 보인다 · ' + JSON.stringify(hint))
-          await drop('.rfiles button.sech', ['끌기폴더/끌기.md'], '파일'); await wait(900)
+          await drop('.panel button.sech', ['끌기폴더/끌기.md'], '파일'); await wait(900)
           if (!existsSync(join(B, '끌기.md')) || existsSync(join(B, '끌기폴더/끌기.md'))) fail('🔴 끌어 놓기: 제목 줄에 놓았는데 맨 위로 안 갔다')
           // ② 파일 줄 — 그 파일이 든 폴더로 · 밝아지는 건 그 폴더 줄
           await drag('.secb button.trow[data-rel="끌기폴더/옆.md"]', ['끌기.md']); await wait(150)
@@ -6583,8 +6329,9 @@ try {
         await pg.$eval('.secb button.trow:not(.dir)', (e) => e.scrollIntoView({ block: 'center' })).catch(() => {}); await wait(250)
         await pg.click('.secb button.trow:not(.dir)', { button: 'right' }); await wait(200); await pg.click('.menu.ctx button:has-text("이름 바꾸기")'); await wait(200)
         if (!(await pg.$('.modal.ask input.askin'))) fail('ui rename modal missing'); await pg.fill('.modal.ask input.askin', 'renamed-by-smoke.md'); await pg.keyboard.press('Enter'); await wait(700)
-        if (!/renamed-by-smoke\.md/.test((await pg.textContent('.rfiles')) ?? '')) fail('ui rename did not apply'); if (await pg.$('.modal.ask')) fail('ui rename modal stuck')
+        if (!/renamed-by-smoke\.md/.test((await pg.textContent('.panel')) ?? '')) fail('ui rename did not apply'); if (await pg.$('.modal.ask')) fail('ui rename modal stuck')
         // 할 일 2.0 — 절 제목이 보이고, 목록은 제목만. 더블클릭하면 그 행에 설명이 펼쳐진다
+        await tabOf(pg, 'todo')   // OT · 할 일은 옆 탭이다
         if (!/요청 · 할 일/.test((await pg.textContent('.panel')) ?? '')) fail('ui todo sections missing · 트리=' + JSON.stringify(await pg.$$eval('.secb button.trow', (r) => r.map((x) => x.textContent.trim()))) + ' · 패널=' + JSON.stringify(((await pg.textContent('.panel')) ?? '').slice(0, 300)))
         const withDesc = await pg.$('.todo .mk')
         if (!withDesc) fail('ui todo: row with desc should show a › mark')
@@ -6908,16 +6655,14 @@ try {
           await pg.fill('.composer .cin', ''); await wait(200)
           // V (09-22 Dave) · 「지침·하네스」와 「슬래시 명령」이 **한 칸**(명령 · 스킬)으로 합쳐졌다 — 명령·스킬·커넥터를 한 목록에서 본다
           // 오른쪽 패널(2026-11-14) — 절이 아니라 도구 막대의 단추. 목록은 뜨는 창(`.spop.cmdpop`) 안의 같은 `.hsec.cmds`
-          const hdr = pg.locator('.panel .ptools .tb.cmd')
-          if (!(await hdr.count())) fail('명령·스킬: 패널 도구 막대에 단추가 없다')
-          const openCmds = async () => { if (!(await pg.$('.spop.cmdpop .hsec.cmds'))) { await hdr.click(); await pg.waitForSelector('.spop.cmdpop .hsec.cmds .hz', { timeout: 3000 }); await wait(500) } }
+          // OT · «정보» 탭의 «봇이 읽는 것» 에 그대로 선다 — 뜨는 창이 아니다
+          const openCmds = async () => { await tabOf(pg, 'info'); await pg.waitForSelector('[data-g="p-read"] .hsec.cmds .hz', { timeout: 5000 }); await wait(500) }
           await openCmds()
           const list = await pg.evaluate(() => [...document.querySelectorAll('.hsec.cmds .hz')].map((r) => r.textContent ?? ''))
           if (!list.some((r) => /\/status/.test(r) && /볼트/.test(r))) fail('슬래시 명령: 루트의 /status 가 «볼트» 로 안 보인다 ' + JSON.stringify(list))
           // 같은 목록에 스킬·커넥터도 함께 선다 (한 공간에서 본다)
           if (!list.some((r) => /스킬 ·/.test(r))) fail('V: 같은 목록에 스킬이 안 보인다 ' + JSON.stringify(list))
-          await pg.click('.spop.cmdpop .ph .nsb'); await pg.waitForSelector('.modal.ask input', { timeout: 3000 })
-          if (await pg.$('.spop.cmdpop')) fail('명령·스킬: ＋ 를 눌러 묻기 창이 떴는데 목록이 남아 있다')
+          await pg.click('[data-g="p-read"] .ph .nsb'); await pg.waitForSelector('.modal.ask input', { timeout: 3000 })
           await pg.fill('.modal.ask input', 'hello-bot'); await pg.keyboard.press('Enter'); await wait(900)
           const cmdAbs = join(root, '3. Area/제품_Rondo/.claude/commands/hello-bot.md')
           if (!existsSync(cmdAbs)) fail('슬래시 명령: 파일이 안 생겼다 ' + cmdAbs)
@@ -6928,8 +6673,7 @@ try {
           await openCmds()
           const list2 = await pg.evaluate(() => [...document.querySelectorAll('.hsec.cmds .hz')].map((r) => r.textContent ?? ''))
           if (!list2.some((r) => /\/hello-bot/.test(r) && /이 폴더/.test(r))) fail('슬래시 명령: 만든 것이 목록에 «이 폴더» 로 안 선다 ' + JSON.stringify(list2))
-          await pg.keyboard.press('Escape'); await wait(250)
-          if (await pg.$('.spop.cmdpop')) fail('명령·스킬: ⎋ 로 목록이 안 닫힌다')
+          await tabOf(pg, 'files')
           // 같은 이름·틀린 이름은 거절 (⚠ API 로 잰다 — 화면에서 400 을 받으면 크롬이 콘솔에 오류를 찍어 «page errors» 에 걸린다)
           try { await api(`/bots/${bot.id}/commands`, { name: 'hello-bot', scope: 'folder' }); fail('슬래시 명령: 같은 이름을 거절하지 않는다') } catch (e) { if (!/이미 있어요/.test(e.message)) fail('슬래시 명령: 거절 이유가 다르다 ' + e.message) }
           try { await api(`/bots/${bot.id}/commands`, { name: '한글 이름', scope: 'folder' }); fail('슬래시 명령: 부를 수 없는 이름을 받았다') } catch (e) { if (!/영문/.test(e.message)) fail('슬래시 명령: 이름 거절 이유가 다르다 ' + e.message) }
@@ -6982,33 +6726,21 @@ try {
           await vmid.close()
           // 🔴 폰에는 떠 있는 독이 없다 — 하단 탭이 그 자리다(Z · 2026-09-22 Dave 「B」)
           if (await vpg.$('.dock')) fail('🔴 Z: 폰에 아직 떠 있는 독이 있다 — 하단 탭이어야 한다')
-          if (!(await vpg.$('.tabbar [data-tab="files"]'))) fail('🔴 Z: 폰에 하단 탭이 없다')
-          // DT · 채팅 탭을 두 번 연달아 누르면 봇 목록 서랍이 열린다 — 한 번이나 느린 두 번은 안 연다 (2026-11-04 Dave)
-          {
-            const listOpen = () => vpg.evaluate(() => !!document.querySelector('.drawer.left.open'))
-            await vpg.click('.tabbar [data-tab="chat"]'); await wait(700)
-            if (await listOpen()) fail('DT: 채팅 탭을 한 번 눌렀는데 봇 목록이 열렸다')
-            await vpg.click('.tabbar [data-tab="chat"]'); await wait(700)
-            if (await listOpen()) fail('DT: 느리게 두 번 눌렀는데 봇 목록이 열렸다')
-            await vpg.click('.tabbar [data-tab="chat"]', { delay: 0 }); await wait(120); await vpg.click('.tabbar [data-tab="chat"]', { delay: 0 }); await wait(600)
-            if (!(await listOpen())) fail('DT: 채팅 탭을 두 번 연달아 눌렀는데 봇 목록이 안 열렸다 ' + await vpg.evaluate(() => document.querySelector('.app').dataset.view))
-            await vpg.keyboard.press('Escape'); await wait(600)
-            if (await listOpen()) fail('DT: ⎋ 를 눌러도 봇 목록이 안 닫힌다')
-          }
+          // OT · 탭은 셋(오늘 · 모든 일 · 프로젝트)이고 목록 화면에만 선다 — 대화에서는 ‹ 로 물러난다. DT(채팅 탭 두 번)는 채팅 탭과 함께 없어졌다
+          { await tapNav(vpg, 'files'); const tabs = await vpg.$$eval('.tabbar [data-tab]', (r) => r.map((x) => x.getAttribute('data-tab'))); if (tabs.join() !== 'today,all,proj') fail('🔴 Z: 폰 하단 탭이 «오늘 · 모든 일 · 프로젝트» 가 아니다 · ' + JSON.stringify(tabs)) }
 
           /**
            * 폴더 패널을 연다. 🔴 **「명령 · 스킬」은 AD(2026-09-23)로 폰에서 빠졌다** — Dave: *«하네스나 스킬 같은 건
            * 모바일에서 보고 쓸 일이 없으니 제외»*. 그 계약(V-4)은 **중간 폭에서** 잰다(V-2 의 독과 같은 처방).
            */
           await tapNav(vpg, 'files'); await wait(800)
-          if (await vpg.$('.hsec.cmds') || await vpg.$('.ptools .tb.cmd')) fail('🔴 AD: 폰 「폴더」 탭에 명령 · 스킬이 남아 있다')
+          if (await vpg.$('.hsec.cmds') || await vpg.$('.ptools .tb.cmd')) fail('🔴 AD: 폰 «파일» 탭에 명령 · 스킬이 있다(«정보» 에만 둔다)')
           const vc = await br.newPage({ viewport: { width: 900, height: 800 }, deviceScaleFactor: 1 })
           await vc.addInitScript(() => { localStorage.setItem('folderbot:token', 'x'); localStorage.setItem('fb:theme', 'dark') })
           await vc.goto(base + `/#bot=${bot.id}`); await vc.waitForSelector('.composer .cin', { timeout: 15000 }); await wait(700)
           await tapNav(vc, 'todo'); await wait(700)   // UN · 파일은 왼쪽 서랍 · 도구 막대는 오른쪽 할 일 칸에 있다
-          const vSech = vc.locator('.panel .ptools .tb.cmd')
-          if (!(await vSech.count())) fail('V-4: 중간 폭 패널 도구 막대에 「명령 · 스킬」 이 없다')
-          if (!(await vc.$('.hsec.cmds'))) { await vSech.click(); await vc.waitForSelector('.spop.cmdpop .hsec.cmds', { timeout: 3000 }); await wait(600) }
+          await tabOf(vc, 'info')
+          await vc.waitForSelector('[data-g="p-read"] .hsec.cmds', { timeout: 5000 }).catch(() => fail('V-4: 중간 폭 «정보» 탭에 「명령 · 스킬」 이 없다')); await wait(600)
 
           /* V-1 · 🔴 **글씨는 가로로만 눕는다.** 칸이 좁으면 한글은 글자 단위로 감겨 「명/령」 처럼 **세로 기둥**이 된다.
              판정은 «글씨가 있는 버튼의 높이가 두 줄을 넘지 않는가» — 세로로 서면 글자 수만큼 높아진다. */
@@ -7269,24 +7001,21 @@ try {
         // 🔴 폰 홈의 네 칸도 같은 컴포넌트다 (맥 레일과 갈리면 설명이 두 벌이 된다)
         {
           const wasBot = await pg.evaluate(() => new URLSearchParams(location.hash.slice(1)).get('bot'))
-          const wasName = ((await api('/bots')).find((b) => b.id === wasBot) ?? {}).name ?? ''
-          const back = await pg.$('.chat-hdr .rb')
-          if (back) { await back.click(); await wait(600) }
-          // 왼쪽 목록 A안(2026-11-14) — 폰 홈의 네 칸(`.mhome .mcards`)은 바닥 묶음(`.mhome .mbar`)의 숫자 줄이 됐고, «폴더봇» 칸은 목록 머리의 «폴더 N» 이 됐다
-          const labels = await pg.$$eval('.mhome .mbar .numrow .ncell .l', (r) => r.map((x) => x.textContent ?? ''))
-          for (const want of ['대화', '알림', '플래너']) if (!labels.some((l) => l.includes(want))) fail(`폰 홈 숫자 줄: «${want}» 가 없다 · ` + JSON.stringify(labels))
-          if (!(await foldN(pg, '.mhome'))) fail('폰 홈 정렬 메뉴: «폴더 현황 · N개» 가 없다')
+          const wasHash = await pg.evaluate(() => location.hash)
+          await phoneList(pg)
+          // OT — 숫자 줄은 관리자로 갔다. 프로젝트 목록에는 아래 탭 셋 · 오른쪽 위 관리자 · 찾기 줄의 정렬과 더하기가 선다
+          const tabs3 = await pg.$$eval('.tabbar [data-tab]', (r) => r.map((x) => x.getAttribute('data-tab'))); if (tabs3.join() !== 'today,all,proj') fail('폰 목록: 아래 탭이 셋이 아니다 · ' + JSON.stringify(tabs3))
+          if (!(await pg.$('.mhome .mtop [data-nav="admin"]'))) fail('폰 목록: 오른쪽 위에 관리자가 없다')
+          if (!(await foldN(pg, '.mhome'))) fail('폰 목록 정렬 메뉴: «프로젝트 현황 · N개» 가 없다')
           /**
            * 🔴 **CJ · 폰 알약 = 폴더 찾기** (2026-10-16 Dave · 결정 ③ A안) — 조합 중인 «재ㅁ» 에 재무 폴더 한 줄 · 엔터는 맨 위 폴더로 ·
            *    맞는 폴더가 없으면 «오케스트레이터에게 보내기» 가 맨 위에 서고 엔터가 곧 보내기. 위쪽 종은 빠졌다(알림 칸과 같은 숫자).
            */
           {
-            if (await pg.$('.mhome .mtop .rb[title="알림"]')) fail('CJ 폰: 위쪽 종이 남았다(알림 칸이 흡수)')
             const cfoB = (await api('/bots')).find((b) => b.name === '재무_CFO')
             await pg.click('.mhome .mfbar input'); await pg.waitForSelector('.mhome .mfbar.on input', { timeout: 3000 }).catch(() => {})
             if (!(await pg.$('.mhome .mfbar.on input'))) fail('🔴 CJ 폰 폴더 찾기: 눌렀는데 찾는 화면이 안 된다')
-            // 왼쪽 목록 A안(2026-11-14) — «네 칸이 접힌다» 는 «바닥 묶음(`.mbar`)이 접힌다» 가 됐다. «내 답을 기다림» 띠와 목록 머리도 함께 접힌다
-            { const left = await pg.evaluate(() => ['.mbar', '.wband', '.mcur', '.mplan'].filter((q) => document.querySelector('.mhome ' + q))); if (left.length) fail('CJ 폰 알약: 찾는 동안 바닥 묶음 · 띠 · 목록 머리가 안 접혔다 · ' + JSON.stringify(left)) }
+            { const left = await pg.evaluate(() => ['.sortb', '.ladd', '.swwrap'].filter((q) => document.querySelector('.mhome ' + q))); if (left.length) fail('CJ 폰 찾기: 찾는 동안 정렬 · 더하기 · 목록이 안 접혔다 · ' + JSON.stringify(left)) }
             await pg.keyboard.type('재ㅁ'); await wait(300)
             const hitsP = await pg.$$eval('.mhome .mfind .mrow', (r) => r.map((x) => x.dataset.bot))
             if (hitsP.length !== 1 || hitsP[0] !== cfoB.id) fail('🔴 CJ 폰 알약: «재ㅁ» 에 재무 폴더 한 줄이 아니다 · ' + JSON.stringify(hitsP))
@@ -7295,7 +7024,7 @@ try {
             await pg.keyboard.press('Enter'); await wait(700)
             const hP = await pg.evaluate(() => new URLSearchParams(location.hash.slice(1)).get('bot'))
             if (hP !== cfoB.id) fail('🔴 CJ 폰 알약: 엔터가 맨 위 폴더로 안 갔다 · ' + hP)
-            const backP = await pg.$('.chat-hdr .rb'); if (backP) { await backP.click(); await wait(600) }
+            await phoneList(pg)
             // 맞는 폴더가 없을 때 — 엔터가 오케스트레이터에게 보낸다
             const ask = '알약에서 보낸 시험 문장 ' + Date.now().toString(36)
             await pg.click('.mhome .mfbar input'); await pg.waitForSelector('.mhome .mfbar.on input', { timeout: 3000 })
@@ -7307,30 +7036,19 @@ try {
             if (!sent) fail('🔴 CJ 폰 알약: 엔터를 눌렀는데 관리자에게 말이 안 갔다')
             const hO = await pg.evaluate(() => new URLSearchParams(location.hash.slice(1)).get('bot'))
             if (hO !== 'orch') fail('CJ 폰 알약: 보낸 뒤 관리자 대화로 안 갔다 · ' + hO)
-            const backO = await pg.$('.chat-hdr .rb'); if (backO) { await backO.click(); await wait(600) }
-            { const l = await pg.$('.planner.ph .pl-h .rb[title="목록"]'); if (l) { await l.click(); await wait(500) } }   // PO · 오케스트레이터의 ‹ 는 플래너로 간다
-            ok('CJ 폰 알약 — «재ㅁ» → 재무 한 줄 · 엔터는 그 폴더 · 맞는 폴더 없으면 엔터가 관리자에게 보낸다 · 위쪽 종 없음')
+            await phoneList(pg)
+            ok('CJ 폰 알약 — «재ㅁ» → 재무 한 줄 · 엔터는 그 폴더 · 맞는 폴더 없으면 엔터가 관리자에게 보낸다')
           }
-          // ⚠ 뒤 검사들은 **대화 화면**을 전제로 한다 — 홈으로 나왔으면 다시 들어가 둔다
-          if (back) {
-            await pg.evaluate((n) => { const r = [...document.querySelectorAll('.mhome .mrow')].find((x) => x.querySelector('.l1')?.textContent?.includes(n)); r?.click() }, wasName)   // ⚠ 이름 줄(.l1)로만 찾는다 — 다른 봇의 미리보기 줄에 이 이름이 섞일 수 있다(BH «요청 ← 봇 이름»)
-            await pg.waitForSelector('.composer .cin', { timeout: 8000 }); await wait(400)
-            let now = ''; for (let i = 0; i < 20; i++) { now = await pg.evaluate(() => new URLSearchParams(location.hash.slice(1)).get('bot')); if (now === wasBot) break; await pg.evaluate((n) => { const r = [...document.querySelectorAll('.mhome .mrow')].find((x) => x.querySelector('.l1')?.textContent?.includes(n)); if (r) r.click(); else document.querySelector('.chat-hdr .rb')?.click() }, wasName); await wait(500) }   // 맥이 바쁘면 앞 화면이 늦게 물러난다
-            if (now !== wasBot) fail('폰 홈 4칸: 검사 뒤 원래 폴더로 안 돌아왔다 · ' + JSON.stringify([wasBot, now]))
-          }
-          ok('폰 홈 숫자 줄도 같은 것 — 대화 · 알림 · 할 일 · 목록 머리에 «폴더 N»')
-          /**
-           * 🔴 **폰도 껐다 켜면 마지막 화면이다** (2026-09-17 Dave: «모바일에서 화면으로 들어가면 마지막 화면이 저장이 안되네»).
-           *    폴더는 돌아오는데 화면이 «목록» 에 남던 것 — 대화 화면으로 함께 돌아와야 한다.
-           */
+          ok('폰 프로젝트 목록 — 아래 탭 셋 · 오른쪽 위 관리자 · 정렬 메뉴에 «프로젝트 현황»')
+          /** 🔴 OT · 폰도 껐다 켜면 «오늘» 이 먼저 선다(2027-01-02 Dave «목록부터») — 종전 «마지막 대화로 돌아온다»(2026-09-17)를 바꾼 결정이다. 주소를 들고 열면(알림 · 링크) 그 대화다 */
           {
-            const was = await pg.evaluate(() => new URLSearchParams(location.hash.slice(1)).get('bot'))
             await pg.goto(base, { waitUntil: 'domcontentloaded' })
-            await pg.waitForSelector('.app', { timeout: 10000 }); await wait(1000)
-            const st = await pg.evaluate(() => ({ bot: new URLSearchParams(location.hash.slice(1)).get('bot'), view: document.querySelector('.app')?.getAttribute('data-view'), composer: !!document.querySelector('.composer .cin') }))
-            if (st.bot !== was) fail('폰 마지막 화면: 폴더가 안 돌아왔다 ' + JSON.stringify(st))
-            if (st.view !== 'chat' || !st.composer) fail('폰 마지막 화면: 대화 화면이 아니라 «' + st.view + '» 로 열렸다')
-            ok('폰 — 껐다 켜면 마지막에 보던 대화 화면으로')
+            await pg.waitForSelector('.tabbar [data-tab="today"]', { timeout: 10000 }); await wait(800)
+            if (!(await pg.$('.pl-today'))) fail('🔴 폰 첫 화면: «오늘» 이 아니다 · ' + await pg.evaluate(() => document.querySelector('.app')?.getAttribute('data-view')))
+            await pg.goto(base + '/?n=' + Date.now() + wasHash); await pg.waitForSelector('.composer .cin', { timeout: 10000 }); await wait(800)
+            const st = await pg.evaluate(() => ({ bot: new URLSearchParams(location.hash.slice(1)).get('bot'), view: document.querySelector('.app')?.getAttribute('data-view') }))
+            if (st.bot !== wasBot || st.view !== 'chat') fail('폰: 주소를 들고 열었는데 그 대화가 아니다 · ' + JSON.stringify([wasBot, st]))
+            ok('폰 — 껐다 켜면 «오늘» · 주소를 들고 열면 그 대화')
           }
         }
         /**
@@ -7374,26 +7092,22 @@ try {
           ok('폰 — 좌우는 고정, 넓은 코드는 제 안에서만 흐른다')
         }
         }
-        if (!(await pg.$('.chat-hdr .rb')) || !(await pg.$('.cchips')) || !(await pg.$('.composer .plusb'))) fail('phone: round buttons / chips / pill composer')
+        if (!(await pg.$('.th [data-th-back]')) || !(await pg.$('.cchips')) || !(await pg.$('.composer .plusb'))) fail('phone: round buttons / chips / pill composer')
         // 위 헤더는 불투명(페이드 없음) — 글이 밑으로 비치지 않는다
-        const hb = await pg.$eval('.chat-hdr', (e) => getComputedStyle(e).backgroundImage + '|' + getComputedStyle(e).backgroundColor); if (/gradient/.test(hb) || /rgba\(\d+, \d+, \d+, 0\)/.test(hb)) fail('phone: header should be opaque ' + hb)
-        // 헤더 알약의 봇 이름이 잘리지 않는다 (짧은 이름은 전부, 알약은 남는 폭을 쓴다)
-        /**
-         * H-5 · 좁음 헤더 한 줄 — ☰ · 표시 이름 · (작업 중 ●). ‹·폴더 아이콘은 없다. 이름은 잘리지 않는다.
-         * ⚠ **키보드가 열려 있으면 헤더는 일부러 숨는다** — 재기 전에 내린다. Z(2026-09-22) 뒤로 보내기 단추가
-         *    초점을 안 뺏으므로(폰에서 보내기가 안 먹던 원인) 보낸 뒤에도 키보드가 남아 있다.
-         */
+        if (!(await headClear(pg))) fail('폰: 머리 밑으로 대화 글이 비친다')
+        // OT · 폰 머리 두 줄(56 + 48) — 제목 한 줄, 그 아래 프로젝트 이름. 프로젝트 이름은 안 잘린다
+        // ⚠ **키보드가 열려 있으면 머리는 일부러 숨는다** — 재기 전에 내린다(보낸 뒤에도 키보드가 남아 있다 · Z 2026-09-22)
         await pg.evaluate(() => { document.activeElement?.blur?.(); window.visualViewport?.dispatchEvent(new Event('resize')) }); await wait(300)
-        const bp = await pg.evaluate(() => { const b = document.querySelector('.chat-hdr .hnb .dn'); const h = document.querySelector('.chat-hdr'); return { text: b?.textContent, sw: b?.scrollWidth, cw: b?.clientWidth, menu: !!h.querySelector('.hb-menu'), folder: !!h.querySelector('button[title="이 폴더에서"]'), back: !!h.querySelector('button[title="뒤로"]'), h: h.getBoundingClientRect().height } })
-        if (!bp.menu || bp.folder || bp.back || !(bp.cw > 40 && bp.sw <= bp.cw + 1 && /제품_Rondo/.test(bp.text ?? ''))) fail('phone: H-5 header ' + JSON.stringify(bp))
-        if (Math.abs(bp.h - 44) > 1) fail('phone: H-5 header height should be 44 (+safe-area 0 here) ' + JSON.stringify(bp))
+        const bp = await pg.evaluate(() => { const h = document.querySelector('.th.ph'), b = h?.querySelector('[data-th-proj] .el'); return { text: b?.textContent, sw: b?.scrollWidth, cw: b?.clientWidth, back: !!h?.querySelector('[data-th-back]'), title: h?.querySelector('.th-t')?.textContent ?? '', h: h?.getBoundingClientRect().height ?? 0, over: h ? h.scrollWidth - h.clientWidth : 0 } })
+        if (!bp.back || !bp.title || bp.over > 1 || !(bp.cw > 40 && bp.sw <= bp.cw + 1 && /제품_Rondo/.test(bp.text ?? ''))) fail('폰 머리: 제목 · 프로젝트 이름 ' + JSON.stringify(bp))
+        if (Math.abs(bp.h - 104) > 2) fail('폰 머리: 두 줄 높이가 104 가 아니다 ' + JSON.stringify(bp))
         // 키보드: 입력칸에 포커스 → 시각 뷰포트 336px 축소 → 루트가 그만큼 줄고 컴포저는 그 바닥, 헤더는 숨고, 마지막 말은 컴포저 위에 보인다
         await pg.focus('.composer .cin'); await pg.evaluate(() => window.__kb(336)); await wait(500)
-        const kbm = await pg.evaluate(() => { const r = document.querySelector('#root').getBoundingClientRect(); const c = document.querySelector('.composer').getBoundingClientRect(); const items = document.querySelectorAll('.chat-body > *'); const last = items[items.length - 1].getBoundingClientRect(); const hdr = getComputedStyle(document.querySelector('.chat-hdr')).display; return { kb: document.querySelector('.app').classList.contains('kb'), rootH: r.height, compBottom: c.bottom, compTop: c.top, lastBottom: last.bottom, hdr, ih: innerHeight } })
+        const kbm = await pg.evaluate(() => { const r = document.querySelector('#root').getBoundingClientRect(); const c = document.querySelector('.composer').getBoundingClientRect(); const items = document.querySelectorAll('.chat-body > *'); const last = items[items.length - 1].getBoundingClientRect(); const hdr = getComputedStyle(document.querySelector('.th.ph')).display; return { kb: document.querySelector('.app').classList.contains('kb'), rootH: r.height, compBottom: c.bottom, compTop: c.top, lastBottom: last.bottom, hdr, ih: innerHeight } })
         if (!kbm.kb || Math.abs(kbm.rootH - (kbm.ih - 336)) > 2 || kbm.compBottom > kbm.ih - 336 + 1 || kbm.hdr !== 'none' || kbm.lastBottom > kbm.compTop + 1) fail('phone: keyboard layout ' + JSON.stringify(kbm))
         await pg.screenshot({ path: 'test/tmp/phone-kb.png' })
         await pg.evaluate(() => window.__kb(0)); await pg.evaluate(() => document.activeElement.blur()); await wait(400)
-        const kbr = await pg.evaluate(() => ({ kb: document.querySelector('.app').classList.contains('kb'), rootH: document.querySelector('#root').getBoundingClientRect().height, ih: innerHeight, hdr: getComputedStyle(document.querySelector('.chat-hdr')).display }))
+        const kbr = await pg.evaluate(() => ({ kb: document.querySelector('.app').classList.contains('kb'), rootH: document.querySelector('#root').getBoundingClientRect().height, ih: innerHeight, hdr: getComputedStyle(document.querySelector('.th')).display }))
         if (kbr.kb || Math.abs(kbr.rootH - kbr.ih) > 2 || kbr.hdr === 'none') fail('phone: keyboard restore ' + JSON.stringify(kbr))
         // 🔴 입력창은 어떤 경우에도 화면 밖으로 나가지 않는다 — 시각 뷰포트가 실제보다 크다고 보고해도(과대 보고) 루트는 화면 높이를 넘지 않는다
         await pg.evaluate(() => window.__kb(-120)); await wait(300)
@@ -7455,11 +7169,11 @@ try {
           if (padKb > 10) fail('🔴 AG: 키보드가 올라왔는데 아래 여백이 남아 있다 · ' + padKb + 'px')
           await pg.evaluate(() => { window.__kb(0); document.activeElement?.blur?.(); document.documentElement.style.removeProperty('--sab') }); await wait(300)
         }
-        // Z(2026-09-22 「B · 하단 탭」) 뒤로 입력칸은 **탭 위**에 앉는다 — 바닥까지 56px(탭) + 여백이 남는 것이 제자리다
-        if (Math.abs(stuck.rootH - stuck.ih) > 2 || stuck.ih - stuck.compBottom > 24 + 56) fail('phone: stale visual viewport left a bottom gap ' + JSON.stringify(stuck))
-        // ⚠ 키보드가 올라와 있으면 헤더는 일부러 숨는다(`.app.kb .chat-hdr{display:none}`) — 누르기 전에 확실히 내린다
+        // OT · 대화 화면에는 아래 탭이 없다 — 입력칸이 바닥에 앉는다
+        if (Math.abs(stuck.rootH - stuck.ih) > 2 || stuck.ih - stuck.compBottom > 24) fail('phone: stale visual viewport left a bottom gap ' + JSON.stringify(stuck))
+        // ⚠ 키보드가 올라와 있으면 헤더는 일부러 숨는다(`.app.phone.kb .col.chat > .th.ph`) — 누르기 전에 확실히 내린다
         await pg.evaluate(() => { window.__kb(0); document.activeElement?.blur?.(); window.visualViewport?.dispatchEvent(new Event('resize')) }); await wait(400)
-        await pg.click('.chat-hdr .rb'); await wait(300); if (!(await pg.$('.mhome .mbar .numrow .ncell')) || (await pg.$$eval('.mrow', (r) => r.length)) < 3) fail('phone: home cards/rows'); await pg.screenshot({ path: 'test/tmp/phone-home.png' })
+        await phoneList(pg); if ((await pg.$$eval('.mhome .mrow', (r) => r.length)) < 3) fail('폰 목록: 줄이 없다'); await pg.screenshot({ path: 'test/tmp/phone-home.png' })
         if (!(await pg.$('.mrow .l1 .bname .dn'))) fail('phone: home row names should use the derived display name')
         /**
          * 🔴 **폰 홈 폴더 행 쓸기** (2026-09-18 Dave: «모바일 화면에서 todo 처럼 슬라이딩으로 기본값 고정해서 만들어줘»)
@@ -7518,20 +7232,16 @@ try {
           ok('폰 홈 폴더 행 쓸기 — ←짧게 메뉴(고정·지우기·은퇴) · →길게 고정 · 관제는 안 쓸림')
         }
         const ov = await pg.evaluate(() => { const m = document.querySelector('.mscroll'); return { sw: m.scrollWidth, cw: m.clientWidth, dw: document.documentElement.scrollWidth, iw: innerWidth } }); if (ov.sw > ov.cw || ov.dw > ov.iw) fail('phone: horizontal overflow ' + JSON.stringify(ov))
-        /**
-         * 🔴 **CN · 폰 왼쪽 위 = 오케스트레이터 · 설정은 오른쪽 끝 ⚙** (2026-10-16 Dave: «설정이라는 느낌이 안 들어서 클릭하면 바로 오케스트레이터로»).
-         *    옛 코드는 왼쪽 위 주황 얼굴이 설정을 열고 ⚙ 가 없어 여기서 빨개진다.
-         */
+        /** 🔴 CN(2026-10-16) → OT · 오른쪽 위 관리자 → «관리자에게 말하기» 로 대화 · ‹ 는 관리자로, 한 번 더면 «오늘» */
         {
-          const hdr = await pg.evaluate(() => [...document.querySelectorAll('.mhome .mtop .rb')].map((b) => b.getAttribute('title')))
-          if (hdr[0] !== '관리자' || hdr[hdr.length - 1] !== '설정') fail('🔴 CN: 폰 머리 단추 차례가 «관리자 … 📁+ · ⚙» 가 아니다 ' + JSON.stringify(hdr))
-          await pg.click('.mtop .rb.orchb'); await wait(700)
-          const h = await pg.evaluate(() => ({ hash: location.hash, chat: !!document.querySelector('.col.chat:not(.off) .hdr') }))
-          if (!/bot=orch/.test(h.hash)) fail('🔴 CN: 왼쪽 위를 눌렀는데 관리자 대화로 안 간다 ' + JSON.stringify(h))
-          await pg.click('.chat-hdr .rb'); const pl = await pg.waitForSelector('.planner.ph', { timeout: 4000 }).catch(() => null); if (!pl) fail('🔴 PO: 폰 관리자의 ‹ 가 플래너로 안 간다'); await pg.click('.planner.ph .pl-h .rb[title="목록"]'); await pg.waitForSelector('.mhome .mtop', { timeout: 4000 }); await wait(400)
-          ok('CN 폰 왼쪽 위 = 관리자 대화 · 설정은 오른쪽 끝 ⚙')
+          await pg.click('.mhome .mtop [data-nav="admin"]'); await pg.waitForSelector('[data-admin] [data-ad-talk]', { timeout: 5000 }).catch(() => fail('🔴 CN: 관리자를 눌렀는데 관리자 화면이 안 선다')); await wait(300)
+          await pg.click('[data-admin] [data-ad-talk]'); await wait(700)
+          const h = await pg.evaluate(() => ({ hash: location.hash, view: document.querySelector('.app')?.getAttribute('data-view') }))
+          if (!/bot=orch/.test(h.hash) || h.view !== 'chat') fail('🔴 CN: «관리자에게 말하기» 가 관리자 대화로 안 간다 ' + JSON.stringify(h))
+          await pg.locator('[data-th-back]:visible, .hb-menu:visible').last().click(); await pg.waitForSelector('[data-admin] [data-ad-talk]:visible', { timeout: 4000 }).catch(() => fail('🔴 CN: 관리자 대화의 ‹ 가 관리자 화면으로 안 간다'))
+          ok('CN 폰 관리자 — 오른쪽 위로 들어가고 «관리자에게 말하기» 가 대화 · ‹ 는 관리자로')
         }
-        await pg.click('.mtop .rb.setb'); await pg.waitForSelector('.setp', { timeout: 4000 }); await wait(300)
+        await adm(pg, 'settings'); await pg.waitForSelector('.setp', { timeout: 4000 }); await wait(300)
         {
           const rows = await pg.$$eval('.setp .sec-row', (r) => r.map((x) => x.textContent))
           if (rows.length < 8 || !rows.some((r) => /할 일/.test(r))) fail('폰 설정: 목차가 목록이 아니거나 폰 전용 «할 일» 이 없다 ' + JSON.stringify(rows))
@@ -7547,7 +7257,7 @@ try {
         }
         // 알림 — 버튼 줄이 화면 맨 아래에 붙는다 (2026-09-13 Dave: «하단 메뉴가 맨 아래에 · 여백 조정»)
         {
-          await pg.click('.mhome .numrow .t-note'); await pg.waitForSelector('.nmodal', { timeout: 4000 }); await wait(400)   // CJ · 종 단추가 빠졌다 — 알림 칸이 입구(확인 대기여도 몸통은 알림 센터)
+          await adm(pg, 'notify'); await pg.waitForSelector('.nmodal', { timeout: 4000 }); await wait(400)
           const nf = await pg.evaluate(() => {
             const m = document.querySelector('.nmodal').getBoundingClientRect()
             const f = document.querySelector('.nmodal .modal-f').getBoundingClientRect()
@@ -7568,11 +7278,14 @@ try {
         {
           const view = () => pg.evaluate(() => document.querySelector('.app')?.getAttribute('data-view'))
           const drag = async (x0, y0, x1, y1) => { await pg.mouse.move(x0, y0); await pg.mouse.down(); for (let i = 1; i <= 6; i++) await pg.mouse.move(x0 + ((x1 - x0) * i) / 6, y0 + ((y1 - y0) * i) / 6); await pg.mouse.up(); await wait(250) }
-          await pg.click('.mrow'); await wait(400)
+          const toChat = async () => { await pg.goto(base + '/?n=' + Date.now() + chatHash); await pg.waitForSelector('.composer .cin', { timeout: 10000 }); await wait(700) }
+          const longS = (await api(`/bots/${bot.id}/sessions`)).filter((x) => !x.routine).sort((a, b) => b.lastActivity - a.lastActivity)
+          let chatHash = '', most = -1; for (const x of longS.slice(0, 12)) { const c = await api(`/sessions/${x.id}/chat`); if ((c.items ?? []).length > most) { most = c.items.length; chatHash = `#bot=${bot.id}&s=${x.id}` } }   // 글이 가장 많은 대화 — 끌고 굴릴 자리가 있어야 한다
+          await toChat()
           if ((await view()) !== 'chat') fail('폰 제스처: 대화 화면에서 시작해야 한다 ' + (await view()))
-          await drag(8, 420, 188, 428)                    // AH · 가장자리에서 오른쪽으로 → 봇 목록
-          if ((await view()) !== 'list') fail('폰 제스처: 오른쪽으로 끌었는데 뒤로 안 간다 ' + (await view()))
-          await pg.click('.mrow'); await wait(400)
+          await drag(8, 420, 188, 428); await wait(300)   // AH · 가장자리에서 오른쪽으로 = ‹ 와 같다(한 층 위)
+          if ((await view()) === 'chat') fail('폰 제스처: 오른쪽으로 끌었는데 뒤로 안 간다 ' + (await view()))
+          await toChat()
           await drag(200, 420, 260, 560)                  // 비스듬히 아래로 = 읽어 내려가기 — 넘기지 않는다
           if ((await view()) !== 'chat') fail('폰 제스처: 세로가 섞인 끌기를 넘기기로 읽었다 ' + (await view()))
           // AD(2026-09-23) · 👈 는 **아예 없다** — 아무 일도 일어나면 안 된다
@@ -7588,14 +7301,11 @@ try {
           await drag(300, at0.y, 110, at0.y + 6)
           if ((await view()) !== 'chat') { await pg.screenshot({ path: 'test/tmp/ad-left-fail.png' }); fail('🔴 AD: 👈 가 아직 살아 있다 ' + (await view()) + ' ' + JSON.stringify({ ...at0, clk: await pg.evaluate(() => window.__clk) })) }
           console.log('  · AD 끈 자리', JSON.stringify(at0))
-          await tapNav(pg, 'files'); await wait(400)   // 폴더는 하단 탭으로 연다
-          if ((await view()) !== 'panel') fail('폰 제스처: 하단 탭 «폴더» 로 폴더가 안 열린다 ' + (await view()))
-          await pg.click('.rpwrap .rb'); await wait(400)  // 🔴 AD · 좌상단은 무조건 봇 목록이다
-          if ((await view()) !== 'list') fail('🔴 AD: 패널 좌상단이 봇 목록으로 안 간다 ' + (await view()))
-          // AH(2026-09-24) · 목록을 닫으면 **있던 화면**(폴더)으로 돌아온다 — 채팅이 아니다
-          await pg.keyboard.press('Escape'); await wait(400)
-          if ((await view()) !== 'panel') fail('🔴 AH: 목록을 닫았더니 있던 화면(폴더)으로 안 돌아왔다 ' + (await view()))
-          await tapNav(pg, 'chat'); await wait(350)
+          await tapNav(pg, 'files'); await wait(400)
+          if ((await view()) !== 'panel') fail('폰 제스처: 프로젝트 «파일» 탭이 안 열린다 ' + (await view()))
+          await pg.click('.rpwrap .rb'); await wait(400)  // 프로젝트 첫 화면의 ‹ 는 프로젝트 목록이다
+          if (!(await pg.$('.drawer.left.open .mhome'))) fail('🔴 AD: 프로젝트 첫 화면의 ‹ 가 목록으로 안 간다 ' + (await view()))
+          await toChat()
           // «최신으로» — 규칙 자체를 잰다(transform 으로 가운데를 맞추면 :active 에 진다) + 보이면 눌러서 제자리인지
           const rule = await pg.evaluate(() => [...document.styleSheets].flatMap((sh) => { try { return [...sh.cssRules].map((r) => r.cssText) } catch { return [] } }).find((t) => t.startsWith('.tobot {') || t.startsWith('.tobot{')) ?? '')
           if (/transform:\s*translate/.test(rule) || !/translate:\s*-50%/.test(rule)) fail('최신으로: 가운데 맞춤이 transform 이다 — :active 의 scale 에 덮인다 · ' + rule)
@@ -7610,20 +7320,14 @@ try {
             let at = await left(); for (let i = 0; i < 12 && at > 80; i++) { await wait(100); at = await left() }   // PO · 이제 긴 폴더 대화라 부드럽게 내려가는 데 0.6초를 넘긴다
             if (at > 80) fail('최신으로: 눌렀는데 아래로 안 내려간다 ' + at)
           }
-          await pg.click('.chat-hdr .rb')
-          await wait(350)  // 뒤로 → 홈 (아래 검사들의 출발점)
-          ok('폰 제스처 — 👉 = 어디서든 봇 목록 · 👈 없음 · 폴더는 하단 탭 · 비스듬한 끌기는 스크롤 · 최신으로 단추는 제자리' + (tb ? '(눌러서 확인)' : '(규칙만 — 단추가 안 떴다)'))
+          await phoneList(pg)  // 목록으로 (아래 검사들의 출발점)
+          ok('폰 제스처 — 👉 = 한 층 위 · 👈 없음 · 프로젝트의 ‹ 는 목록 · 비스듬한 끌기는 스크롤 · 최신으로 단추는 제자리' + (tb ? '(눌러서 확인)' : '(규칙만 — 단추가 안 떴다)'))
         }
-        await pg.click('.mrow'); await wait(300); await swipePanel(pg); if (!(await pg.$('.rpwrap .rb'))) fail('phone: panel page'); await pg.screenshot({ path: 'test/tmp/phone-panel.png' })
+        await phoneTab(pg, bot.id, 'files'); if (!(await pg.$('.rpwrap .rb'))) fail('phone: panel page'); await pg.screenshot({ path: 'test/tmp/phone-panel.png' })
         // 쓸어서 처리 — 행 도구는 없고, 오른쪽으로 길게 쓸면 완료된다 (터치 흉내)
         // AD(2026-09-23) · 할 일은 이제 **「할 일」 탭**에 산다(폴더 탭에는 파일만 있다)
         {
           await tapNav(pg, 'todo'); await wait(500)
-          if (!(await pg.$('.panel .swwrap'))) { // 오케스트레이터는 인박스를 쓴다 — 할 일이 있는 봇으로 옮긴다
-            await pg.click('.rpwrap .rb'); await wait(400)   // AD · 좌상단 한 번이면 바로 봇 목록이다(예전엔 채팅을 거쳤다)
-            for (const r of await pg.$$('.mrow')) { if (/제품_Rondo/.test((await r.textContent()) ?? '')) { await r.click(); break } }
-            await wait(400); await tapNav(pg, 'todo'); await wait(400)
-          }
           await pg.waitForSelector('.panel .swwrap .swrow', { timeout: 5000 })
           const box = await pg.$eval('.panel .swwrap .swrow', (e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height } })
           if (await pg.$('.panel .todo .tools')) fail('phone: row tools should be replaced by swipe')
@@ -7755,7 +7459,8 @@ try {
           if (await pg.$('.tfull')) fail('🔴 TP-4: 취소해도 편집기가 안 닫힌다')
           // 🔴 TP-5 · 폰 — + 메뉴 «할 일 불러오기» → 고르면 «☐ 제목» 칩(글 위 칩 줄)과 프롬프트가 입력칸에
           {
-            await pg.click('.tabbar [data-tab="chat"]'); await wait(700)
+            const backTP = await pg.evaluate(() => location.hash)
+            { const x = (await api(`/bots/${bot.id}/sessions`))[0]; await pg.goto(base + '/?n=' + Date.now() + `#bot=${bot.id}&s=${x.id}`); await pg.waitForSelector('.composer.ph .cin', { timeout: 10000 }); await wait(700) }
             await pg.click('.composer.ph .cleft .plusb'); await wait(300)
             if (!(await pg.$('.cpop.plus [data-act="todo"]'))) fail('🔴 TP-5: 폰 + 메뉴에 «할 일 불러오기» 가 없다')
             await pg.click('.cpop.plus [data-act="todo"]'); await wait(400)
@@ -7774,7 +7479,7 @@ try {
             // 입력칸을 떠나면(키보드가 내려가면) 단추도 숨는다 — 늘 서 있으면 대화 끝 카드를 가린다
             await pg.evaluate(() => document.activeElement?.blur()); await wait(500)
             if (await pg.$('.composer .clipg.tap')) fail('🔴 TP-6: 폰 입력칸에서 나왔는데 «클립보드에서 붙이기» 단추가 남아 대화 끝을 가린다')
-            await pg.click('.tabbar [data-tab="todo"]'); await wait(500)
+            await pg.goto(base + '/?n=' + Date.now() + backTP); await wait(900); await phoneTab(pg, bot.id, 'todo')
             ok('TP-5 폰 — + 메뉴 «할 일 불러오기» → «☐ 제목» 칩 + 프롬프트가 입력칸에')
           }
           // 라이트 테마에서도 행·시트가 읽힌다
@@ -7790,31 +7495,23 @@ try {
         // AD(2026-09-23) · 파일은 「폴더」 탭에 산다(할 일 탭에는 트리가 없다)
         await tapNav(pg, 'files'); await wait(500)
         await pg.click('.secb button.trow:not(.dir)'); await wait(600); if (!(await pg.$('.docwrap .dfoot'))) fail('phone: doc page');
-        /**
-         * 🔴 **AE · 문서 화면에도 탭이 있어야 한다** (2026-09-23 Dave: *«하단 탭은 채팅, 문서, 폴더 모두에서 없어지면 안 됩니다»*).
-         *    문서를 열면 편집기가 **스스로 초점을 가져가** 앱이 «입력 중»(kb)으로 읽고 탭을 통째로 감췄다 — 키보드는 안 올라왔는데도.
-         */
-        const docBar = await pg.evaluate(() => ({ cls: document.querySelector('.app')?.className, bar: !!document.querySelector('.tabbar'), ae: (document.activeElement?.className || '').slice(0, 20), kbh: getComputedStyle(document.documentElement).getPropertyValue('--kbh').trim() }))
-        if (!docBar.bar) fail('🔴 AE: 문서 화면에 하단 탭이 없다 ' + JSON.stringify(docBar))
-        const dgap = await pg.evaluate(() => { const f = document.querySelector('.docwrap .dfoot')?.getBoundingClientRect(); const b = document.querySelector('.tabbar')?.getBoundingClientRect(); return f && b ? Math.round(b.top - f.bottom) : null })
-        if (dgap === null || dgap < 0) fail('AE: 문서 아래 줄이 탭에 깔린다 · ' + dgap)
+        // OT · 아래 탭은 목록 화면에만 선다 — 문서를 열면 «돌아가기» 가 있고, 아래 줄이 바닥에서 안 뜬다 (AE 2026-09-23 «탭은 어디서나» 를 승인된 시안이 바꿨다)
+        const dgap = await pg.evaluate(() => { const f = document.querySelector('.docwrap .dfoot')?.getBoundingClientRect(); return { gap: f ? Math.round(innerHeight - f.bottom) : null, back: !!document.querySelector('.docwrap .hdr .rb'), bar: [...document.querySelectorAll('.tabbar')].some((b) => b.getBoundingClientRect().height > 0) } })
+        if (dgap.bar || !dgap.back || dgap.gap === null || dgap.gap < 0 || dgap.gap > 24) fail('폰 문서: ‹ 가 없거나 아래가 비었다 · ' + JSON.stringify(dgap))
         await pg.screenshot({ path: 'test/tmp/phone-doc.png' })
         // ── 폰 폴더 고르기 (V17 B안) — 한 단계씩 들어가고, 푸터가 안 넘치고, 이름이 폭을 전부 쓴다 ──
         // 홈으로 — 화면 상태는 React 가 쥐고 있으니 해시를 지우고 다시 연다. ⚠ 부팅은 이제 **마지막 화면(대화)** 으로 돌아오므로(2026-09-17) 뒤로 한 번
         //   기억을 지우고 열면 첫 화면(목록)이다 — 마지막 화면 복원은 위에서 따로 잰다
         await pg.evaluate(() => localStorage.removeItem('fb:last'))
-        await pg.goto(base + '/'); await pg.waitForSelector('.mhome .mtop', { timeout: 15000 }); await wait(800)
+        await pg.goto(base + '/'); await pg.waitForSelector('.tabbar', { timeout: 15000 }); await wait(800); await adm(pg)
         // 폰 첫 화면은 **한 줄 띠** 다 — 카드는 누를 때만 (2026-09-13 Dave: «너무 커»)
-        // 왼쪽 목록 A안(2026-11-14) — 위쪽 사용량 띠(`.mhome .ustrip`)는 바닥 숫자 줄의 «NN% 남음» 칸(`.numrow .t-use`)이 됐다. 누르면 같은 시트(`.tsheet.usheet`)가 뜬다.
-        //    뜻이 바뀐 단언: «띠가 44px 보다 높지 않다» → «사용량 칸이 숫자 줄의 다른 칸보다 크지 않다(같은 높이 · 같은 폭)» — 칸은 손가락 자리라 44px 이상이 맞다(`left-rail.mjs` L7).
-        //    지운 단언: «띠의 막대(`.bar`)가 30px 이상 보인다» — 막대가 화면에서 없어졌다(막대는 시트의 카드 `.ubar` 에 남아 아래에서 잰다). 대신 칸의 글자가 «NN%» · «남음» 인지 잰다
-        const useCell = '.mhome .numrow .t-use'
-        if (!(await pg.$(useCell))) fail('사용량: 폰 홈 숫자 줄에 «NN% 남음» 칸이 없다')
-        if (await pg.$('.mhome .ucard')) fail('사용량: 폰 홈에 카드가 그대로 있다(칸이어야 한다)')
-        const pu = await pg.evaluate((q) => { const st = document.querySelector(q); const r = st.getBoundingClientRect(); const others = [...st.parentElement.querySelectorAll('.ncell')].filter((c) => c !== st).map((c) => c.getBoundingClientRect()); return { right: r.right, left: r.left, iw: innerWidth, h: r.height, w: r.width, oh: Math.max(...others.map((o) => o.height)), ow: Math.max(...others.map((o) => o.width)), n: st.querySelector('.v b')?.textContent ?? '', l: st.querySelector('.l')?.textContent ?? '', aria: st.getAttribute('aria-label') ?? '' } }, useCell)
-        if (pu.right > pu.iw + 1 || pu.left < -1) fail('사용량: 폰 사용량 칸이 화면을 넘는다 ' + JSON.stringify(pu))
-        if (pu.h > pu.oh + 1 || pu.w > pu.ow + 1) fail('사용량: 폰 사용량 칸이 숫자 줄의 다른 칸보다 크다 ' + JSON.stringify(pu))
-        if (!/^\d{1,3}%$/.test(pu.n) || pu.l !== '남음' || !/^사용량 \d{1,3}% 남음$/.test(pu.aria)) fail('사용량: 폰 사용량 칸의 글자가 «NN% 남음» 이 아니다 ' + JSON.stringify(pu))
+        // OT · 사용량은 관리자의 «남은 사용량 NN%» 한 줄이다. 누르면 같은 시트(`.tsheet.usheet`)가 뜬다
+        const useCell = '[data-admin] [data-ad="usage"]'
+        await pg.waitForSelector(useCell, { timeout: 8000 }).catch(() => fail('사용량: 폰 관리자에 «남은 사용량» 이 없다'))
+        if (await pg.$('[data-admin] .ucard')) fail('사용량: 관리자에 카드가 그대로 있다(한 줄이어야 한다)')
+        const pu = await pg.$eval(useCell, (st) => { const r = st.getBoundingClientRect(); return { right: r.right, left: r.left, iw: innerWidth, h: r.height, t: st.textContent ?? '' } })
+        if (pu.right > pu.iw + 1 || pu.left < -1 || pu.h < 44) fail('사용량: 폰 줄이 화면을 넘거나 손가락에 작다 ' + JSON.stringify(pu))
+        if (!/^남은 사용량 \d{1,3}%$/.test(pu.t.trim())) fail('사용량: 글자가 «남은 사용량 NN%» 이 아니다 ' + JSON.stringify(pu))
         await pg.click(useCell); await wait(500)
         if (!(await pg.$('.tsheet.usheet .ucard .ubar'))) fail('사용량: 칸을 눌러도 카드 시트가 안 뜬다')
         await pg.screenshot({ path: 'test/tmp/phone-usage-sheet.png' })
@@ -7847,11 +7544,11 @@ try {
           await pg.evaluate((t) => { localStorage.setItem('fb:theme', t); document.documentElement.dataset.theme = t }, th); await wait(400)
           const v = await pg.evaluate(() => {
             const bad = []
-            for (const el of document.querySelectorAll('.mhome *')) { const r = el.getBoundingClientRect(); if (r.width > 0 && (r.right > innerWidth + 1 || r.left < -1)) bad.push((el.className || el.tagName) + ' ' + Math.round(r.left) + '..' + Math.round(r.right)) }
-            // 왼쪽 목록 A안(2026-11-14) — 사용량 띠(`.ustrip`) → 숫자 줄의 `.t-use` 칸. 칸에는 제 바탕이 없어(투명) 글자가 실제로 얹힌 바탕(가장 가까운 불투명 조상)과 견준다
-            const st = document.querySelector('.mhome .numrow .t-use')
+            for (const el of document.querySelectorAll('[data-admin] *')) { const r = el.getBoundingClientRect(); if (r.width > 0 && (r.right > innerWidth + 1 || r.left < -1)) bad.push((el.className || el.tagName) + ' ' + Math.round(r.left) + '..' + Math.round(r.right)) }
+            // 단추에는 제 바탕이 없어(투명) 글자가 실제로 얹힌 바탕(가장 가까운 불투명 조상)과 견준다
+            const st = document.querySelector('[data-admin] [data-ad="usage"]')
             const bgOf = (el) => { for (let e = el; e; e = e.parentElement) { const c = getComputedStyle(e).backgroundColor; const m = c.match(/[\d.]+/g) ?? []; if (m.length < 4 || Number(m[3]) > 0.5) return c } return getComputedStyle(document.body).backgroundColor }
-            return { bad: bad.slice(0, 4), scrollW: document.documentElement.scrollWidth, iw: innerWidth, cardBg: st ? bgOf(st) : '', pc: st ? getComputedStyle(st.querySelector('.v b')).color : '', bodyBg: getComputedStyle(document.body).backgroundColor }
+            return { bad: bad.slice(0, 4), scrollW: document.documentElement.scrollWidth, iw: innerWidth, cardBg: st ? bgOf(st) : '', pc: st ? getComputedStyle(st.querySelector('b')).color : '', bodyBg: getComputedStyle(document.body).backgroundColor }
           })
           if (v.bad.length) fail(`폰 ${th}: 가로로 넘치는 것 ` + JSON.stringify(v.bad))
           if (v.scrollW > v.iw + 1) fail(`폰 ${th}: 가로 스크롤이 생긴다 ` + JSON.stringify(v))
@@ -7863,12 +7560,12 @@ try {
         }
         // 아주 좁은 폰(320px)에서도 안 깨진다
         await pg.setViewportSize({ width: 320, height: 640 }); await wait(600)
-        const narrow = await pg.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: innerWidth, card: !!document.querySelector('.mhome .ucard') }))
+        const narrow = await pg.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: innerWidth }))
         if (narrow.sw > narrow.iw + 1) fail('폰 320px: 가로 스크롤 ' + JSON.stringify(narrow))
         await pg.screenshot({ path: 'test/tmp/phone-320.png' })
         await pg.setViewportSize({ width: 390, height: 844 }); await wait(500)
 
-        await pg.evaluate(() => { document.querySelector('.mhome .mfbar .ladd').click() })   // PL · 폴더 더하기는 찾기 줄 끝으로 왔다
+        await phoneList(pg); await pg.click('.mhome .mfbar .ladd')   // PL · 폴더 더하기는 찾기 줄 끝으로 왔다
         await pg.waitForSelector('.pk.phone .ph-row', { timeout: 8000 }); await wait(400)
         const pf = await pg.evaluate(() => { const f = document.querySelector('.pk.phone .ph-f').getBoundingClientRect(); const g = document.querySelector('.pk.phone .ph-f .go').getBoundingClientRect(); const r = document.querySelector('.pk.phone .ph-row'); const rb = r.getBoundingClientRect(); const nm = r.querySelector('.n').getBoundingClientRect(); return { fw: f.width, iw: innerWidth, goH: g.height, goRight: g.right, rowH: rb.height, gapRight: rb.right - nm.right } })
         if (pf.goRight > pf.iw + 1) fail('폰 피커: 버튼이 화면을 넘는다 ' + JSON.stringify(pf))
@@ -8002,7 +7699,7 @@ try {
         await lp.route(`**/api/bots/${cfo.id}/todo*`, async (rt) => { await held; await rt.continue().catch(() => {}) })
         await lp.goto(base + `/#bot=${from.bid}&s=${from.sid}`)
         await lp.waitForSelector('.chat-body .umsg', { timeout: 8000 }).catch(() => {}); await wait(900)
-        const look = () => lp.evaluate(() => ({ ghost: document.querySelectorAll('.chat-body .cghost .umsg').length, inert: !!document.querySelector('.chat-body .cghost[inert]'), skel: !!document.querySelector('.chat-body .cskel'), umsg: document.querySelectorAll('.chat-body .umsg').length, hdr: document.querySelector('.sstrip > .stab.on .n')?.textContent ?? '', tskel: !!document.querySelector('.rpwrap .tskel'), tnone: /할 일이 없어요/.test(document.querySelector('.rpwrap')?.textContent ?? '') }))
+        const look = () => lp.evaluate(() => ({ ghost: document.querySelectorAll('.chat-body .cghost .umsg').length, inert: !!document.querySelector('.chat-body .cghost[inert]'), skel: !!document.querySelector('.chat-body .cskel'), umsg: document.querySelectorAll('.chat-body .umsg').length, hdr: document.querySelector('.th .th-t')?.textContent ?? '', tskel: !!document.querySelector('.rpwrap .tskel'), tnone: /할 일이 없어요/.test(document.querySelector('.rpwrap')?.textContent ?? '') }))
         await lp.evaluate((h) => { location.hash = h }, `bot=${cfo.id}&s=${nb.id}`); await wait(150)
         const a = await look()
         if (!a.ghost || !a.inert || a.skel) fail('🔴 CF ④: 봇을 바꾼 직후(0.4초 안) 옛 대화가 흐리게 남지 않았다(칸이 비었다) ' + JSON.stringify(a))
@@ -8020,7 +7717,7 @@ try {
         let aborted = 0
         await lp.route(`**/api/sessions/${nb2.id}/chat*`, async (rt) => { if (!aborted++) await rt.abort(); else await rt.continue().catch(() => {}) })
         await lp.evaluate((h) => { location.hash = h }, `bot=${cfo.id}&s=${nb2.id}`)
-        let retried = false; for (let i = 0; i < 40 && !retried; i++) { await wait(100); retried = aborted >= 2 && !(await lp.$('.chat-body .cskel')) && /CF 다시 받기/.test(await lp.evaluate(() => document.querySelector('.sstrip > .stab.on .n')?.textContent ?? '')) }
+        let retried = false; for (let i = 0; i < 40 && !retried; i++) { await wait(100); retried = aborted >= 2 && !(await lp.$('.chat-body .cskel')) && /CF 다시 받기/.test(await headOf(lp)) }
         if (!retried) fail('🔴 CF ②: 대화 받기가 한 번 실패하자 다시 받지 않고 회색 줄이 남았다 · ' + JSON.stringify({ aborted, skel: !!(await lp.$('.chat-body .cskel')) }))
         await lp.unroute(`**/api/sessions/${nb2.id}/chat*`)
         // ⑤ — 상태 받기를 붙잡고 줄을 다시 붙이면(«online» = 즉시 재접속) 0.4초 뒤 «맞추는 중» · 풀면 사라진다
@@ -8029,13 +7726,13 @@ try {
         let release2; const held2 = new Promise((r) => { release2 = r })
         await lp.route('**/api/state', async (rt) => { await held2; await rt.continue().catch(() => {}) })
         await lp.evaluate(() => window.dispatchEvent(new Event('online'))); await wait(1200)
-        const d = await lp.evaluate(() => document.querySelector('.chat-hdr .syncdot')?.textContent ?? '')
+        const d = await lp.evaluate(() => document.querySelector('.th .syncdot')?.textContent ?? '')
         if (!/맞추는 중/.test(d)) fail('🔴 CF ⑤: 다시 붙어 맞추는 동안 머리줄에 «맞추는 중» 점이 없다 · ' + JSON.stringify(d))
         const during5 = await lp.evaluate(() => document.querySelectorAll('.chat-body .umsg').length)
         if (!before5 || during5 !== before5) fail('CF ⑤: 맞추는 동안 옛 내용이 지워졌다 ' + JSON.stringify({ before5, during5 }))
         await lp.screenshot({ path: 'test/tmp/cf-syncdot.png' })
         release2(); await wait(900)
-        if (await lp.$('.chat-hdr .syncdot')) fail('CF ⑤: 다 맞췄는데 «맞추는 중» 이 남았다')
+        if (await lp.$('.th .syncdot')) fail('CF ⑤: 다 맞췄는데 «맞추는 중» 이 남았다')
         await lp.unroute('**/api/state')
         if (lerr.length) fail('CF page errors: ' + lerr.join(' | '))
         await lp.close()
@@ -8694,7 +8391,7 @@ try {
         if (await p0.$('.sb-foot .hostupd')) fail('MM-6: 받아 둔 판이 없는데 아래 줄이 생겼다')
         await p0.close()
         const pp = await remote({ width: 390, height: 760 }, true, true)
-        await pp.click('.tabbar .tb:has-text("폴더")').catch(() => {}); await wait(500)
+        await phoneList(pp).catch(() => {}); await wait(300)
         if (await pp.$('.hostupd')) fail('MM-6: 폰에 판 칩 줄이 생겼다 — 폰은 그대로여야 한다')
         await pp.close() }
       ok('MM-1~5 여러 맥 — 브라우저·폰은 그대로 · 맥 앱은 왼쪽 아래 전환기(지금·답 기다림·닿지 않음·⌃⌘n) · 고르면 그 맥 · 옮기는 중 띠 · 다른 맥 합 · 1대는 이름만 · 폰 홈 화면 이름(매니페스트·iOS 제목)')
