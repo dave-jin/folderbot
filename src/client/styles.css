@@ -822,8 +822,7 @@ b,strong { color:var(--w); font-weight:600 }
   .mscroll { flex:1; overflow-y:auto; overflow-x:hidden; padding-bottom:16px; -webkit-overflow-scrolling:touch }
   .msub { font-size:14px; color:var(--t2); display:flex; align-items:center; gap:8px; min-width:0 } .msub .dot { width:7px; height:7px }
   /* PL · 홈 차례 — 플래너 · 띠 · 보던 폴더 · 폴더 찾기(굴려도 위에 붙는다) · 나머지 */
-  .mplan { display:flex; align-items:center; gap:14px; width:calc(100% - 20px); min-height:52px; margin:8px 10px 4px; padding:0 8px; border-radius:12px; color:var(--w); text-align:left } .mplan b { font-size:17px; font-weight:600; flex:1 } .mplan .bd { font-size:14px; color:var(--t3) } .mplan:active { background:var(--sel) }
-  .mcur { padding-bottom:4px } .mcur > :is(.mrow, .swwrap) { margin:4px 10px 0; width:calc(100% - 20px); border-radius:12px; overflow:hidden } .mcur > .mrow, .mhome .mcur .swwrap, .mhome .mcur .swwrap .swrow, .mhome .mcur .swwrap .mrow { background:var(--box) } .mcur .mrow { padding-inline:12px }
+
   .mfbar { position:sticky; top:0; z-index:3; display:flex; align-items:center; gap:2px; padding:8px 10px 6px 16px; background:var(--sb) } .mfbar .lfind { height:44px; border-radius:12px; padding:0 12px; gap:10px } .mfbar .lfind input { font-size:16px } .mfbar .ib { width:44px; height:44px; color:var(--t2) }
   .mrow.cand .av { width:46px; display:flex; justify-content:center; color:var(--t3) } .mrow.cand .go { margin-left:auto; font-size:14px; color:var(--t2) }
   .mhome .secl { font-size:13px; padding:14px 18px 2px }
@@ -2429,34 +2428,27 @@ code.code-path.root { text-decoration:underline dashed color-mix(in srgb, var(--
 .lfind { flex:1; min-width:0; display:flex; align-items:center; gap:8px; height:30px; padding:0 4px 0 10px; border-radius:6px; background:var(--box); color:var(--t3); cursor:text } .lfind:focus-within { box-shadow:inset 0 0 0 1px var(--line2); color:var(--t2) } .lfind > svg { flex:none }
 .lfind input { flex:1; min-width:0; background:none; border:0; outline:0; font:inherit; font-size:13px; color:var(--w); padding:0 } .lfind input::placeholder { color:var(--t3) } .lfind .x { flex:none; width:22px; height:22px; display:inline-flex; align-items:center; justify-content:center; border-radius:6px; color:var(--t3) } .lfind .x:hover { color:var(--w) }
 .lhead .ib { width:28px; height:28px }
-/* 지금 폴더 — 늘 같은 자리. 창이 낮으면 이 칸이 먼저 줄고(아래 목록은 레일의 28% 를 지킨다 — 아주 낮으면 맨 아랫줄이 잘리지 않을 만큼 양보), 파일은 제 칸 안에서만 굴러간다 */
-.curf { flex:0 1 auto; min-height:44px; display:flex; flex-direction:column; margin-top:8px; padding:8px 8px 0; border-top:1px solid var(--line); overflow:hidden }
+
 .brow.cur { flex:none; min-height:38px; background:var(--box); color:var(--w); border-radius:8px } .brow.cur .dn { color:var(--w) } .brow.cur:hover { background:var(--sel) } .brow.cur.on { background:var(--sel); box-shadow:inset 0 0 0 1px var(--line2) }
-.curf .rfiles { flex:0 1 auto; min-height:28px; display:flex; flex-direction:column } .curf.open .rfiles { flex-basis:var(--curh) }
-.curf .rfiles > * { flex:none } .curf .rfiles .secb { flex:1 1 0; min-height:0; overflow:auto; scrollbar-width:thin; padding:0 0 4px !important }
-.rspl { flex:none; height:9px; display:flex; align-items:center; cursor:row-resize; touch-action:none } .rspl::before { content:''; flex:1; height:1px; background:var(--line2) } .rspl:hover::before, .rspl:focus-visible::before, .rspl.dn::before { height:2px; background:var(--run) } .rspl:focus-visible { outline:0 } .rspl.off { cursor:default; pointer-events:none }
+
 .side.left > .sb-list { min-height:max(120px, min(28%, 100% - 520px)) } .side.left .secl { position:sticky; top:-4px; z-index:1; background:var(--sb) }
-/* LF · 폴더 목록 접기 — 목록은 자리만 비우고(굴린 자리는 남는다) 그 높이를 지금 폴더의 파일이 쓴다 */
-.side.left.lfolded > .sb-list { display:none } .curf.fill { flex:1 1 0 } .curf.fill.open .rfiles { flex:1 1 0 }
+
 .brow.kb { background:var(--sel); color:var(--w) } .bname mark, .mfind mark { background:none; color:var(--run); font-weight:700 }
 .rcand .brow { color:var(--t2) } .rcand .brow > svg { flex:none; color:var(--t3) } .rcand .bname .dn { font-weight:500 } .rcand .go { flex:none; font-size:11px; color:var(--t3) } .rnohit { color:var(--t3); padding:8px 12px }
 .td-top { padding:8px 8px 0; flex:none } .td-nav { color:var(--w) } .td-nav.on { background:var(--sel) }
 .menu.sortm button { align-items:flex-start } .menu.sortm .t { flex:1; min-width:0; display:flex; flex-direction:column; gap:1px; text-align:left } .menu.sortm .t b { font-weight:500; color:var(--t) } .menu.sortm button.on .t b { color:var(--w) }
 .menu.sortm .t small { font-size:11px; line-height:1.4; color:var(--t3); white-space:normal } .menu.sortm button > svg { flex:none; margin-top:3px }
 /* 목록 아래 — 상황판 한 줄 + 숫자 줄. 숫자는 «내가 볼 것» 만: 0 이면 흐린 그림 */
-.sbtiles { flex:none; border-top:1px solid var(--line) }
+
 .cx-line { display:flex; align-items:center; gap:8px; width:100%; height:32px; padding:0 14px; min-width:0; font-size:12px; color:var(--t3) } .cx-line:hover { background:var(--hover) }
 .cx-line b { flex:none; font-weight:500; color:var(--t2) } .cx-line .s { flex:1; min-width:0; text-align:right; white-space:nowrap; overflow:hidden; text-overflow:ellipsis } .cx-line:not(.calm) .s { color:var(--t2) } .cx-line > svg { flex:none }
-.numrow { display:flex; align-items:stretch; gap:2px; padding:2px 6px 4px; border-top:1px solid var(--line) } .sbtiles > .numrow:first-child, .mbar > .numrow:first-child { border-top:0 }
-.ncell { flex:1; min-width:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; height:44px; border-radius:8px; color:var(--t3) } .ncell:hover { background:var(--hover); color:var(--t) }
-.ncell .v { height:18px; display:inline-flex; align-items:center; justify-content:center } .ncell .v b { font-size:15px; font-weight:600; line-height:1; color:var(--w); font-variant-numeric:tabular-nums }
-.ncell .l { font-size:11px; line-height:1.2; white-space:nowrap } .ncell.has .l { color:var(--t2) } .ncell.bad .v b, .ncell.bad .v svg { color:var(--err) }
+
 /* 폰 홈 — 아래 묶음(상황판 한 줄 + 숫자 줄)은 화면 바닥에 선다. 폴더를 찾는 중에는 접힌다 */
 .mbot { display:none }
 .mhome .mbot { display:block; position:relative; flex:none; z-index:6 }
-.mhome .mbar { border-top:1px solid var(--line); padding-bottom:var(--sab); background:var(--bg) }
+
 .mhome .cx-line { height:40px; padding:0 18px; font-size:14px }
-.mhome .numrow { padding:2px 8px 4px } .mhome .ncell { height:52px } .mhome .ncell .v { height:22px } .mhome .ncell .v b { font-size:17px } .mhome .ncell .l { font-size:12px }
+
 .mhome .cx-strip.wband, .mhome .cx-strip.dband, .mhome .cx-strip.rband { margin:2px 16px 8px; padding:2px 12px 8px } .mhome .cx-strip.wband .cx-gl, .mhome .cx-strip.dband .cx-gl, .mhome .cx-strip.rband .cx-gl { font-size:12px; margin-top:8px }
 .mhome .cx-strip.wband .cx-it, .mhome .cx-strip.dband .cx-it, .mhome .cx-strip.rband .cx-it { min-height:44px; font-size:16px } .mhome .cx-strip.rband .cx-it .cx-el { font-size:13px } .mhome .cx-strip.rband .cx-it .cx-f small { font-size:14px } .mhome .cx-strip.rband .cx-it .cx-a .btn { min-height:32px; padding:0 12px; font-size:14px; border-radius:8px } .mhome .cx-strip.rband .cx-more { font-size:14px; min-height:32px } .mhome .cx-strip.wband .cx-it .cx-f small, .mhome .cx-strip.dband .cx-it .cx-f small { font-size:14px } .mhome .cx-strip.wband .cx-it .cx-a .btn, .mhome .cx-strip.dband .cx-it .cx-a .btn { min-height:32px; padding:0 12px; font-size:14px; border-radius:8px }
 .mhome .cx-strip.wband .cx-more, .mhome .cx-strip.dband .cx-more { font-size:14px; min-height:32px }
@@ -2875,7 +2867,6 @@ body:has(.app.kb) .tfull .tf-bar { padding-bottom:6px }   /* 키보드가 떠 �
 .rl { margin:12px 0 16px; padding:12px 14px; border-radius:8px; background:var(--box); color:var(--t2) } .rl .h { display:flex; align-items:center; gap:8px } .rl .h b, .rl .ask > b { flex:1; font-weight:600; color:var(--w) } .rl .h .ib { flex:none; width:24px; height:24px; margin:-2px -6px -2px 0 } .rl p { margin:2px 0 10px } .rl .a { display:flex; gap:6px } .rl .btn { justify-content:center }
 .rl-l { margin-top:8px } .rl-l > div { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:36px; color:var(--w) } .rl-l > div + div { border-top:1px solid var(--line) } .rl-l .el { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap } .rl-l .to { flex:none; display:flex; gap:8px; font-variant-numeric:tabular-nums } .rl-l s { color:var(--t3) }
 .rl .h ~ .ask { margin-top:14px; padding-top:12px; border-top:1px solid var(--line) } .rl .ask p { margin-bottom:6px } .rl .q { display:flex; align-items:center; flex-wrap:wrap; gap:6px; min-height:40px } .rl .q .nm { flex:1 1 120px; min-width:0; color:var(--w); overflow-wrap:anywhere }
-
 
 .gc-in { display:flex; flex-direction:column; gap:12px } .gc-in p { margin:0; font-size:13px; line-height:1.6; color:var(--t2) }
 .app.phone .gc-btn { min-width:44px; height:44px; justify-content:center; font-size:14px }
