@@ -27,7 +27,7 @@ export interface AdminP {
   onTalk: () => void
   onPeer: (p: PeerView) => void; peerId?: string
   openCtx: (g?: { bot: string; task?: string }) => void
-  setModal: (m: 'notify' | 'routines' | 'settings') => void
+  setModal: (m: 'notify' | 'routines' | 'settings' | 'sessions') => void
   /** 볼트의 파일과 정리 대기 — 이 칸 안에서 바꿔 보인다 */
   sub: (v: 'files' | 'todo') => void
   onPresent: () => void
@@ -57,6 +57,7 @@ export function Admin(p: AdminP) {
         {tile('notify', '알림', 'bell', () => p.setModal('notify'), unread, bad ? 'bad' : '')}
         {tile('files', '볼트 파일', 'folder', () => p.sub('files'))}
         {tile('inbox', '정리 대기', 'inbox', () => p.sub('todo'), s.inbox)}
+        {tile('clean', '대화 정리', 'trash', () => p.setModal('sessions'))}
         {tile('present', '보여 주기', 'eye', p.onPresent)}
         {tile('settings', '설정', 'gear', () => p.setModal('settings'))}
       </div>

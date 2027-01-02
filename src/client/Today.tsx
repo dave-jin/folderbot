@@ -4,10 +4,9 @@ import { useStore } from './store'
 import { ApiError, api } from './api'
 import { Icon } from './FolderBot'
 import { errText } from './errText'
-import { FocusLeft } from './Focus'
 import type { Say } from './Sheets'
 import { Due, Sec, calOn, keyOf, lineOf, minText, useUndo, fixLine, type Acts, type Ctl, type Go } from './dayParts'
-import { INBOX_ID, hm, leftCount, nowTodo, type DayProposal, type DayTodo, type TodayData } from '../core/day'
+import { hm, leftCount, nowTodo, type DayProposal, type DayTodo, type TodayData } from '../core/day'
 import { isLate, type TaskRow, type TasksData } from '../core/tasks'
 
 /**
@@ -102,12 +101,6 @@ export function useToday(say: Say): TodayCtl {
 }
 
 // ───────── 작은 부품 ─────────
-/** 레일 맨 위 줄 — 남은 일 수. 집중 중이면 주황 시계 */
-export function TodayRail({ on, open, left, wait = 0 }: { on: boolean; open: () => void; left: number; /** PO · 내 답을 기다리는 세션 수 — 볼트 전체 */ wait?: number }) {
-  const { s } = useStore()   // FM · 인박스의 일에 집중하는 중이면 폴더 줄이 없으니 여기에 남은 시간을 적는다
-  return <button className={`nav td-nav ${on ? 'on' : ''}`} onClick={open} aria-current={on ? 'page' : undefined}><Icon n="plan" size={14} /><span>플래너</span>
-    {wait ? <span className="wt" data-wait={wait}>내 답 {wait}</span> : null}{s.focus?.phase === 'focus' && s.focus.botId === INBOX_ID ? <FocusLeft /> : left ? <span className="bd">{left}</span> : null}</button>
-}
 
 // ───────── 지금 할 일 ─────────
 export function NowCard({ a, go, onPlan, onOpen }: { a: Acts; go: Go; onPlan: () => void; onOpen: (key: string, el: HTMLElement) => void }) {

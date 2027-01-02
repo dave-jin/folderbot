@@ -18,7 +18,7 @@ import { ro } from '../core/askMark'
 import { PROVIDER_LABEL, type ProviderId } from '../core/agents'
 import type { Ctx } from './TaskKit'
 import type { TWork } from './Work'
-import type { Bot, SessionInfo } from '../core/types'
+import type { SessionInfo } from '../core/types'
 
 /**
  * 할 일 머리 (OT · 2027-01-02 Dave «하나만 보이기» · 시안 `할일-대화-시안_2.html`).

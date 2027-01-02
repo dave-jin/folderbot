@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useStore } from './store'
 import { ApiError, api } from './api'
 import { Icon } from './FolderBot'
@@ -222,11 +222,3 @@ export function FolderTime({ botId, go, say, add, openDoc }: { botId: string; go
 /** TD · 플래너 밖(폴더의 할 일 칸)에서 여는 상세 창 — 창 자체는 플래너의 것과 같다 */
 export interface TaskOpen { key: string; n: number; by: HTMLElement | null; seed: TaskRow }
 export const seedOf = (t: TodoItem, botId: string, folder: string): TaskRow => toTaskRow(toDayTodo(t, botId, folder, ymd(new Date())), t)
-export function TaskHost({ c, open, set, go, say, phone, openDoc }: { c: TodoCtl; open: TaskOpen | null; set: (o: TaskOpen | null) => void; go: Go; say: Say; phone?: boolean; openDoc: (botId: string, rel: string) => void }) {
-  // 끝낸 지 오래된 일은 `/api/tasks` 에 없다 — 누른 줄 그대로 연다
-  const now = useMinute(), hit = useKeptTask(c.d?.todos, open?.key ?? '', () => { if (!open?.seed.done) set(null) }, open?.n)
-  // 이 창을 열 때 이미 있던 목록은 아까 읽은 것이라 줄 번호가 옛것일 수 있다 — 새로 읽어 올 때까지는 방금 누른 줄을 쓴다
-  const old = useRef<{ n: number; l?: TaskRow[] } | null>(null); if (open && old.current?.n !== open.n) old.current = { n: open.n, l: c.d?.todos }
-  if (!open || !c.d) return null
-  return <TaskWindow key={open.n} x={ctxOf(c, c.d, now, go, say, phone, openDoc)} t={(old.current?.l === c.d.todos ? null : hit) ?? open.seed} by={open.by} onKey={(key) => set({ ...open, key })} close={() => set(null)} />
-}

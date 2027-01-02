@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { OVERVIEW_REL } from '../core/overviewPage'
 import { useEsc } from './esc'
 import { api } from './api'
@@ -7,7 +7,7 @@ import { Icon } from './FolderBot'
 import { askName } from './Sheets'
 import { STEP_ROWS, continueTarget, type Board, type GoalCard, type Period, type StepGroup, type StepRow, type StoryRow } from '../core/contextBoard'
 import type { PermissionRequest } from '../core/types'
-import { runningOrder, unreadOrder, waitingOrder } from '../core/sessionTabs'
+import { waitingOrder } from '../core/sessionTabs'
 import type { CtxTask, TaskState } from '../core/contextTasks'
 import type { SessionCard } from '../core/contextCard'
 import { LinksView } from './Links'
@@ -167,92 +167,8 @@ export function WaitBand({ go, open, compact }: { go: Go; open: Open; compact?: 
   </div>
 }
 
-/**
- * DX · **«확인 기다림» 띠** (2026-11-29 Dave: *«내 답 기다림 뿐만 아니라 '확인 기다림' 항목 [읽지 않은 끝난 업무]를 초록색 박스로 추가해줘»* · 스크린샷_2241).
- *    «내 답 기다림»(앰버) 바로 아래, 끝났는데 내가 아직 안 본 답이 있는 채팅 세션이 있을 때만 선다. 색은 초록(`--done` · 끝남)이다.
- * 🔴 판정은 `core/sessionTabs.unreadOrder` 하나 — 세션 창 «안 읽음» 탭 · 폴더의 안 읽음 점과 같은 원천(`lastReplyAt > readAt`)이다.
- *    [보기] 는 그 세션으로 간다(CO — 안 읽은 답은 처음부터 보인다 · 맨 아래까지 보면 읽음). [✓] 는 열지 않고 읽음으로 적는다(`/sessions/:id/read`).
- * 🔴 **두 띠가 세 줄(`STEP_ROWS`)을 나눠 쓴다** (2026-11-29 Dave 카드 «세 줄 나눠 쓰기 (추천)»). «내 답 기다림» 이 먼저 차고, 남는 줄에만
- *    확인 기다림이 선다 — 답 대기가 세 줄을 다 쓰면 이 띠는 안 선다. 왼쪽 목록 A안(11/12)의 «답 대기가 넷이어도 봇 목록이 레일 절반 이상 ·
- *    폰 첫 화면에 봇 두 줄 이상»(`test/left-rail.mjs` L6 · L7)을 지키려고다. 띠에서 빠진 끝난 일은 폴더 줄의 안 읽음 점 · 세션 창 «안 읽음» 탭에 남는다.
- *    넘치면 «외 N — 모두 보기» 를 눌러 그 자리에서 다 편다(사람이 펼친 것이라 몫을 넘어도 된다 · 상황판은 안 읽음을 다루지 않는다).
- */
-export function DoneBand({ go, compact }: { go: Go; compact?: boolean }) {
-  const { s } = useStore()
-  const waiting = useLocalWaiting()
-  const slots = STEP_ROWS - Math.min(STEP_ROWS, waiting.rows.length + waiting.more)
-  const [all, setAll] = useState(false)
-  const [gone, setGone] = useState<Record<string, number>>({})
-  const [note, setNote] = useState('')
-  useEffect(() => { if (!note) return; const t = window.setTimeout(() => setNote(''), 4000); return () => window.clearTimeout(t) }, [note])
-  const rows = useMemo(() => {
-    const names = new Map(s.bots.map((b) => [b.id, b.orchestrator ? '관리자' : b.displayName || b.name] as const))
-    // ✓ 를 누른 줄은 호스트가 읽음을 돌려줄 때까지 바로 숨긴다 — 같은 답(`lastReplyAt`)일 때만(새 답이 오면 다시 선다)
-    return unreadOrder(Object.values(s.sessionsByBot).flat(), (id) => names.has(id)).filter((x) => gone[x.id] !== x.lastReplyAt)
-      .map((x) => ({ id: x.id, botId: x.botId, folder: names.get(x.botId)!, title: x.name, at: x.lastReplyAt ?? x.lastActivity }))
-  }, [s.sessionsByBot, s.bots, gone])
-  if (!rows.length || slots <= 0) return null
-  const shown = all ? rows : rows.slice(0, slots)
-  const more = rows.length - shown.length
-  const read = (r: (typeof rows)[number]) => {
-    setGone((g) => ({ ...g, [r.id]: r.at }))
-    void api(`/sessions/${r.id}/read`, { body: { at: r.at } }).catch((e) => { setGone((g) => { const n = { ...g }; delete n[r.id]; return n }); setNote(errMsg(e)) })
-  }
-  return <div className={`cx-strip dband ${compact ? 'mini' : ''}`} role="group" aria-label="확인 기다림">
-    <div className="cx-grp k-unread">
-      <div className="cx-gl">확인 기다림<span className="c">{rows.length}</span>{note ? <span className="cx-note">{note}</span> : null}</div>
-      {shown.map((r) => <div key={r.id} className="cx-it k-unread" data-kind="unread" data-sid={r.id} title={`${r.folder} · ${r.title} — 끝났어요 · ${when(r.at)}`}>
-        <i className="cx-d" />
-        <div className="cx-f"><span className="fo">{r.folder}</span><small> · {r.title}</small></div>
-        <div className="cx-a">
-          <button className="btn ghost cx-read" title="열지 않고 읽음으로" aria-label={`${r.folder} · ${r.title} 읽음으로`} onClick={() => read(r)}><Icon n="check" size={11} /></button>
-          <button className="btn cx-pri cx-see" onClick={() => go(r.botId, r.id)}>보기</button>
-        </div>
-      </div>)}
-      {more ? <button className="cx-more" onClick={() => setAll(true)}>외 {more} — 모두 보기</button> : all && rows.length > slots ? <button className="cx-more" onClick={() => setAll(false)}>접기</button> : null}
-    </div>
-  </div>
-}
 
-/** RB · 진행 중 띠가 먼저 보이는 줄 수 — 넘으면 «외 N — 모두 보기» */
-export const RUN_ROWS = 2
-/** «4분째» — 이번 턴을 시작한 지. 1분이 안 되면 «방금» */
-const runFor = (t: number, now: number) => { const m = Math.floor((now - t) / 60_000); return m < 1 ? '방금' : m < 60 ? `${m}분째` : `${Math.floor(m / 60)}시간 ${m % 60}분째` }
 
-/**
- * RB · **«진행 중» 띠** (2026-12-04 Dave: *«왼쪽 상단에 현재는 기다리는 것, 완료된것까지 보이는데, 진행 중인것도 보여주면 좋겠어»* →
- *    목업 `03_디자인/2026-12-04_진행중-띠-목업/` 카드 답 *«각각 따로 주황생 띠를 하나 더 줘»*).
- *    «확인 기다림»(초록) 아래, 지금 일하는 중인 채팅 세션이 있을 때만 선다. 색은 주황(`--run` · 레일의 일하는 중 점과 같은 색)이다.
- * 🔴 판정은 `core/sessionTabs.runningOrder` 하나 — 세션 창 «일하는 중» 탭과 같은 원천(일하는 중 · 뒤에서 일하는 중)이고 자동화 세션은 뺀다.
- * 🔴 **세 줄 몫(`STEP_ROWS`)과 따로 센다** — Dave «각각 따로». 대신 처음에는 두 줄(`RUN_ROWS`)만 보이고 «외 N — 모두 보기» 로 그 자리에서 편다.
- *    내 손이 필요 없는 줄이라 단추는 [보기] 하나, 시각 자리에 «N분째»(이번 턴 시작부터)를 둔다.
- */
-export function RunBand({ go, compact }: { go: Go; compact?: boolean }) {
-  const { s } = useStore()
-  const [all, setAll] = useState(false)
-  const [now, setNow] = useState(() => Date.now())
-  const rows = useMemo(() => {
-    const names = new Map(s.bots.map((b) => [b.id, b.orchestrator ? '관리자' : b.displayName || b.name] as const))
-    return runningOrder(Object.values(s.sessionsByBot).flat(), (id) => names.has(id))
-      .map((x) => ({ id: x.id, botId: x.botId, folder: names.get(x.botId)!, title: x.name, from: x.turnStartedAt ?? x.lastActivity, what: x.activity }))
-  }, [s.sessionsByBot, s.bots])
-  useEffect(() => { if (!rows.length) return; setNow(Date.now()); const t = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(t) }, [rows.length])
-  if (!rows.length) return null
-  const shown = all ? rows : rows.slice(0, RUN_ROWS)
-  const more = rows.length - shown.length
-  return <div className={`cx-strip rband ${compact ? 'mini' : ''}`} role="group" aria-label="진행 중">
-    <div className="cx-grp k-run">
-      <div className="cx-gl">진행 중<span className="c">{rows.length}</span></div>
-      {shown.map((r) => <div key={r.id} className="cx-it k-run" data-kind="run" data-sid={r.id} title={`${r.folder} · ${r.title}${r.what ? ` — ${r.what}` : ''} · ${runFor(r.from, now)}`}>
-        <i className="cx-d" />
-        <div className="cx-f"><span className="fo">{r.folder}</span><small> · {r.title}</small></div>
-        <span className="cx-el">{runFor(r.from, now)}</span>
-        <div className="cx-a"><button className="btn cx-pri cx-see" onClick={() => go(r.botId, r.id)}>보기</button></div>
-      </div>)}
-      {more ? <button className="cx-more" onClick={() => setAll(true)}>외 {more} — 모두 보기</button> : all && rows.length > RUN_ROWS ? <button className="cx-more" onClick={() => setAll(false)}>접기</button> : null}
-    </div>
-  </div>
-}
 
 /**
  * 상황판 한 줄 — 봇 목록 아래. «상황판 · 하다 만 일 4 · 어긋난 루틴 1 ›» 을 누르면 상황판이 열린다(왼쪽 목록 A안 · 2026-11-12).
