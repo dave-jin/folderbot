@@ -2915,6 +2915,7 @@ body:has(.app.kb) .tfull .tf-bar { padding-bottom:6px }   /* 키보드가 떠 �
 @media (max-width: 767px) { .modal.td-sheet { top:auto; height:auto; max-height:calc(100% - var(--sat) - var(--sab) - 16px) } .td-slots .btn { min-height:44px; padding:0 14px; font-size:14px }
 .menu.td-fold input { font-size:16px; min-height:44px } .menu.td-fold button { min-height:44px } }
 .app.phone .td-now button.t { min-height:44px; display:flex; align-items:center; margin:-8px 0 -6px }
+.app.phone.notabs:not(.kb):has(.col.chat .composer) .toast { bottom:calc(var(--sab) + 136px) }   /* OT · 연 대화에는 아래 탭이 없다 — 입력칸(두 줄 · 124px)을 10초 동안 덮지 않게 그 위로 */
 .app.phone:has(.pt-add) .toast { bottom:calc(max(var(--tablift), var(--sab)) + 74px) }   /* 적기 알약을 안 덮는다 */
 .app.app:has(.modal.td-sheet) .toast { bottom:auto; top:calc(var(--sat) + 60px) }   /* 아래에서 올라온 시트의 단추를 되돌리기 알림이 덮지 않게 위로 */
 
