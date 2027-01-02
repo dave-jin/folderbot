@@ -3130,8 +3130,6 @@ body:has(.mdtools) .tabbar { display:none } body:has(.mdtools) .app.phone { --ta
 @media (max-width:767px) { .menu.whenm :is(button, .dpick) { min-height:44px } .menu.duem.whenm .dpick input { font-size:16px } }
 
 /* UN · 지금 폴더의 파일 */
-.rfiles .sech { padding-inline:12px 4px; min-height:28px }
-.rfiles .trow { padding-right:8px } .rfiles .tfilter { margin-inline:8px 4px }
 /* UN · 할 일 칸 머리 — 이 폴더 · 전체, 그리고 보는 법 셋 */
 .lk-t { display:flex; align-items:baseline; gap:12px; min-width:0; font-size:13px; white-space:nowrap } .lk-t b { font-weight:600; color:var(--w) } .lk-t button { color:var(--t3); padding:4px 0 } .lk-t button:hover { color:var(--t) }
 .lkseg { display:flex; gap:2px; margin-right:8px }

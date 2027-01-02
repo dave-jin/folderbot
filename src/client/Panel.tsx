@@ -121,7 +121,7 @@ export function Panel({ look = 'list', setLook, onAll, time, onTask, bot, sessio
     {showTime ? time?.() : null}
     {/* 파일 — 남는 높이를 다 쓴다 */}
     {only !== 'files' ? null : <div className="sec grow">
-      <Tree bot={bot} phone={phone} open={secOn('files')} tog={() => tog('files')} onOpen={onOpenFile} onAttach={onAttach} onStartAt={onStartAt} touched={touched} tick={filesTick} say={say} active={activeDoc} />
+      <Tree bot={bot} phone={phone} fixed={only === 'files'} open={secOn('files')} tog={() => tog('files')} onOpen={onOpenFile} onAttach={onAttach} onStartAt={onStartAt} touched={touched} tick={filesTick} say={say} active={activeDoc} />
     </div>}
     {/**
      * 도구 막대 — 루틴 N · 명령 · 스킬 · ⋯(이 봇).
@@ -716,15 +716,7 @@ function edgeScroll(from: HTMLElement, y: number): void {
   else if (y > r.bottom - EDGE_PX) el.scrollTop += Math.ceil((y - (r.bottom - EDGE_PX)) / 3)
 }
 
-/**
- * UN · 왼쪽 «지금 폴더» 칸의 파일 (2026-12-26 Dave *«왼쪽에서 폴더를 선택하면 거기에서 파일이 보이는건 아주 좋은 아이디어»*)
- * 트리는 종전 것 그대로다. 접었는지는 부르는 쪽이 쥐고(칸 높이가 함께 바뀐다 · PL), 트리를 짚어 달라는 부탁(`focusSec`)이 오면 편다.
- */
-export function RailFiles({ focusSec, setOpen, ...p }: Omit<Parameters<typeof Tree>[0], 'tog'> & { setOpen: (v: boolean) => void; focusSec?: { sec: string; n: number } | null }) {
-  useEffect(() => { if (focusSec?.sec === 'files') setOpen(true) }, [focusSec?.n]) // eslint-disable-line react-hooks/exhaustive-deps
-  return <div className="rfiles"><Tree {...p} tog={() => setOpen(!p.open)} /></div>
-}
-function Tree({ bot, phone, open, tog, onOpen, onAttach, onStartAt, touched, tick, say, active }: { bot: Bot; phone?: boolean; open: boolean; tog: () => void; onOpen: (rel: string, pin?: boolean) => void; onAttach: (rel: string, dir?: boolean) => void; onStartAt: (vaultRel: string, botId?: string) => void; touched: string[]; tick?: number; say: Say; active: string | null }) {
+function Tree({ bot, phone, fixed, open, tog, onOpen, onAttach, onStartAt, touched, tick, say, active }: { bot: Bot; phone?: boolean; /** 접을 수 없는 자리(«파일» 탭)면 화살표를 안 그린다 */ fixed?: boolean; open: boolean; tog: () => void; onOpen: (rel: string, pin?: boolean) => void; onAttach: (rel: string, dir?: boolean) => void; onStartAt: (vaultRel: string, botId?: string) => void; touched: string[]; tick?: number; say: Say; active: string | null }) {
   const [dirs, setDirs] = useState<Record<string, Node[]>>({})
   const refRootsRef = useRef<string[]>([])   // 참조 폴더의 봇 기준 rel — loadDir 이 먼저 정의돼서 ref 로 넘긴다
   const [exp, setExp] = useState<Set<string>>(() => { try { return new Set(JSON.parse(localStorage.getItem(`fb:tree:${bot.id}`) ?? '[""]')) } catch { return new Set(['']) } })
@@ -1048,7 +1040,7 @@ function Tree({ bot, phone, open, tog, onOpen, onAttach, onStartAt, touched, tic
     <button className={`sech ${dropOn === '' ? 'dover' : ''}`} onClick={tog}
       onDragOver={(e) => { if (!e.dataTransfer.types.includes('text/x-fb-rels')) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; setDropOn('') }}
       onDragLeave={(e) => { if (e.currentTarget.contains(e.relatedTarget as globalThis.Node | null)) return; setDropOn((x) => (x === '' ? null : x)) }}
-      onDrop={(e) => { setDropOn(null); const raw = e.dataTransfer.getData('text/x-fb-rels'); if (!raw) return; e.preventDefault(); try { void moveTo(JSON.parse(raw) as string[], '') } catch { /* */ } }}><Icon n={open ? 'chevd' : 'chev'} size={9} /><span>파일</span>{dropOn === '' ? <span className="dhint">여기 놓으면 맨 위로</span> : null}
+      onDrop={(e) => { setDropOn(null); const raw = e.dataTransfer.getData('text/x-fb-rels'); if (!raw) return; e.preventDefault(); try { void moveTo(JSON.parse(raw) as string[], '') } catch { /* */ } }}>{fixed ? null : <Icon n={open ? 'chevd' : 'chev'} size={9} />}<span>파일</span>{dropOn === '' ? <span className="dhint">여기 놓으면 맨 위로</span> : null}
       <span className={`tools ${sort !== 'name' || filter !== null ? 'on' : ''}`} onClick={(e) => e.stopPropagation()}>
         {/* MA · 2026-12-10 — 제자리에 그리면 머리줄(`.sech` overflow:hidden)에 잘려 고를 수 없었다. 다른 메뉴처럼 맨 위에 띄운다 */}
         <span className={`ib srt ${sort !== 'name' ? 'on' : ''}`} title="정렬" onMouseDown={() => { sortDown.current = !!sortMenu }} onClick={(e) => setSortMenu(sortDown.current ? null : anchorOf(e.currentTarget, { right: true }))}><Icon n="sort" size={12} /></span>{sortMenu ? <Float at={sortMenu} onClose={() => setSortMenu(null)}><div style={{ display: 'contents' }} onClick={() => setSortMenu(null)}><div className="h">정렬</div><button className={sort === 'name' ? 'on' : ''} onClick={() => setSort('name')}><span style={{ flex: 1 }}>이름 (폴더 먼저)</span>{sort === 'name' ? <Icon n="check" size={11} /> : null}</button><button className={sort === 'mtime' ? 'on' : ''} onClick={() => setSort('mtime')}><span style={{ flex: 1 }}>고친 순 — 최근에 고친 것</span>{sort === 'mtime' ? <Icon n="check" size={11} /> : null}</button><hr /><button className={hidden ? 'on' : ''} onClick={() => setHidden(!hidden)}><span style={{ flex: 1 }}>숨김 파일 보기</span>{hidden ? <Icon n="check" size={11} /> : null}</button></div></Float> : null}
