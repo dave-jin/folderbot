@@ -33,6 +33,12 @@ describe('DY · 오늘 모으기와 고치기', () => {
     expect(d.proposals.map((p) => p.title)).toEqual(['제안한 일']); expect(d.near).toEqual([]); expect(d.cal.state).toBe('off')
     expect(md('')).toContain(`- [ ] 우유 사기 ⏳ ${today}`)
   })
+  it('OT · 여러 줄이면 첫 줄이 이름이고 나머지는 내용이다 — 그 일을 대화로 넘겨도 같은 번호다', () => {
+    const r = day.add('이사 견적 알아보기\n짐은 2.5톤\n\n사다리차도 묻기'); expect(r.title).toBe('이사 견적 알아보기')
+    const line = lineOf('이사 견적 알아보기'), c = day.claim('inbox', line, '이사 견적 알아보기'); expect(c.botId).toBe('inbox')
+    expect(md('')).not.toContain('사다리차'); expect(day.byTask(c.id)?.note.body).toBe('짐은 2.5톤\n\n사다리차도 묻기')
+    expect(day.claim('inbox', line, '이사 견적 알아보기').id).toBe(c.id)
+  })
   it('같은 표로 두 번 보내면 한 번만 적힌다', () => { day.add('가', undefined, 'q1'); day.add('가', undefined, 'q1'); expect(day.data().todos.filter((t) => t.title === '가')).toHaveLength(1) })
   it('줄이 바뀌었으면 409 로 돌려보내고 파일을 안 건드린다', () => {
     const was = md('1. Projects/강의')

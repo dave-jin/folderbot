@@ -30,6 +30,10 @@ describe('PO · 할 일에 이어진 세션의 상태', () => {
   it('할 일을 맡은 세션은 오케스트레이터가 열었어도 자동 정리에 안 걸린다', () => { expect(sessArea({ delegated: true })).toBe('auto'); expect(sessArea({ delegated: true, task: 't1' })).toBe('chat') })
 })
 describe('PO · 세션 보기의 묶음', () => {
+  it('🔴 OT · 프로젝트 없는 대화는 관리자 대화와 같은 봇이어도 목록에 선다', () => {
+    const g = sessGroups([s('mine', { botId: 'orch' }), s('free', { botId: 'orch', loose: true }), s('freerun', { botId: 'orch', loose: true, state: 'running' })], 'orch', NOW)
+    expect(g.rest.map((v) => v.id)).toEqual(['free']); expect(g.run.map((v) => v.id)).toEqual(['freerun'])
+  })
   it('루틴은 접히되 답을 기다리면 맨 위에 선다. 오케스트레이터와 나눈 대화는 옆 칸에 있어 빠진다', () => {
     const g = sessGroups([s('rw', { routine: 'r', state: 'awaiting_input' }), s('rr', { routine: 'r', state: 'running' }), s('c', { comm: true }), s('run', { state: 'running' }), s('chk', { lastReplyAt: 9 }), s('bad', { state: 'error' }), s('rest'), s('old', { lastActivity: NOW - 8 * 24 * H }), s('oldbad', { state: 'error', lastActivity: NOW - 8 * 24 * H }), s('orch', { botId: 'orch' }), s('orchw', { botId: 'orch', state: 'awaiting_input' }), s('orcht', { botId: 'orch', task: 't1' })], 'orch', NOW)
     const ids = (l: SessionInfo[]) => l.map((v) => v.id).sort()
