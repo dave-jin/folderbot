@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { GUESS_MIN, guessPrompt, guessStats, placeDesc, readGuess, type GuessLog } from '../../src/core/placeGuess'
+import { GUESS_MIN, GUESS_SYSTEM, guessPrompt, guessStats, placeDesc, readGuess, type GuessLog } from '../../src/core/placeGuess'
 
 /** OT 3단계 · 어느 프로젝트의 일인가 (2027-01-02) */
 const P = [{ id: 'a', name: '이사_새집', desc: '이사 준비' }, { id: 'b', name: '강의', desc: '' }]
@@ -11,6 +11,10 @@ describe('placeGuess', () => {
   it('🔴 확신이 모자라거나 · 없는 번호거나 · 깨진 답이면 묻지 않는다', () => {
     expect(readGuess(`답: {"n": 1, "c": ${GUESS_MIN}, "why": "이사  업체를\\n비교해요"}`, P)).toEqual({ to: 'a', c: 85, why: '이사 업체를 비교해요' })
     for (const x of ['{"n":1,"c":84}', '{"n":0,"c":99}', '{"n":3,"c":99}', '{"n":1.5,"c":99}', '{"n":1,"c":900}', '{"n":1', '모르겠어요', '']) expect(readGuess(x, P)).toBeNull()
+  })
+  it('이름과 번호가 어긋나면 이름을 믿는다 · 이름이 목록에 없으면 번호로', () => {
+    expect(readGuess('{"why":"강의 자료예요","name":"강의","n":1,"c":90}', P)?.to).toBe('b')
+    expect(readGuess(`{"why":"","name":"${'강의'.normalize('NFD')}","n":1,"c":90}`, P)?.to).toBe('b'); expect(readGuess('{"why":"","name":"없는 곳","n":2,"c":90}', P)?.to).toBe('b'); expect(GUESS_SYSTEM.indexOf('"why"')).toBeLessThan(GUESS_SYSTEM.indexOf('"n"'))
   })
   it('설명은 지침의 목적 · 없으면 안내문의 첫 문장', () => {
     expect(placeDesc('# 이름\n\n## 목적\n\n**새집으로** 이사를 마친다. 1월 안에.\n', '# 안내\n\n다른 글이 여기 있어요 길게')).toBe('새집으로 이사를 마친다. 1월 안에.')

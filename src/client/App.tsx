@@ -1179,7 +1179,7 @@ function Main() {
     if (!phone || e.button !== 0 || gref.current || presentOn()) return   // 보여 주는 동안에는 쓸어도 봇 목록이 안 나온다
     const t = e.target as HTMLElement
     if (t.closest?.('.ph-layer, .ev-find, .backdrop, .topw')) return   // PT · 화면을 덮은 층의 손가락은 그 층의 것이다(`swipeClose.ts`)
-    const inInput = !!t.closest?.('textarea, input, select, [contenteditable="true"], .cchips, .chat-foot, .composer, .menu, .cpop, .modal, .modal-w, .tsheet, .swwrap:not(.pt-sw), .dock, .zbar')
+    const inInput = !!t.closest?.('textarea, input, select, [contenteditable="true"], .cchips, .chat-foot, .composer, .menu, .cpop, .modal, .modal-w, .tsheet, .swwrap:not(.pt-sw, .pj-sw), .dock, .zbar')
     const sel = window.getSelection(); const selecting = !!sel && !sel.isCollapsed
     // AH · 🔴 **맨 왼쪽 가장자리에서 잡았을 때만** — 안쪽에서 잡히면 쓸리는 행(할 일·폴더)과 손가락을 두고 다툰다
     if (!fromLeftEdge(e.clientX)) return
@@ -1796,7 +1796,7 @@ function PhoneUsage() {
 /** OT · 프로젝트의 대화 — 할 일 탭 맨 아래. 새로 시작 · 이름 바꾸기 · 지우기는 세션 목록의 것 그대로다 */
 function PjTalks({ bot, sessions, sessionId, go, say }: { bot: Bot; sessions: SessionInfo[]; sessionId?: string; go: (b: string, sid?: string) => void; say: Say }) {
   const ops = useSessionOps(bot, sessions, sessionId, go, say)
-  return <section className="wg pj-t" data-g="p-talk"><GroupHd name="대화" n={sessions.filter((x) => sessArea(x) === 'chat').length} /><SessionRows bot={bot} ops={ops} rows={sessions} sessionId={sessionId} go={go} withAuto withNew /></section>
+  return <section className="wg pj-t" data-g="p-talk"><GroupHd name="대화" n={sessions.filter((x) => sessArea(x) === 'chat').length} /><SessionRows bot={bot} ops={ops} rows={ops.chat} lifts={ops.lifted} sessionId={sessionId} go={go} withAuto withNew /></section>
 }
 
 /* ── 대화 ───────────────────────────────────────────────────────────────── */

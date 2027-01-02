@@ -36,6 +36,7 @@ import { errText } from './errText'
 import { GoCtx, OrchTasks } from './OneThread'
 import { OrchTopics } from './SessionStrip'
 import { Seg } from './Modal'
+import { fromLeftEdge } from '../core/drawer'
 
 interface Node { name: string; rel: string; dir: boolean; mtime: number; size?: number; harness?: boolean; botId?: string }
 
@@ -453,7 +454,7 @@ function TodoSec({ bot, items, docs, say, loading = false, open, tog, onDelegate
    */
   const touchOn = (t: TodoItem, list: TodoItem[]) => (!phone ? {} : {
     onPointerDown: (e: React.PointerEvent) => {
-      if (e.pointerType === 'mouse' || edit === t.line) return
+      if (e.pointerType === 'mouse' || edit === t.line || fromLeftEdge(e.clientX)) return   // 맨 왼쪽 가장자리는 목록을 끌어 오는 손짓의 자리다(`App` 의 swDown)
       const el = e.currentTarget as HTMLElement
       swRef.current = { line: t.line, x0: e.clientX, y0: e.clientY, w: el.getBoundingClientRect().width, on: false, last: null }
       const wrap = el.closest('.secb') as HTMLElement | null
@@ -552,7 +553,7 @@ function TodoSec({ bot, items, docs, say, loading = false, open, tog, onDelegate
     if (phone) {
       const lifted = dr && dr.line === t.line
       const secList = secs.find(([, l]) => l.some((x) => x.line === t.line))?.[1] ?? []
-      return <div key={t.line} data-line={t.line} className={`swwrap ${act ? 'armed' : ''} ${lifted ? 'lift' : ''}`}
+      return <div key={t.line} data-line={t.line} className={`swwrap pj-sw ${act ? 'armed' : ''} ${lifted ? 'lift' : ''}`}
         style={lifted ? { transform: `translateY(${dr!.dy}px)`, zIndex: 3 } : act ? { background: `color-mix(in srgb, ${ACT_COLOR[act]} ${long ? 100 : 45}%, var(--bg))` } : undefined}>
         {act && !lifted ? <div className={`swhint ${cur!.dx > 0 ? 'l' : 'r'}`}><span className={`cir ${long ? 'on' : ''}`} style={long ? { color: ACT_COLOR[act] } : undefined}><Icon n={ACT_ICON[act] as 'edit'} size={15} /></span>{long ? <b>{ACT_LABEL[act]}</b> : null}</div> : null}
         <div className="swrow" style={cur && !lifted ? { transform: `translateX(${Math.max(-0.72 * cur.w, Math.min(0.72 * cur.w, cur.dx))}px)`, transition: 'none' } : undefined}
